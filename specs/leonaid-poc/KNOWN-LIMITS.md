@@ -440,7 +440,7 @@ pilot-create-system-admin` an (Anmeldemail, kein Passwort).
   öffentlichen Hosts gibt es im Dev-Stack nicht. Beim Umstellen auf zwei
   Hosts melden sich alle Mitglieder einmal neu an
   (`pilot-revoke-sessions`). Auf dem öffentlichen Host zeigt die Kopfzeile
-  einen festen Link „Mitgliederbereich“ statt der persönlichen App-Links (#82): die
+  keine App-Links (#82; fester Link seit 2026-12-05 entfernt): die
   Sitzung gehört zum Verwaltungshost, und die CSP (`connect-src 'self'`)
   erlaubt keine Abfrage dort. Die Live-Abnahme der Aktionsseiten im
   Split-Modus (CMS hinter `Caddyfile.split`) fehlt; der Stack-Beweis

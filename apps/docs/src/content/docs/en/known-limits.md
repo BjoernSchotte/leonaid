@@ -121,8 +121,8 @@ general production approval.
   installation without a public host can be set up (`pilot-secrets --no-public-host`). `/` on the admin host is the role-based
   entry (sign-in, then the start area). Switching to two hosts signs
   every member out once (`pilot-revoke-sessions`). On the public host the
-  header shows a static "Mitgliederbereich" link instead of the personal app links:
-  the session belongs to the admin host.
+  header shows no app links: the session belongs to the admin host. Members
+  open the admin host directly.
 - Campaign pages run in a pilot installation with `LEONAID_CMS_ENABLED=true`.
   Their one-time production setup (CMS database role, media bucket, editor
   setup) has no `pilot-*` command yet.

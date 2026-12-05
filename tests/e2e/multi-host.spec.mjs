@@ -146,12 +146,11 @@ test("the split proxy routes, refuses and redirects per host", async ({
   for (const path of ["/", "/krapfentaxi", "/impressum"]) {
     const response = await get(`${publicUrl}${path}`);
     expect(response.status(), path).toBe(200);
-    // The session belongs to the admin host: one static sign-in link.
-    expect(await response.text(), path).toMatch(
-      new RegExp(
-        `<a [^>]*data-admin-host-link[^>]*href="${adminUrl}/"[^>]*>\\s*Mitgliederbereich`,
-      ),
-    );
+    // The session belongs to the admin host: the public header shows no
+    // app link and has no container for the identity-based links.
+    const html = await response.text();
+    expect(html, path).not.toContain("Mitgliederbereich");
+    expect(html, path).not.toContain("data-app-links");
   }
   // Astro trusts the public host: canonical names it, not localhost.
   const page = await (await get(`${publicUrl}/krapfentaxi`)).text();
