@@ -152,7 +152,8 @@ export function decide(
     // Media of every edition bound to this host, live or history (§7.5).
     const slug = match[1]!;
     if (!bySlug.has(slug) && !historySlug.has(slug)) return notFound;
-    // Keep the query: `?v=` versions the file and `&w=` picks a width (E-067).
+    // Keep the query: `?v=` versions the file, `&w=` picks a width (E-067)
+    // and `&og=1` the share image.
     return {
       kind: "serve",
       path: `${path}${search}`,

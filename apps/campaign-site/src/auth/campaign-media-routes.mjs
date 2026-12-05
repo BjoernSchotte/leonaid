@@ -23,6 +23,9 @@ export function campaignMediaRoute(path, method) {
     return "reserve";
   if (new RegExp(`^/_emdash/api/media/${id}$`).test(path) && method === "GET")
     return "get";
+  // The editor's "Edit asset" dialog saves the alt text here.
+  if (new RegExp(`^/_emdash/api/media/${id}$`).test(path) && method === "PUT")
+    return "update";
   if (
     new RegExp(`^/_emdash/api/media/${id}/upload$`).test(path) &&
     method === "PUT"

@@ -16,7 +16,10 @@ import {
 } from "../../public/core-campaign";
 import { readPublishedCampaign } from "../../public/published-campaign.mjs";
 import { editorialHtml } from "../../public/editorial-html.mjs";
-import { campaignImageSources } from "../../public/published-media.mjs";
+import {
+  campaignImageSources,
+  campaignSocialImage,
+} from "../../public/published-media.mjs";
 import type { CampaignPageFields } from "../../campaign-fields.generated";
 import { siteOriginOf } from "../../auth/public-origin";
 
@@ -24,8 +27,11 @@ let state: "published" | "inactive" | "missing" | "unavailable" = "missing";
 let route = null;
 let content: CampaignPageFields | null = null;
 let body = "";
-// Content hash and width per referenced file, for versioned image URLs.
-let media: Record<string, { contentHash: string; width: number }> = {};
+// Content hash and size per referenced file, for versioned image URLs.
+let media: Record<
+  string,
+  { contentHash: string; width: number; height: number }
+> = {};
 const orderResult = Astro.getActionResult(actions.createPublicOrder);
 // Set when the campaign host middleware mapped this request (§7.2).
 const siteHost = Astro.locals.siteHost;
@@ -107,6 +113,11 @@ const title =
 const origin = siteOriginOf(Astro.request, siteHost?.origin);
 if (!origin) throw new Error("public campaign request without a site origin");
 const socialImage = content?.social_image ?? content?.hero_image;
+// The share image is a JPEG of at most 1200 px (published-media.mjs).
+const shareImage =
+  socialImage && action
+    ? campaignSocialImage(action.archiveSlug, socialImage, media)
+    : null;
 // Canonical and og:url come from Core's canonical URL function, never from
 // the request path; a mirror host points at the primary (§7.5).
 const canonicalUrl =
@@ -139,16 +150,11 @@ const showsInbox = Boolean(
     action?.purpose ??
     "Gemeinsam helfen vor Ort."}
   canonicalUrl={canonicalUrl}
-  imageUrl={new URL(
-    socialImage && action
-      ? campaignImageSources(action.archiveSlug, socialImage.id, media).src
-      : "/community-routes.png",
-    origin,
-  ).href}
-  imageMetadata={socialImage
+  imageUrl={new URL(shareImage?.src ?? "/community-routes.png", origin).href}
+  imageMetadata={socialImage && shareImage
     ? {
-        width: socialImage.width,
-        height: socialImage.height,
+        width: shareImage.width,
+        height: shareImage.height,
         alt: socialImage.alt ?? "",
       }
     : undefined}
