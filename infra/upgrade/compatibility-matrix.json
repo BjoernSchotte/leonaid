@@ -63,10 +63,10 @@
       "id": "twenty-queue-store",
       "sourceVersion": "redis-7.4.12",
       "sourceImage": "docker.io/library/redis:7.4.12-alpine3.21@sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b",
-      "targetVersion": "valkey-9.1.3",
-      "targetImage": "docker.io/valkey/valkey:9.1.3-alpine3.24@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b",
+      "targetVersion": "valkey-9.1.4",
+      "targetImage": "docker.io/valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff",
       "releaseNotes": [
-        "https://github.com/valkey-io/valkey/releases/tag/9.1.3",
+        "https://github.com/valkey-io/valkey/releases/tag/9.1.4",
         "https://valkey.io/topics/migration/",
         "https://docs.bullmq.io/guide/connections"
       ],
@@ -86,10 +86,10 @@
       "id": "postgres",
       "sourceVersion": "16.9-alpine3.21",
       "sourceImage": "docker.io/library/postgres:16.9-alpine3.21@sha256:36e8aabaa6fa6037537cff64011fa45a200fe2ba202141b9aca48cff3df7ad42",
-      "targetVersion": "16.15-alpine3.24",
-      "targetImage": "docker.io/library/postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139",
+      "targetVersion": "16.16-alpine3.24",
+      "targetImage": "docker.io/library/postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
       "releaseNotes": [
-        "https://www.postgresql.org/docs/release/16.15/",
+        "https://www.postgresql.org/docs/release/16.16/",
         "https://www.postgresql.org/support/versioning/",
         "https://alpinelinux.org/posts/Alpine-3.24.0-released.html"
       ],
@@ -100,7 +100,7 @@
         "expectedDataChange": false
       },
       "rollback": {
-        "boundary": "PostgreSQL 16.9 can start on a data directory written by 16.15 of the same major version. LeonAid still restores both databases from the recovery point, because Core and Twenty migrations run in the same release window.",
+        "boundary": "PostgreSQL 16.9 can start on a data directory written by 16.16 of the same major version. LeonAid still restores both databases from the recovery point, because Core and Twenty migrations run in the same release window.",
         "strategy": "backup_restore",
         "restoredComponents": ["core-postgres", "twenty-postgres"]
       }

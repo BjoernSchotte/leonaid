@@ -1,7 +1,7 @@
 # LeonAid proxy image
 
 The development Compose service builds this directory. It uses the standard
-Caddy 2.11.7 modules with `golang.org/x/crypto` pinned to v0.58.0 and
+Caddy 2.11.9 modules with `golang.org/x/crypto` pinned to v0.58.0 and
 `golang.org/x/net` pinned to v0.62.0 (CVE-2026-78661). The compiler and
 runtime base images are pinned by digest, and `go.sum` locks module content.
 The runtime base supplies the operating system; its Caddy executable is replaced
