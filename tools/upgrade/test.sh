@@ -890,7 +890,7 @@ pathlib.Path("/artifacts/result.json").write_text(json.dumps({
   "schemaVersion":1,
   "result":"passed",
   "source":{"twenty":"2.24.0","rustfs":"1.0.0-beta.11","queueStore":"redis-7.4.12","postgres":"16.9"},
-  "target":{"twenty":"2.54.0","rustfs":"1.0.4","queueStore":"valkey-9.1.3","postgres":"16.15"},
+  "target":{"twenty":"2.54.0","rustfs":"1.0.4","queueStore":"valkey-9.1.4","postgres":"16.16"},
   "queueStoreMigration":"passed",
   "objectStoreUpgrade":"passed",
   "postgresMinorUpgrade":"passed",
