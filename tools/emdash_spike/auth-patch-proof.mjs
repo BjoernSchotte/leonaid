@@ -6,6 +6,7 @@ import { patchAuthSource } from "../../apps/campaign-site/emdash-auth-patch.mjs"
 import { patchEditorSource } from "../../apps/campaign-site/emdash-editor-patch.mjs";
 import {
   campaignMediaFileKey,
+  campaignMediaQueryAllowed,
   campaignMediaRoute,
 } from "../../apps/campaign-site/src/auth/campaign-media-routes.mjs";
 import {
@@ -232,6 +233,25 @@ for (const representation of [
     null,
   );
 }
+// The editor's preview cache key is the only query a single-media route takes.
+const contentHash = "a".repeat(64);
+const query = (search) => new URLSearchParams(search);
+assert.equal(campaignMediaQueryAllowed("file", query("")), true);
+assert.equal(campaignMediaQueryAllowed("get", query("")), true);
+assert.equal(
+  campaignMediaQueryAllowed("file", query(`_emdash_media=${contentHash}`)),
+  true,
+);
+for (const [route, search] of [
+  ["get", `_emdash_media=${contentHash}`],
+  ["update", `_emdash_media=${contentHash}`],
+  ["file", "_emdash_media=abc"],
+  ["file", `_emdash_media=${contentHash.toUpperCase()}`],
+  ["file", `_emdash_media=${contentHash}&_emdash_media=${contentHash}`],
+  ["file", `_emdash_media=${contentHash}&w=480`],
+  ["file", "key=campaigns/other.png"],
+])
+  assert.equal(campaignMediaQueryAllowed(route, query(search)), false, search);
 for (const changed of [
   editor + "\n",
   editor.replace("skipRevision", "skipHistory"),

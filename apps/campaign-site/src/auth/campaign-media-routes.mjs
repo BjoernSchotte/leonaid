@@ -17,6 +17,19 @@ export function campaignMediaFileKey(path) {
     return null;
   }
 }
+// The editor's preview URL of a private file carries the content hash as a
+// cache key (`?_emdash_media=<sha256>`, upstream getMediaPreviewUrl). It
+// selects nothing; any other query on a single-media route is refused.
+export function campaignMediaQueryAllowed(route, searchParams) {
+  const keys = [...searchParams.keys()];
+  if (!keys.length) return true;
+  return (
+    route === "file" &&
+    keys.length === 1 &&
+    keys[0] === "_emdash_media" &&
+    /^[0-9a-f]{64}$/.test(searchParams.get("_emdash_media") ?? "")
+  );
+}
 export function campaignMediaRoute(path, method) {
   if (path === "/_emdash/api/media" && method === "GET") return "list";
   if (path === "/_emdash/api/media/upload-url" && method === "POST")
