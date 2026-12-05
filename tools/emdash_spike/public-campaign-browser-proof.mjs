@@ -81,8 +81,10 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
           await page
             .locator('meta[property="og:image"]')
             .getAttribute("content"),
-          `https://proxy:8443${media.versionedUrl}`,
+          `https://proxy:8443${media.versionedUrl}&og=1`,
         );
+        // The share image is never wider than 1200 px; this file is smaller.
+        assert.ok(media.width <= 1200);
         assert.equal(
           await page
             .locator('meta[property="og:image:width"]')
