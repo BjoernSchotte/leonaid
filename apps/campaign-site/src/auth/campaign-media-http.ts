@@ -11,6 +11,7 @@ import {
 import {
   campaignMediaRoute,
   campaignMediaFileKey,
+  campaignMediaQueryAllowed,
 } from "./campaign-media-routes.mjs";
 import {
   CampaignMediaError,
@@ -121,7 +122,8 @@ export async function campaignMediaHttp({ request, url, locals }: APIContext) {
       )
         throw new CampaignMediaError(400, "MEDIA_QUERY_INVALID");
     } else {
-      if (url.search) throw new CampaignMediaError(400, "MEDIA_QUERY_INVALID");
+      if (!campaignMediaQueryAllowed(route, url.searchParams))
+        throw new CampaignMediaError(400, "MEDIA_QUERY_INVALID");
       const binding = await resolveCampaignMedia(
         database,
         profile,

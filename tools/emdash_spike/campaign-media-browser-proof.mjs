@@ -154,6 +154,19 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
       `${origin}/_emdash/api/media/file/${state.ready.storageKey}`,
     );
     assert.equal(bytes.status(), 200);
+    // The editor reloads a preview with its content hash as cache key.
+    const preview = await context.request.get(
+      `${origin}/_emdash/api/media/file/${state.ready.storageKey}?_emdash_media=${"0".repeat(64)}`,
+    );
+    assert.equal(preview.status(), 200);
+    assert.equal(
+      (
+        await context.request.get(
+          `${origin}/_emdash/api/media/file/${state.ready.storageKey}?w=480`,
+        )
+      ).status(),
+      400,
+    );
     const beforeFailure = (await json(apiPath)).item;
     const beforeMedia = await json(`/_emdash/api/media?campaign=${action}`);
     const rejectedUpload = page.waitForResponse(
