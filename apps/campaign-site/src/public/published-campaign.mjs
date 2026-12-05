@@ -60,7 +60,11 @@ export async function readPublishedCampaign(database, actionId) {
       const media = Object.fromEntries(
         rows.map((row) => [
           row.id,
-          { contentHash: row.content_hash, width: row.width },
+          {
+            contentHash: row.content_hash,
+            width: row.width,
+            height: row.height,
+          },
         ]),
       );
       return { entryId: item.id, data: item.data, media };

@@ -4,8 +4,8 @@ description: Texte und Bilder der öffentlichen Microsite einer Aktion im CMS-Ed
 docId: DOC-P042
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
+contentRevision: 4
+reviewedRevision: 4
 verifiedAgainst: b18d63d1299216eefe09dee710699a4337cceeec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -26,6 +26,11 @@ weder **Microsite bearbeiten** noch den Navigationseintrag „Kampagnenseiten“
    **Upload files** eine PNG-, JPEG- oder WebP-Datei hoch; sie ist danach
    automatisch ausgewählt. Bestätige mit **Select** oder **Replace**.
    **Remove** leert das Feld.
+   Für den Alternativtext wähle im Bildfeld **Edit asset**, beschreibe das
+   Bild unter **Alt Text** und wähle **Save**. Bildunterschrift und
+   Bildausschnitt lassen sich dort nicht ändern. Das Bild im Feld
+   **Social sharing image** (sonst das **Hero image**) erscheint beim Teilen
+   der Seite als Vorschau, verkleinert auf höchstens 1200 Pixel als JPEG.
 4. Zum Veröffentlichen wähle **Publish now** (erste Veröffentlichung) oder
    **Publish changes** und bestätige dieselbe Schaltfläche im Dialog. Die
    Seite ist sofort sichtbar; **Live View** öffnet sie auf der öffentlichen

@@ -52,6 +52,13 @@ const confirmation = z
     height: z.number().int().min(1).max(8192).optional(),
   })
   .strict();
+// Only the alt text is editable. The page's image reference caches the caption
+// and the dimensions and is checked against the media row on every read, so
+// changing them here would lock the editor out of pages that use the image.
+// The alt text is copied into the reference when the editor saves the field.
+export const campaignMediaMetadata = z
+  .object({ alt: z.string().max(400) })
+  .strict();
 const headers = { "Cache-Control": "no-store" };
 const success = (data: unknown, status = 200) =>
   Response.json({ success: true, data }, { status, headers });
@@ -185,6 +192,34 @@ export async function campaignMediaHttp({ request, url, locals }: APIContext) {
     const item = await getCampaignMedia(database, profile, actionId, id);
     if (!item) throw new CampaignMediaError(404, "MEDIA_NOT_FOUND");
     if (route === "get") return success({ item: withUrl(item) });
+    if (route === "update") {
+      const body = campaignMediaMetadata.safeParse(await jsonBody(request));
+      if (!body.success)
+        throw new CampaignMediaError(400, "MEDIA_BODY_INVALID");
+      if (item.status !== "ready")
+        throw new CampaignMediaError(409, "MEDIA_UPLOAD_INCOMPLETE");
+      const updated = await database
+        .transaction()
+        .execute(async (transaction) => {
+          await sql`SET LOCAL lock_timeout = '2s'`.execute(transaction);
+          await sql`SET LOCAL statement_timeout = '3s'`.execute(transaction);
+          await requireCampaignMedia(transaction);
+          const bound = await sql`
+          SELECT m.id FROM public.media m
+          JOIN public.leonaid_campaign_media b ON b.media_id=m.id
+          WHERE m.id=${id} AND b.action_id=${actionId} FOR UPDATE`.execute(
+            transaction,
+          );
+          if (bound.rows.length !== 1)
+            throw new CampaignMediaError(404, "MEDIA_NOT_FOUND");
+          await beforeWrite(transaction);
+          return new MediaRepository(transaction).updateReadyMetadata(id, {
+            alt: body.data.alt,
+          });
+        });
+      if (!updated) throw new CampaignMediaError(409, "MEDIA_UPLOAD_CONFLICT");
+      return success({ item: withUrl(updated) });
+    }
     if (
       item.status === "pending" &&
       Date.parse(item.createdAt) + 15 * 60_000 <= Date.now()

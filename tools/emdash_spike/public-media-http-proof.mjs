@@ -137,6 +137,35 @@ if (
   const second = await upload(a);
   const foreign = await upload(b);
   const pending = await upload(a, false);
+  // "Edit asset" saves the alt text; nothing else of the file can change here.
+  const media = (item) => `/_emdash/api/media/${item.id}`;
+  const altText = "Gelbes Krapfentaxi vor blauem Himmel";
+  const edited = (
+    await call(media(first), 200, {
+      admin: true,
+      method: "PUT",
+      body: { alt: altText },
+    })
+  ).json.data.item;
+  assert.equal(edited.alt, altText);
+  assert.equal(edited.storageKey, first.storageKey);
+  assert.equal(
+    (await call(media(first), 200, { admin: true })).json.data.item.alt,
+    altText,
+  );
+  for (const body of [
+    { alt: "x", caption: "Unterschrift" },
+    { alt: "x", width: 10 },
+    { alt: "x", folderId: null },
+    {},
+  ])
+    await call(media(first), 400, { admin: true, method: "PUT", body });
+  await call(media(pending), 409, {
+    admin: true,
+    method: "PUT",
+    body: { alt: "x" },
+  });
+  await call(media(first), 403, { method: "PUT", body: { alt: "x" } });
   assert.notEqual(first.id, second.id);
   assert.notEqual(first.id, foreign.id);
   for (const item of [first, second, foreign, pending])
@@ -252,6 +281,17 @@ if (
     (await call(`${versioned}&w=960`, 200, { cache: immutable })).bytes,
     live.bytes,
   );
+  // The share image (`og=1`) is a JPEG of at most 1200 px, also from a
+  // smaller PNG; it needs a version and takes no width.
+  const share = await call(`${versioned}&og=1`, 200, { cache: immutable });
+  assert.equal(share.headers["content-type"], "image/jpeg");
+  const shareMeta = await sharp(share.bytes).metadata();
+  assert.equal(shareMeta.format, "jpeg");
+  assert.equal(shareMeta.width, 640);
+  assert.equal(shareMeta.height, 360);
+  await call(`${url(first.id)}?og=1`, 404);
+  await call(`${versioned}&og=2`, 404);
+  await call(`${versioned}&og=1&w=480`, 404);
   await call(url(first.id), 405, { method: "POST" });
   await call(url(first.id) + "?_preview=synthetic", 403);
   await update(second);
@@ -272,6 +312,12 @@ if (
   const html = (await call(pagePath)).bytes.toString();
   assert.ok(
     html.includes(`${url(second.id)}?v=${second.contentHash.slice(0, 16)}`),
+  );
+  // og:image names the JPEG share image (Astro escapes the `&`).
+  assert.ok(
+    html.includes(
+      `${url(second.id)}?v=${second.contentHash.slice(0, 16)}&amp;og=1"`,
+    ),
   );
   assert.ok(!html.includes(url(first.id)));
   assert.ok(!html.includes(first.storageKey));

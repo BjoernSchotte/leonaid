@@ -4,8 +4,8 @@ description: Change the text and images of your campaign's public microsite in t
 docId: DOC-P042
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
+contentRevision: 4
+reviewedRevision: 4
 verifiedAgainst: b18d63d1299216eefe09dee710699a4337cceeec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -26,6 +26,11 @@ nor the navigation entry "Kampagnenseiten".
    PNG, JPEG or WebP file with **Upload files**; the upload is selected
    automatically. Confirm with **Select** or **Replace**. **Remove** clears
    the field.
+   For the alt text, select **Edit asset** in the image field, describe the
+   image under **Alt Text** and select **Save**. The caption and the crop
+   cannot be changed there. The image in **Social sharing image** (else the
+   **Hero image**) is the preview when the page is shared, scaled down to at
+   most 1200 pixels as JPEG.
 4. To publish, select **Publish now** (first publication) or **Publish
    changes**. Confirm the same button in the dialog. The page is visible at
    once; **Live View** opens it at the club's public

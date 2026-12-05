@@ -10,6 +10,9 @@ export const mediaVersionLength = 16;
 // Widths the server renders on request. Larger originals are scaled down,
 // never up; a request for another width is refused.
 export const mediaWidths = Object.freeze([480, 960, 1440, 1920]);
+// The share image (`og:image`): JPEG, at most this wide. Messengers fetch the
+// URL themselves; WhatsApp skips large files and WebP is not shown everywhere.
+export const socialMediaWidth = 1200;
 // Cache answer of a versioned image; every other public answer is no-store.
 export const versionedMediaCache = "public, max-age=31536000, immutable";
 
@@ -22,13 +25,25 @@ export function mediaVersion(contentHash) {
 // Media IDs never change their file: a replacement upload gets a new ID and
 // an old URL stops working as soon as the published page no longer
 // references it. With a content hash, the URL is versioned for caching too.
-export function publicMediaPath(slug, id, { contentHash, width } = {}) {
+/**
+ * @param {string} slug
+ * @param {string} id
+ * @param {{ contentHash?: string, width?: number, social?: boolean }} [options]
+ */
+export function publicMediaPath(
+  slug,
+  id,
+  { contentHash, width, social = false } = {},
+) {
   if (!slugPattern.test(slug) || !idPattern.test(id))
     throw new Error("invalid_public_media_path");
   const path = `/campaigns/${slug}/media/${id}`;
   if (contentHash === undefined) return path;
   const query = new URLSearchParams({ v: mediaVersion(contentHash) });
-  if (width !== undefined) {
+  if (social) {
+    if (width !== undefined) throw new Error("invalid_public_media_width");
+    query.set("og", "1");
+  } else if (width !== undefined) {
     if (!mediaWidths.includes(width))
       throw new Error("invalid_public_media_width");
     query.set("w", String(width));
@@ -153,5 +168,30 @@ export function campaignImageSources(slug, id, media) {
   return {
     src: publicMediaPath(slug, id, { contentHash: facts.contentHash }),
     srcset: publicMediaSrcset(slug, id, facts) ?? undefined,
+  };
+}
+
+// The share image of a page image: its URL and the size of the file served
+// there. Without media facts it is the original with the reference's size.
+export function campaignSocialImage(slug, reference, media) {
+  const facts = media?.[reference.id];
+  if (
+    !facts ||
+    !Number.isInteger(facts.width) ||
+    !Number.isInteger(facts.height)
+  )
+    return {
+      src: publicMediaPath(slug, reference.id),
+      width: reference.width,
+      height: reference.height,
+    };
+  const width = Math.min(socialMediaWidth, facts.width);
+  return {
+    src: publicMediaPath(slug, reference.id, {
+      contentHash: facts.contentHash,
+      social: true,
+    }),
+    width,
+    height: Math.max(1, Math.round((facts.height * width) / facts.width)),
   };
 }

@@ -25,12 +25,19 @@ export const GET: APIRoute = async ({ params, request, url }) => {
     const id = params.id ?? "";
     const version = url.searchParams.get("v");
     const widthParameter = url.searchParams.get("w");
+    // `og=1` names the share image (JPEG); it needs a version, never a width.
+    const social = url.searchParams.has("og");
     if (
-      [...url.searchParams.keys()].some((key) => key !== "v" && key !== "w") ||
+      [...url.searchParams.keys()].some(
+        (key) => key !== "v" && key !== "w" && key !== "og",
+      ) ||
       url.searchParams.getAll("v").length > 1 ||
       url.searchParams.getAll("w").length > 1 ||
+      url.searchParams.getAll("og").length > 1 ||
+      (social &&
+        (url.searchParams.get("og") !== "1" || widthParameter !== null)) ||
       (version !== null && !/^[0-9a-f]{16}$/.test(version)) ||
-      (widthParameter !== null && version === null)
+      ((widthParameter !== null || social) && version === null)
     )
       throw new PublicCampaignError(404);
     const width = widthParameter === null ? null : Number(widthParameter);
@@ -48,7 +55,7 @@ export const GET: APIRoute = async ({ params, request, url }) => {
     if (!media) throw new PublicCampaignError(404);
     if (version !== null && mediaVersion(media.content_hash) !== version)
       throw new PublicCampaignError(404);
-    const file = await publicMediaBytes(media, width);
+    const file = await publicMediaBytes(media, width, { social });
     return new Response(
       request.method === "HEAD" ? null : new Uint8Array(file.bytes),
       {

@@ -1,6 +1,7 @@
 import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { campaignStorage } from "../auth/campaign-media-io.mjs";
+import { socialMediaWidth } from "./published-media.mjs";
 
 const imageTypes = ["image/png", "image/jpeg", "image/webp"];
 // Rendered widths, keyed by content hash and width. The hash pins the bytes,
@@ -47,33 +48,44 @@ async function original(media) {
   return { bytes: Buffer.from(stored.bytes), contentType: media.mime_type };
 }
 
-function scaled(source, width) {
+// A page width renders as WebP. The share image renders as JPEG on white,
+// because messengers do not all show WebP or transparency.
+function scaled(source, width, social) {
   const job = resizing.then(async () => {
-    const bytes = await sharp(source.bytes, {
+    const image = sharp(source.bytes, {
       failOn: "warning",
       limitInputPixels: 16_000_000,
-    })
-      .resize({ width, withoutEnlargement: true })
-      .webp({ quality: 80 })
+    }).resize({ width, withoutEnlargement: true });
+    const bytes = await (
+      social
+        ? image
+            .flatten({ background: "#ffffff" })
+            .jpeg({ quality: 82, mozjpeg: true })
+        : image.webp({ quality: 80 })
+    )
       .timeout({ seconds: 10 })
       .toBuffer();
-    return { bytes, contentType: "image/webp" };
+    return { bytes, contentType: social ? "image/jpeg" : "image/webp" };
   });
   resizing = job.catch(() => undefined);
   return job;
 }
 
-// The verified bytes of a published file, or one of its rendered widths.
+// The verified bytes of a published file, one of its rendered widths, or its
+// share image. The share image is always rendered, also from a smaller file.
 // Callers must have authorised the request; this only reads and verifies.
-export async function publicMediaBytes(media, width) {
-  if (width === null || width >= media.width) return original(media);
-  const key = `${media.content_hash}:${width}`;
+export async function publicMediaBytes(media, width, { social = false } = {}) {
+  if (!social && (width === null || width >= media.width))
+    return original(media);
+  const key = `${media.content_hash}:${social ? "og" : width}`;
   const cached = recall(key);
   if (cached) return cached;
   let job = pending.get(key);
   if (!job) {
     job = original(media)
-      .then((source) => scaled(source, width))
+      .then((source) =>
+        scaled(source, social ? socialMediaWidth : width, social),
+      )
       .finally(() => pending.delete(key));
     pending.set(key, job);
   }
