@@ -484,7 +484,9 @@ class Fixture:
             )
             VALUES (
                 $1, $2, $3, $4, $8, CURRENT_TIMESTAMP - interval '1 day',
-                '2026-11-05', '2026-11-19', 'EUR', 7200, 0, 7200,
+                (CURRENT_TIMESTAMP - interval '15 days')::date,
+                (CURRENT_TIMESTAMP - interval '1 day')::date + 14,
+                'EUR', 7200, 0, 7200,
                 '{"legalName":"Cancel proof e.V.","streetLine1":"Clubweg 1","postalCode":"86150","city":"Augsburg","countryCode":"DE","taxIdentifier":"103/999/99999","email":"finanzen@leonaid.invalid"}'::jsonb,
                 '{"accountHolder":"Cancel proof e.V.","iban":"DE89370400440532013000","bic":"COBADEFFXXX"}'::jsonb,
                 $5::jsonb,
