@@ -127,8 +127,8 @@ allgemeine Produktionsfreigabe.
   ohne öffentlichen Host lässt sich einrichten (`pilot-secrets --no-public-host`). `/` auf dem Verwaltungshost ist der
   rollenbasierte Einstieg (Anmeldung, dann Startbereich). Beim Umstellen auf zwei Hosts meldet sich
   jedes Mitglied einmal neu an (`pilot-revoke-sessions`). Auf dem
-  öffentlichen Host zeigt die Kopfzeile statt der persönlichen App-Links einen
-  festen Link „Mitgliederbereich“: die Sitzung gehört zum Verwaltungshost.
+  öffentlichen Host zeigt die Kopfzeile keine App-Links: die Sitzung gehört
+  zum Verwaltungshost. Mitglieder öffnen den Verwaltungshost direkt.
 - Aktionsseiten laufen in einer Pilotinstallation mit
   `LEONAID_CMS_ENABLED=true`. Ihre einmalige Einrichtung in Produktion
   (CMS-Datenbankrolle, Medien-Bucket, Editor-Setup) hat noch keinen
