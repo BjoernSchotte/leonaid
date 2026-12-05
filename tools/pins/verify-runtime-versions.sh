@@ -22,7 +22,7 @@ uv_version=$(docker run --rm "$UV_IMAGE" uv --version)
 typst_version=$(docker run --rm "$TYPST_IMAGE" --version)
 
 assert_equal python "Python 3.13.18" "$python_version"
-assert_equal node "v22.23.4" "$node_version"
+assert_equal node "v22.23.5" "$node_version"
 assert_equal bun "1.4.4" "$bun_version"
 case "$uv_version" in
   "uv 0.13.6 (x86_64-unknown-linux-musl)" | \

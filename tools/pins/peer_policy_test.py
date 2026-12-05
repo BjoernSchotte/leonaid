@@ -20,7 +20,7 @@ class PeerPolicyTest(unittest.TestCase):
             "package.json",
             {
                 "packageManager": "bun@1.4.4",
-                "engines": {"bun": "1.4.4", "node": "22.23.4"},
+                "engines": {"bun": "1.4.4", "node": "22.23.5"},
             },
         )
         self.write("bun.lock", {"lockfileVersion": 1})

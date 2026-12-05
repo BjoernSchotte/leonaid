@@ -417,7 +417,7 @@ services:
       - survey-erasure-archive:/recovery/survey-erasure
 
   core-postgres:
-    image: docker.io/library/postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -624,7 +624,7 @@ services:
       retries: 200
 
   twenty-postgres:
-    image: docker.io/library/postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -653,7 +653,7 @@ services:
   # service by this name. Valkey cannot read Redis 7.4 RDB files (format 12);
   # infra/upgrade/twenty-queue-store.sh drains and resets an old volume.
   twenty-redis:
-    image: docker.io/valkey/valkey:9.1.3-alpine3.24@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    image: docker.io/valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -853,7 +853,7 @@ services:
       retries: 30
 
   listmonk-postgres:
-    image: docker.io/library/postgres:16.15-alpine3.24@sha256:aa6cb33cf4c19c765cefcf48d96176258800870a9a1e930ad126200f9d825139
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     logging: *default-logging
     profiles: ["mailing"]
     restart: unless-stopped
