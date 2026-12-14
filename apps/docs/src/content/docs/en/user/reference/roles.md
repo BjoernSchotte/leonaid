@@ -4,15 +4,15 @@ description: Reference for the implemented global and campaign-scoped LeonAid ro
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 | Role              | Scope                             | Current permissions                                                         |
 | ----------------- | --------------------------------- | --------------------------------------------------------------------------- |
-| `system_admin`    | global                            | manage users, global roles, integrations, privacy, and operations functions |
+| `system_admin`    | global                            | manage users, global roles, integrations, privacy, and operations functions; and every campaign like a charity admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
 | `finance_reader`  | global or campaign                | read invoices, PDFs, delivery, payments, and open amounts                   |
 | `finance_manager` | global                            | record and reverse payments, cancel invoices in a controlled way            |
 | `charity_admin`   | one campaign                      | manage that campaign, members, orders, invoices, and finance actions. With flag `delivery.tours`: **Touren planen** (plan tours) |

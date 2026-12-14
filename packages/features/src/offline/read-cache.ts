@@ -154,6 +154,7 @@ export function identityFromSummary(
     displayName: summary.displayName,
     // The web admin's page "Spenden" is not part of the offline app.
     donationActions: [],
+    managedActions: [],
     email: "",
     freshLoginAt: summary.savedAt,
     freshUntil: summary.savedAt,

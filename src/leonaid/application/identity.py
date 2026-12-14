@@ -127,6 +127,14 @@ class DonationActionView:
 
 
 @dataclass(frozen=True, slots=True)
+class ManagedActionView:
+    """An action the member manages: every action for a system admin."""
+
+    action_id: UUID
+    action_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class CurrentIdentity:
     user_id: UUID
     display_name: str
@@ -141,6 +149,9 @@ class CurrentIdentity:
     fresh_until: datetime
     # The actions of the "Spenden" page: with the capability, readable.
     donation_actions: tuple[DonationActionView, ...] = ()
+    # The actions the admin pages manage (orders, acquisition, delivery):
+    # every non-archived action for a system admin, else charity-admin ones.
+    managed_actions: tuple[ManagedActionView, ...] = ()
     # Where this member starts after login or on `/` of the admin host.
     landing_path: str = PWA_BASE
     preferred_surface: PreferredSurface | None = None
@@ -465,7 +476,9 @@ def navigation_for(
                 NavigationItem("system", "System", ADMIN_BASE + "system", "web"),
             )
         )
-    if ActionRole.CHARITY_ADMIN in action_roles:
+    # Core lets a system admin manage every action (may_manage_action), so
+    # the action work areas are listed for both roles.
+    if principal.is_system_admin or ActionRole.CHARITY_ADMIN in action_roles:
         items.extend(
             (
                 NavigationItem(
@@ -480,9 +493,14 @@ def navigation_for(
                 ),
                 NavigationItem("members", "Mitglieder", ADMIN_BASE + "members", "web"),
                 NavigationItem("activities", "Neues", ADMIN_BASE + "activities", "web"),
-                NavigationItem(
-                    "acquisition-pwa", "Akquise", PWA_BASE + "acquisition", "pwa"
-                ),
+            )
+        )
+    # The PWA acquisition board shows the charity admin's own action work; a
+    # system admin without that role has none there.
+    if ActionRole.CHARITY_ADMIN in action_roles:
+        items.append(
+            NavigationItem(
+                "acquisition-pwa", "Akquise", PWA_BASE + "acquisition", "pwa"
             )
         )
     # Only where a managed action actually delivers (``delivery``: the
@@ -569,6 +587,10 @@ class IdentityQueryService:
             [IdentityPrincipal], Awaitable[tuple[tuple[UUID, str], ...]]
         ]
         | None = None,
+        managed_actions: Callable[
+            [IdentityPrincipal], Awaitable[tuple[tuple[UUID, str], ...]]
+        ]
+        | None = None,
         cms_enabled: bool = False,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -579,6 +601,7 @@ class IdentityQueryService:
         self._module_navigation = module_navigation
         self._delivery_navigation = delivery_navigation
         self._donation_actions = donation_actions
+        self._managed_actions = managed_actions
         self._fresh_login_window = fresh_login_window
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
@@ -667,6 +690,14 @@ class IdentityQueryService:
                 else ()
             )
         )
+        managed_actions = tuple(
+            ManagedActionView(action_id=action_id, action_name=action_name)
+            for action_id, action_name in (
+                await self._managed_actions(principal)
+                if self._managed_actions is not None
+                else ()
+            )
+        )
         navigation = navigation_for(
             principal,
             self._module_navigation(principal)
@@ -689,6 +720,7 @@ class IdentityQueryService:
             role_labels=tuple(ROLE_LABELS[role] for role in sorted(all_roles, key=str)),
             navigation=navigation,
             donation_actions=donation_actions,
+            managed_actions=managed_actions,
             session_expires_at=identity.session.expires_at,
             session_last_seen_at=identity.session.last_seen_at,
             fresh_login_at=identity.session.fresh_login_at,

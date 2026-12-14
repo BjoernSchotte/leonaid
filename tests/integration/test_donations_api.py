@@ -1070,6 +1070,7 @@ class Proof:
         assert without.enabled is False
         assert without.received_minor == 0
         for name, expected in (
+            ("system", True),
             ("charity", True),
             ("finance", True),
             ("finance_manager", True),
@@ -1091,6 +1092,7 @@ class Proof:
             assert (
                 own
                 == {
+                    "system": {str(self.data.alpha), str(self.data.beta)},
                     "charity": {str(self.data.alpha), str(self.data.beta)},
                     "finance": {str(self.data.alpha)},
                     "finance_manager": {str(self.data.alpha), str(self.data.beta)},
@@ -1104,6 +1106,25 @@ class Proof:
                 assert set(listed) == own, (name, listed)
             if own:
                 assert listed[str(self.data.alpha)] == (f"Aktion {self.data.tag} Alpha")
+            # The picker of the admin pages: the actions the account manages
+            # (may_manage_action), every one for a system admin.
+            managed = {item["actionId"] for item in identity.json()["managedActions"]}
+            mine = {
+                str(action)
+                for action in (
+                    self.data.alpha,
+                    self.data.beta,
+                    self.data.gamma,
+                    self.data.planned,
+                )
+            } & managed
+            if name == "system":
+                assert len(mine) == 4, (name, managed)
+                assert {"orders", "invoices", "acquisition-web"} <= set(keys)
+            elif name == "charity":
+                assert mine >= own | {str(self.data.planned)}, (name, managed)
+            else:
+                assert managed == set(), (name, managed)
         # The dashboard figure carries its currency.
         dashboard = await self.charity.get(
             f"/api/v1/actions/{self.data.alpha}/dashboard"

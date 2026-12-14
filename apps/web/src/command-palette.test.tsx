@@ -72,6 +72,7 @@ function identity(
     actionMemberships: [],
     displayName: "Klara Admin",
     donationActions: [],
+    managedActions: [],
     email: "klara@example.org",
     freshLoginAt: "2026-11-03T10:00:00Z",
     installation: { clubName: "Lions Club Musterstadt" },

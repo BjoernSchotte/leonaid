@@ -5925,6 +5925,13 @@
             "title": "Landingpath",
             "type": "string"
           },
+          "managedActions": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityManagedActionResponse"
+            },
+            "title": "Managedactions",
+            "type": "array"
+          },
           "navigation": {
             "items": {
               "$ref": "#/components/schemas/NavigationItemResponse"
@@ -5979,6 +5986,7 @@
           "roleLabels",
           "navigation",
           "donationActions",
+          "managedActions",
           "sessionExpiresAt",
           "sessionLastSeenAt",
           "freshLoginAt",
@@ -9526,6 +9534,26 @@
           "actionName"
         ],
         "title": "IdentityDonationActionResponse",
+        "type": "object"
+      },
+      "IdentityManagedActionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "format": "uuid",
+            "title": "Actionid",
+            "type": "string"
+          },
+          "actionName": {
+            "title": "Actionname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "actionName"
+        ],
+        "title": "IdentityManagedActionResponse",
         "type": "object"
       },
       "IdentityMembershipResponse": {

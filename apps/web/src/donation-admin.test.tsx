@@ -256,6 +256,7 @@ function identity(
       },
     ],
     donationActions: [{ actionId, actionName: "Krapfentaxi 2026" }],
+    managedActions: [],
     displayName: "Klara Kern",
     globalRoles: [],
     navigation: [],

@@ -1,5 +1,6 @@
 import { CampaignEditorLink } from "../action-admin/campaign-editor-link";
 import {
+  adminActionOptions,
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
@@ -949,17 +950,12 @@ export function CommitmentAdminPage({
   useState(normalizeOrdersUrl);
   const toast = useOptionalToast();
   // Mirrors may_manage_action: a system admin manages every action, a
-  // charity admin only their own.
+  // charity admin only their own (Core lists them in managedActions).
   const systemAdmin = identity.globalRoles.includes("system_admin");
-  const memberActions = useMemo(() => {
-    const seen = new Set<string>();
-    return identity.actionMemberships.filter((membership) => {
-      const eligible = systemAdmin || membership.role === "charity_admin";
-      if (!eligible || seen.has(membership.actionId)) return false;
-      seen.add(membership.actionId);
-      return true;
-    });
-  }, [identity.actionMemberships, systemAdmin]);
+  const memberActions = useMemo(
+    () => adminActionOptions(identity, ["charity_admin"]),
+    [identity],
+  );
   // A search hit links to ?action=<id>; keep that action selectable for the
   // whole visit, even after the selector moves to another action.
   const [unlistedActionId] = useState(() =>

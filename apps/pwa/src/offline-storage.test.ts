@@ -97,6 +97,7 @@ const board: AcquisitionActivityBoardResponse = {
 
 const identity: CurrentIdentityResponse = {
   donationActions: [],
+  managedActions: [],
   actionMemberships: [
     {
       actionId: "20000000-0000-4000-8000-000000000001",
