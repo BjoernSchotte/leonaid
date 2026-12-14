@@ -324,6 +324,59 @@ async def exercise(state_path: Path) -> None:
         ):
             raise ContractFailure("individually created person is not readable")
 
+        # Twenty holds each primary e-mail on one person only. Another person
+        # with the same address (a household, a typo in the name) is still
+        # created: the address becomes an additional e-mail and stays readable.
+        shared_email = "poc031-einzel@example.invalid"
+        sharing, _ = await gateway.create_person(
+            local_id("person-shared-email", 1),
+            PersonData(
+                given_name="Geteilt",
+                family_name="POC031-Haushalt",
+                email=shared_email,
+            ),
+            correlation_id="poc031:contract:create-person-shared-email",
+        )
+        batch_sharing = await gateway.create_people(
+            (
+                (
+                    local_id("person-shared-email", 2),
+                    PersonData(
+                        given_name="Stapel",
+                        family_name="POC031-Haushalt",
+                        email="poc031-stapel@example.invalid",
+                    ),
+                ),
+                (
+                    local_id("person-shared-email", 3),
+                    PersonData(
+                        given_name="Stapel2",
+                        family_name="POC031-Haushalt",
+                        email="POC031-Stapel@example.invalid",
+                    ),
+                ),
+            ),
+            correlation_id="poc031:contract:create-people-shared-email",
+        )
+        original = await gateway.get_person(
+            single_person.twenty_id,
+            correlation_id="poc031:contract:get-email-owner",
+        )
+        if (
+            sharing.data.email != shared_email
+            or original is None
+            or original.data.email != shared_email
+            # Twenty stores addresses in lower case.
+            or [(record.data.email or "").lower() for record, _ in batch_sharing]
+            != ["poc031-stapel@example.invalid"] * 2
+        ):
+            raise ContractFailure(
+                "a shared e-mail address was lost or rejected: "
+                f"{sharing.data.email!r}, "
+                f"{original.data.email if original else None!r}, "
+                f"{[record.data.email for record, _ in batch_sharing]!r}"
+            )
+
         match_state = await exercise_match_keys(
             gateway,
             company_ids=tuple(record.twenty_id for record, _ in created),
