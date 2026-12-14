@@ -60,3 +60,46 @@ export function requestedUnlistedAction(
     ? null
     : requested;
 }
+
+export interface ActionOption {
+  readonly actionId: string;
+  readonly actionName: string;
+}
+
+/**
+ * The action picker of an admin page: the actions of the account's
+ * memberships with one of `roles`, then the actions Core says it manages
+ * (`managedActions`: every non-archived action for a system admin). Each
+ * action once, membership order first.
+ */
+export function adminActionOptions(
+  identity: {
+    readonly actionMemberships: readonly {
+      readonly actionId: string;
+      readonly actionName: string;
+      readonly role: string;
+    }[];
+    readonly managedActions?: readonly ActionOption[];
+  },
+  roles: readonly string[],
+): ActionOption[] {
+  const options = new Map<string, ActionOption>();
+  for (const membership of identity.actionMemberships) {
+    if (!roles.includes(membership.role) || options.has(membership.actionId)) {
+      continue;
+    }
+    options.set(membership.actionId, {
+      actionId: membership.actionId,
+      actionName: membership.actionName,
+    });
+  }
+  for (const action of identity.managedActions ?? []) {
+    if (!options.has(action.actionId)) {
+      options.set(action.actionId, {
+        actionId: action.actionId,
+        actionName: action.actionName,
+      });
+    }
+  }
+  return [...options.values()];
+}

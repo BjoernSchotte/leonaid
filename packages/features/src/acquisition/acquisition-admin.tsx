@@ -11,6 +11,7 @@ import { Button, EmptyState, Icon, Modal, StatusMessage } from "@leonaid/ui";
 
 import { CampaignEditorLink } from "../action-admin/campaign-editor-link";
 import {
+  adminActionOptions,
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
@@ -76,15 +77,10 @@ export function AcquisitionAdminPage({
   client,
   identity,
 }: AcquisitionAdminPageProps) {
+  // Mirrors may_manage_action: Core lists every action for a system admin.
   const memberActions = useMemo(
-    () => [
-      ...new Map(
-        identity.actionMemberships
-          .filter((membership) => membership.role === "charity_admin")
-          .map((membership) => [membership.actionId, membership]),
-      ).values(),
-    ],
-    [identity.actionMemberships],
+    () => adminActionOptions(identity, ["charity_admin"]),
+    [identity],
   );
   // A system admin manages every action. A search hit links to
   // ?action=<id>; keep that action selectable for the whole visit.

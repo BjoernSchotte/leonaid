@@ -68,6 +68,7 @@ describe("rail navigation", () => {
   it("lists each campaign once with the roles the admin pages accept", () => {
     expect(
       railCampaigns({
+        managedActions: [],
         actionMemberships: [
           {
             actionId: "a1",
@@ -104,6 +105,28 @@ describe("rail navigation", () => {
     ).toEqual([
       { id: "a1", name: "Krapfentaxi", hint: "Charity-Admin · Finanzen" },
       { id: "a3", name: "Golfturnier", hint: "Finanzen" },
+    ]);
+  });
+
+  it("adds the actions a system admin manages without a membership", () => {
+    expect(
+      railCampaigns({
+        actionMemberships: [
+          {
+            actionId: "a1",
+            actionName: "Krapfentaxi",
+            role: "charity_admin",
+            roleLabel: "Charity-Admin",
+          },
+        ],
+        managedActions: [
+          { actionId: "a1", actionName: "Krapfentaxi" },
+          { actionId: "a4", actionName: "Adventsmarkt" },
+        ],
+      }),
+    ).toEqual([
+      { id: "a1", name: "Krapfentaxi", hint: "Charity-Admin" },
+      { id: "a4", name: "Adventsmarkt", hint: "System-Admin" },
     ]);
   });
 

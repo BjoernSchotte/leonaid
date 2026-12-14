@@ -313,6 +313,7 @@ function identity(
   role: "charity_admin" | "finance_reader",
 ): CurrentIdentityResponse {
   return {
+    managedActions: [],
     actionMemberships: [
       {
         actionId,

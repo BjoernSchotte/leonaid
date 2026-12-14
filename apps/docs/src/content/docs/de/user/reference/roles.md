@@ -4,15 +4,15 @@ description: Referenz der implementierten globalen und aktionsbezogenen LeonAid-
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 | Rolle             | Bereich                    | Darf im aktuellen Stand                                                                 |
 | ----------------- | -------------------------- | --------------------------------------------------------------------------------------- |
-| `system_admin`    | global                     | Benutzer, globale Rollen, Integrationen, Datenschutz- und Betriebsfunktionen verwalten  |
+| `system_admin`    | global                     | Benutzer, globale Rollen, Integrationen, Datenschutz- und Betriebsfunktionen verwalten; dazu jede Aktion wie ein Charity-Admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
 | `finance_reader`  | global oder Aktion         | Rechnungen, PDFs, Versand, Zahlungen und offene Posten lesen                            |
 | `finance_manager` | global                     | Zahlungen buchen und zurückbuchen, Rechnungen kontrolliert stornieren                   |
 | `charity_admin`   | eine Aktion                | Aktion, Mitglieder, Bestellungen, Rechnungen und Finanzaktionen dieser Aktion verwalten. Mit Flag `delivery.tours`: **Touren planen** |

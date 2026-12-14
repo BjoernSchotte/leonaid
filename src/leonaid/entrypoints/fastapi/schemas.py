@@ -167,6 +167,11 @@ class IdentityDonationActionResponse(TransportModel):
     action_name: str
 
 
+class IdentityManagedActionResponse(TransportModel):
+    action_id: UUID
+    action_name: str
+
+
 class NavigationItemResponse(TransportModel):
     key: str
     label: str
@@ -191,6 +196,11 @@ class CurrentIdentityResponse(TransportModel):
     # Actions with the `donations` capability whose finances the account
     # reads or manages: the action picker of "Spenden" (ADR-0016).
     donation_actions: list[IdentityDonationActionResponse]
+    # Actions the account manages, newest first: every non-archived action
+    # for a system admin, else those with a charity-admin role. The action
+    # picker of orders, acquisition, invoices and the campaign switcher.
+    # Optional for older clients; Core always sends it.
+    managed_actions: list[IdentityManagedActionResponse] = Field(default_factory=list)
     session_expires_at: datetime
     session_last_seen_at: datetime
     fresh_login_at: datetime

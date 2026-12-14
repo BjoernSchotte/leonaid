@@ -31,6 +31,7 @@ import {
 } from "@leonaid/ui";
 
 import {
+  adminActionOptions,
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
@@ -160,18 +161,16 @@ export function InvoiceAdminPage({ client, identity }: InvoiceAdminPageProps) {
     identity.globalRoles.includes("system_admin") ||
     identity.globalRoles.includes("finance_reader") ||
     identity.globalRoles.includes("finance_manager");
-  const memberActions = useMemo(() => {
-    const seen = new Set<string>();
-    return identity.actionMemberships.filter((membership) => {
-      const eligible =
-        readsEveryAction ||
-        membership.role === "charity_admin" ||
-        membership.role === "finance_reader";
-      if (!eligible || seen.has(membership.actionId)) return false;
-      seen.add(membership.actionId);
-      return true;
-    });
-  }, [identity.actionMemberships, readsEveryAction]);
+  const memberActions = useMemo(
+    () =>
+      adminActionOptions(
+        identity,
+        readsEveryAction
+          ? identity.actionMemberships.map((membership) => membership.role)
+          : ["charity_admin", "finance_reader"],
+      ),
+    [identity, readsEveryAction],
+  );
   // A search hit links to ?action=<id>; keep that action selectable for the
   // whole visit, even after the selector moves to another action.
   const [unlistedActionId] = useState(() =>

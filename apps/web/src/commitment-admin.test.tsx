@@ -155,6 +155,7 @@ const invoiceContext: InvoiceContextResponse = {
 
 const identity: CurrentIdentityResponse = {
   donationActions: [],
+  managedActions: [],
   actionMemberships: [
     { actionId, actionName: "Krapfentaxi", role: "charity_admin" },
   ] as CurrentIdentityResponse["actionMemberships"],
@@ -208,7 +209,11 @@ function fakeClient() {
   };
 }
 
-async function renderPage(search: string, client = fakeClient()) {
+async function renderPage(
+  search: string,
+  client = fakeClient(),
+  account: CurrentIdentityResponse = identity,
+) {
   window.history.replaceState(null, "", `/admin/orders${search}`);
   const queries = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -217,7 +222,7 @@ async function renderPage(search: string, client = fakeClient()) {
     <QueryClientProvider client={queries}>
       <ToastProvider>
         <HotkeyProvider>
-          <CommitmentAdminPage client={client} identity={identity} />
+          <CommitmentAdminPage client={client} identity={account} />
         </HotkeyProvider>
       </ToastProvider>
     </QueryClientProvider>,
@@ -254,6 +259,19 @@ describe("legacy orders URLs", () => {
 });
 
 describe("orders list", () => {
+  it("lists the orders of a managed action for a system admin without a membership", async () => {
+    const client = await renderPage("", fakeClient(), {
+      ...identity,
+      actionMemberships: [],
+      globalRoles: ["system_admin"],
+      managedActions: [{ actionId, actionName: "Krapfentaxi" }],
+    });
+    expect(client.listCommitments).toHaveBeenCalledWith(actionId);
+    expect(new URLSearchParams(window.location.search).get("action")).toBe(
+      actionId,
+    );
+  });
+
   it("opens on Zu prüfen: review-ready and draft orders, grouped by status", async () => {
     await renderPage("");
     expect(rowNames()).toEqual([

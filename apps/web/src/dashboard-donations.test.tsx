@@ -28,6 +28,7 @@ const identity = {
   ],
   displayName: "Klara Kern",
   donationActions: [{ actionId, actionName: "Krapfentaxi 2026" }],
+  managedActions: [],
   globalRoles: [],
   navigation: [],
   roleLabels: [],

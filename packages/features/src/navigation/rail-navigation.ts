@@ -114,9 +114,16 @@ export const ADMIN_CAMPAIGN_ROLES: ReadonlySet<string> = new Set([
   "finance_reader",
 ]);
 
-/** Each campaign the admin pages accept for the account, with its roles. */
+/**
+ * Each campaign the admin pages accept for the account, with its roles.
+ * Core's `managedActions` adds the actions a system admin manages without
+ * a membership.
+ */
 export function railCampaigns(
-  identity: Pick<CurrentIdentityResponse, "actionMemberships">,
+  identity: Pick<
+    CurrentIdentityResponse,
+    "actionMemberships" | "managedActions"
+  >,
 ): RailCampaign[] {
   const campaigns = new Map<string, { name: string; roles: string[] }>();
   for (const membership of identity.actionMemberships) {
@@ -130,6 +137,14 @@ export function railCampaigns(
       campaigns.set(membership.actionId, {
         name: membership.actionName,
         roles: [membership.roleLabel],
+      });
+    }
+  }
+  for (const action of identity.managedActions ?? []) {
+    if (!campaigns.has(action.actionId)) {
+      campaigns.set(action.actionId, {
+        name: action.actionName,
+        roles: ["System-Admin"],
       });
     }
   }

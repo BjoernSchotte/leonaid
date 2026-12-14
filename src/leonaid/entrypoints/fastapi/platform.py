@@ -372,6 +372,7 @@ def create_app(configured_settings: Settings | None = None) -> FastAPI:
             module_navigation=module_navigation(disabled_modules),
             delivery_navigation=identity_repository.manages_delivery,
             donation_actions=identity_repository.donation_actions,
+            managed_actions=identity_repository.managed_actions,
             cms_enabled=settings.cms_enabled,
             fresh_login_window=timedelta(seconds=settings.fresh_login_seconds),
         )
