@@ -29,8 +29,8 @@
     {
       "id": "postgres",
       "version": "16.16-alpine3.24",
-      "image": "docker.io/library/postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
-      "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+      "image": "docker.io/library/postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1",
+      "digest": "sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1",
       "license": "PostgreSQL",
       "upstream": "https://github.com/docker-library/postgres/tree/d01214e73b32f5c9795c54fc70ee169fbb9ea03d",
       "roles": [
@@ -234,11 +234,11 @@
     },
     {
       "id": "restic",
-      "version": "0.19.1",
-      "image": "docker.io/restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510",
-      "digest": "sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510",
+      "version": "0.20.0",
+      "image": "docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
+      "digest": "sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
       "license": "BSD-2-Clause",
-      "upstream": "https://github.com/restic/restic/releases/tag/v0.19.1",
+      "upstream": "https://github.com/restic/restic/releases/tag/v0.20.0",
       "roles": [
         "encrypted-backup",
         "integrity-check",
@@ -247,11 +247,11 @@
     },
     {
       "id": "prometheus",
-      "version": "3.15.1",
-      "image": "docker.io/prom/prometheus:v3.15.1@sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2",
-      "digest": "sha256:fa3302279710be2f21a8301ec17a8b4f2301fd829bd113839b3b6b02b6f191a2",
+      "version": "3.17.0",
+      "image": "docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
+      "digest": "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
       "license": "Apache-2.0",
-      "upstream": "https://github.com/prometheus/prometheus/releases/tag/v3.15.1",
+      "upstream": "https://github.com/prometheus/prometheus/releases/tag/v3.17.0",
       "roles": [
         "pilot-metrics",
         "pilot-alert-rules"
@@ -259,11 +259,11 @@
     },
     {
       "id": "alertmanager",
-      "version": "0.34.2",
-      "image": "docker.io/prom/alertmanager:v0.34.2@sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b",
-      "digest": "sha256:39d8bb3966c694a124428a3a88fbcffd40bd069129ecd47c059f8a3f17c55f3b",
+      "version": "0.35.1",
+      "image": "docker.io/prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36",
+      "digest": "sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36",
       "license": "Apache-2.0",
-      "upstream": "https://github.com/prometheus/alertmanager/releases/tag/v0.34.2",
+      "upstream": "https://github.com/prometheus/alertmanager/releases/tag/v0.35.1",
       "roles": [
         "pilot-alert-routing",
         "pilot-alert-deduplication"
@@ -305,8 +305,8 @@
     {
       "id": "caddy-builder",
       "version": "2.11.9-builder-alpine",
-      "image": "docker.io/library/caddy:2.11.9-builder-alpine@sha256:86e132d1d6db8850352b2dbc15f82a4cb25363ac305ee41e11405873e5931f37",
-      "digest": "sha256:86e132d1d6db8850352b2dbc15f82a4cb25363ac305ee41e11405873e5931f37",
+      "image": "docker.io/library/caddy:2.11.9-builder-alpine@sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b",
+      "digest": "sha256:9b3b78b3c3217d80a9c3b1ed0bef225f88a08b13b6ab49d2acb9c25236ce2d8b",
       "license": "Apache-2.0",
       "upstream": "https://github.com/caddyserver/caddy/releases/tag/v2.11.9",
       "roles": [
