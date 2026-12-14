@@ -5986,7 +5986,6 @@
           "roleLabels",
           "navigation",
           "donationActions",
-          "managedActions",
           "sessionExpiresAt",
           "sessionLastSeenAt",
           "freshLoginAt",

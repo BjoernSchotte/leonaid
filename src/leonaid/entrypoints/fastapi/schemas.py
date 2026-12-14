@@ -199,7 +199,8 @@ class CurrentIdentityResponse(TransportModel):
     # Actions the account manages, newest first: every non-archived action
     # for a system admin, else those with a charity-admin role. The action
     # picker of orders, acquisition, invoices and the campaign switcher.
-    managed_actions: list[IdentityManagedActionResponse]
+    # Optional for older clients; Core always sends it.
+    managed_actions: list[IdentityManagedActionResponse] = Field(default_factory=list)
     session_expires_at: datetime
     session_last_seen_at: datetime
     fresh_login_at: datetime

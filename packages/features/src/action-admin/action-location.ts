@@ -79,7 +79,7 @@ export function adminActionOptions(
       readonly actionName: string;
       readonly role: string;
     }[];
-    readonly managedActions: readonly ActionOption[];
+    readonly managedActions?: readonly ActionOption[];
   },
   roles: readonly string[],
 ): ActionOption[] {
@@ -93,7 +93,7 @@ export function adminActionOptions(
       actionName: membership.actionName,
     });
   }
-  for (const action of identity.managedActions) {
+  for (const action of identity.managedActions ?? []) {
     if (!options.has(action.actionId)) {
       options.set(action.actionId, {
         actionId: action.actionId,

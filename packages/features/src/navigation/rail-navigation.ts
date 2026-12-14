@@ -140,7 +140,7 @@ export function railCampaigns(
       });
     }
   }
-  for (const action of identity.managedActions) {
+  for (const action of identity.managedActions ?? []) {
     if (!campaigns.has(action.actionId)) {
       campaigns.set(action.actionId, {
         name: action.actionName,
