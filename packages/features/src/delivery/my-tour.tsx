@@ -4,7 +4,6 @@ import {
   EllipsisVertical,
   LocateFixed,
   Map as MapIcon,
-  Navigation,
   Phone,
   Truck,
   Undo2,
@@ -13,6 +12,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -75,8 +75,7 @@ import { TourMap, type TourMapPin } from "./tour-map";
 import { TourMapSlot } from "./tour-map-slot";
 import {
   callHref,
-  devicePlatform,
-  navigationHref,
+  navigationLinks,
   placeStop,
   reconcileOrder,
   windowHint,
@@ -2027,14 +2026,13 @@ function DockStop({
   const address = dropAddress(drop);
   const tel = callHref(drop.contact?.phone ?? null, null);
   const contactName = drop.contact?.name || name;
-  const navigation = address
-    ? navigationHref(
-        { address, lat: stop.lat, lon: stop.lon },
-        devicePlatform(navigator.userAgent),
-      )
-    : null;
-  const external = navigation?.startsWith("https:") ?? false;
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const navigationId = useId();
   const canMark = deliverable(drop) && !window.closed;
+  const navigation =
+    canMark && drop.state === "open"
+      ? navigationLinks({ address: drop.address, lat: stop.lat, lon: stop.lon })
+      : null;
   const deliver = (
     <Button
       className="tour-go"
@@ -2122,17 +2120,16 @@ function DockStop({
         <>
           <div className="tour-dock-actions">
             {navigation ? (
-              <a
-                className={cn(
-                  buttonClassName({ size: "lg", variant: "secondary" }),
-                  "tour-nav",
-                )}
-                href={navigation}
-                {...(external ? { rel: "noopener", target: "_blank" } : {})}
+              <Button
+                aria-controls={navigationId}
+                aria-expanded={navigationOpen}
+                className="tour-nav"
+                onClick={() => setNavigationOpen((open) => !open)}
+                size="lg"
+                variant="secondary"
               >
-                <Icon icon={Navigation} size={18} />
-                <span className="btn-label">Navigation</span>
-              </a>
+                In Karten öffnen
+              </Button>
             ) : null}
             {tel ? (
               <a
@@ -2160,6 +2157,36 @@ function DockStop({
               {copy.missedShort}
             </Button>
           </div>
+          {navigation ? (
+            <div
+              className="tour-nav-providers"
+              hidden={!navigationOpen}
+              id={navigationId}
+            >
+              {navigationOpen
+                ? (
+                    [
+                      ["Apple Karten", navigation.apple],
+                      ["Google Maps", navigation.google],
+                    ] as const
+                  ).map(([label, href]) => (
+                    <a
+                      className={buttonClassName({
+                        size: "lg",
+                        variant: "secondary",
+                      })}
+                      href={href}
+                      key={label}
+                      referrerPolicy="no-referrer"
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      {label}
+                    </a>
+                  ))
+                : null}
+            </div>
+          ) : null}
           {deliver}
         </>
       ) : (

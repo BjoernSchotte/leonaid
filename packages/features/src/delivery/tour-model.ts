@@ -179,38 +179,38 @@ export function tourLengthKm(
   return total;
 }
 
-export type DevicePlatform = "android" | "ios" | "other";
-
-export function devicePlatform(userAgent: string): DevicePlatform {
-  if (/android/i.test(userAgent)) return "android";
-  if (/iphone|ipad|ipod/i.test(userAgent)) return "ios";
-  return "other";
-}
-
-export function navigationHref(
-  stop: {
-    readonly lat: number | null;
-    readonly lon: number | null;
-    readonly address: string;
-  },
-  platform: DevicePlatform,
-): string {
-  const address = encodeURIComponent(stop.address);
-  const located = hasCoord(stop);
-  switch (platform) {
-    case "android":
-      return located
-        ? `geo:${stop.lat},${stop.lon}?q=${address}`
-        : `geo:0,0?q=${address}`;
-    case "ios":
-      return located
-        ? `maps://?daddr=${stop.lat},${stop.lon}`
-        : `maps://?daddr=${address}`;
-    default:
-      return located
-        ? `https://www.openstreetmap.org/directions?to=${stop.lat},${stop.lon}`
-        : `https://www.openstreetmap.org/search?query=${address}`;
+/** Provider links for one stop. Prefer its effective pin; use only postal
+ * fields as fallback (no recipient, contact or delivery instructions). */
+export function navigationLinks(stop: {
+  readonly lat: number | null;
+  readonly lon: number | null;
+  readonly address: {
+    readonly streetLine1: string;
+    readonly postalCode: string;
+    readonly city: string;
+  } | null;
+}): { readonly apple: string; readonly google: string } | null {
+  let destination: string;
+  if (
+    hasCoord(stop) &&
+    Number.isFinite(stop.lat) &&
+    Math.abs(stop.lat) <= 90 &&
+    Number.isFinite(stop.lon) &&
+    Math.abs(stop.lon) <= 180
+  ) {
+    destination = `${stop.lat},${stop.lon}`;
+  } else {
+    const street = stop.address?.streetLine1.trim();
+    const postalCode = stop.address?.postalCode.trim();
+    const city = stop.address?.city.trim();
+    if (!street || !postalCode || !city) return null;
+    destination = `${street}, ${postalCode} ${city}`;
   }
+  const target = encodeURIComponent(destination);
+  return {
+    apple: `https://maps.apple.com/directions?destination=${target}&mode=driving`,
+    google: `https://www.google.com/maps/dir/?api=1&destination=${target}&travelmode=driving&dir_action=navigate`,
+  };
 }
 
 /** `tel:` link for the first non-empty number, or null. */
