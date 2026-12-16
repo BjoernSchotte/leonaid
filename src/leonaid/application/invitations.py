@@ -25,6 +25,7 @@ from leonaid.domain.invitations import (
 )
 from leonaid.domain.outbox import JsonValue, PendingOutboxEvent
 from leonaid.domain.policies import PolicySurface
+from leonaid.domain.calendar import INSTALLATION_TIME_ZONE
 from leonaid.application.links import LinkBuilder
 
 INVITATION_MAIL_NAMESPACE = UUID("cd8925bf-7111-4cce-b12d-e217f76ec68d")
@@ -171,6 +172,15 @@ class InvitationMailPayloadProtector(Protocol):
     ) -> dict[str, JsonValue]: ...
 
 
+INVITATION_TTL = timedelta(days=3)
+
+
+def _expiry_label(moment: datetime) -> str:
+    """German wall-clock time of the installation, e.g. 19.12.2026, 17:45 Uhr."""
+    local = moment.astimezone(INSTALLATION_TIME_ZONE)
+    return f"{local:%d.%m.%Y, %H:%M} Uhr"
+
+
 class InvitationService:
     def __init__(
         self,
@@ -179,14 +189,14 @@ class InvitationService:
         *,
         hmac_secret: str,
         links: LinkBuilder,
-        ttl: timedelta = timedelta(minutes=30),
+        ttl: timedelta = INVITATION_TTL,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         if len(hmac_secret) < 32:
             raise ValueError("Der Einladungsschlüssel ist zu kurz.")
-        if ttl < timedelta(minutes=5) or ttl > timedelta(days=1):
+        if ttl < timedelta(minutes=5) or ttl > timedelta(days=30):
             raise ValueError(
-                "Die Einladungsdauer muss zwischen 5 Minuten und 1 Tag liegen."
+                "Die Einladungsdauer muss zwischen 5 Minuten und 30 Tagen liegen."
             )
         self._repository = repository
         self._mail_payload = mail_payload
@@ -449,7 +459,7 @@ class InvitationService:
             f"Magic Link: {magic_link}\n"
             f"Alternativ kannst du für {invitation.email_snapshot} "
             f"den Code {code.value} verwenden.\n\n"
-            f"Link und Code sind bis {invitation.expires_at.isoformat()} "
+            f"Link und Code sind bis {_expiry_label(invitation.expires_at)} "
             "gültig und können nur einmal verwendet werden.\n\n"
             "Wenn du Fragen zu dieser Einladung hast, antworte auf "
             "diese E-Mail."

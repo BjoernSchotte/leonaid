@@ -4,8 +4,8 @@ description: Neuen Login-Code anfordern, eine Einladung erneut erhalten oder ein
 docId: DOC-P015
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
+contentRevision: 3
+reviewedRevision: 3
 verifiedAgainst: 11720893881db3a1ebc4374a04d57e09a4fc61ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -31,6 +31,10 @@ den zuständigen Charity- oder System-Admin. Bei **Zu viele Versuche** wartest d
 zehn Minuten.
 
 ## Einladung erneut erhalten
+
+Eine Einladung gilt drei Tage ab dem Versand; die E-Mail nennt das genaue
+Ende. Ein erneuter Versand startet die drei Tage neu. Nach fünf falschen Codes
+ist die Einladung gesperrt.
 
 Ein abgelaufener, widerrufener oder bereits verwendeter Einladungslink wird
 nicht reaktiviert. Bitte den zuständigen Admin, die Einladung kontrolliert neu

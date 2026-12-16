@@ -70,7 +70,7 @@ def test_settings_are_typed_and_secret_safe() -> None:
         "siteBaseHost": "localhost",
         "publicOriginCount": "0",
         "trustedProxyHeaders": "false",
-        "invitationTtlMinutes": "30",
+        "invitationTtlMinutes": "4320",
         "loginChallengeTtlMinutes": "10",
         "freshLoginSeconds": "900",
         "maintenanceFlagPath": "/run/leonaid-maintenance/enabled",

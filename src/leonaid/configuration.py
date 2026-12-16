@@ -168,10 +168,12 @@ class Settings(BaseSettings):
         default=False,
         alias="LEONAID_TRUST_PROXY_HEADERS",
     )
+    # Invitations wait in an inbox, unlike login codes: three days from
+    # sending (or the last resend), single use, locked after five wrong codes.
     invitation_ttl_minutes: int = Field(
-        default=30,
+        default=4320,
         ge=5,
-        le=1440,
+        le=43200,
         alias="LEONAID_INVITATION_TTL_MINUTES",
     )
     login_challenge_ttl_minutes: int = Field(

@@ -4,8 +4,8 @@ description: Request a new login code, receive a replacement invitation, or have
 docId: DOC-P015
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
+contentRevision: 3
+reviewedRevision: 3
 verifiedAgainst: 11720893881db3a1ebc4374a04d57e09a4fc61ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -28,6 +28,10 @@ message arrives, check the spelling and spam folder, then contact the relevant
 charity or system administrator. After **Zu viele Versuche**, wait ten minutes.
 
 ## Receive a replacement invitation
+
+An invitation is valid for three days from sending; the email states the
+exact end. A resend starts the three days again. Five wrong codes lock the
+invitation.
 
 An expired, revoked, or already-used invitation is not reactivated. Ask the
 responsible administrator to resend it in a controlled way or correct the
