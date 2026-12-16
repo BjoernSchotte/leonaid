@@ -87,6 +87,10 @@
     "listmonk": {
       "kind": "optional-profile",
       "reason": "Only in the opt-in 'mailing' Compose profile, which no pilot deployment enables. Move it to runtime (scanned) before enabling the profile anywhere."
+    },
+    "restic-upstream": {
+      "kind": "base-image",
+      "reason": "Base of the rebuilt restic image (infra/restic/image); only its binary is replaced, and every shipped layer is scanned through the restic pin."
     }
   }
 }

@@ -246,6 +246,17 @@
       ]
     },
     {
+      "id": "restic-upstream",
+      "version": "0.20.0",
+      "image": "docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
+      "digest": "sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
+      "license": "BSD-2-Clause",
+      "upstream": "https://github.com/restic/restic/releases/tag/v0.20.0",
+      "roles": [
+        "restic-build-base"
+      ]
+    },
+    {
       "id": "prometheus",
       "version": "3.17.0",
       "image": "docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c",
