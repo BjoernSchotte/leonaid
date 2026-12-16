@@ -835,13 +835,18 @@ test("rail shell: g navigation, zone band, skip link and narrow layouts", async 
   });
 
   try {
-    // Only what the server returned: Simone has no orders or invoices.
+    // Only what the server returned: Simone is a system admin without a
+    // membership. She manages every campaign's work areas (orders included)
+    // but gets no PWA acquisition, which is for charity admins in the field.
     const rail = page.getByRole("navigation", { name: "Hauptnavigation" });
     await expect(rail.locator('[data-nav-key="system"]')).toHaveAttribute(
       "aria-current",
       "page",
     );
-    await expect(rail.locator('[data-nav-key="orders"]')).toHaveCount(0);
+    await expect(rail.locator('[data-nav-key="orders"]')).toHaveCount(1);
+    await expect(rail.locator('[data-nav-key="acquisition-pwa"]')).toHaveCount(
+      0,
+    );
     // Club name from LEONAID_CLUB_NAME (test stacks use the sample name).
     await expect(page.locator(".rail-brand .brand-club")).toHaveText(
       "Lions Club Musterstadt",
