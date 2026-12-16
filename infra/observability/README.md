@@ -71,8 +71,8 @@ against the collected logs.
 For the pilot, the Compose profile `monitoring` extends the existing
 operations contract with:
 
-- Prometheus 3.15.1 for scraping and ten versioned P0/P1/P2 rules;
-- Alertmanager 0.34.2 for grouping, deduplication and resolved notifications;
+- Prometheus 3.17.0 for scraping and ten versioned P0/P1/P2 rules;
+- Alertmanager 0.35.1 for grouping, deduplication and resolved notifications;
 - a small LeonAid exporter for backup age, capacity and public TLS, without a
   Docker socket or privileged container;
 - an externally configured webhook from a private 0600 file. This channel
