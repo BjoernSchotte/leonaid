@@ -87,7 +87,7 @@
       "sourceVersion": "16.9-alpine3.21",
       "sourceImage": "docker.io/library/postgres:16.9-alpine3.21@sha256:36e8aabaa6fa6037537cff64011fa45a200fe2ba202141b9aca48cff3df7ad42",
       "targetVersion": "16.16-alpine3.24",
-      "targetImage": "docker.io/library/postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1",
+      "targetImage": "docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3",
       "releaseNotes": [
         "https://www.postgresql.org/docs/release/16.16/",
         "https://www.postgresql.org/support/versioning/",
