@@ -71,6 +71,7 @@ def test_settings_are_typed_and_secret_safe() -> None:
         "publicOriginCount": "0",
         "trustedProxyHeaders": "false",
         "invitationTtlMinutes": "4320",
+        "emailChangeTtlMinutes": "30",
         "loginChallengeTtlMinutes": "10",
         "freshLoginSeconds": "900",
         "maintenanceFlagPath": "/run/leonaid-maintenance/enabled",

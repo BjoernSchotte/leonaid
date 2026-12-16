@@ -529,7 +529,7 @@ def create_app(configured_settings: Settings | None = None) -> FastAPI:
             mail_payload,
             hmac_secret=settings.invitation_hmac_secret.get_secret_value(),
             links=settings.links,
-            ttl=timedelta(minutes=settings.invitation_ttl_minutes),
+            ttl=timedelta(minutes=settings.email_change_ttl_minutes),
         )
         application.state.session_service = SessionService(
             AsyncpgSessionRepository(pool),
