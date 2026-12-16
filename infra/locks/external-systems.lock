@@ -235,8 +235,8 @@
     {
       "id": "restic",
       "version": "0.20.0",
-      "image": "docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
-      "digest": "sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a",
+      "image": "ghcr.io/bjoernschotte/leonaid/restic:0.20.0-go1.27.5@sha256:3a3ece420687f8a0c15b59e6b7b28a334cac59852ae73709f923f5e0c9b0e9b0",
+      "digest": "sha256:3a3ece420687f8a0c15b59e6b7b28a334cac59852ae73709f923f5e0c9b0e9b0",
       "license": "BSD-2-Clause",
       "upstream": "https://github.com/restic/restic/releases/tag/v0.20.0",
       "roles": [
