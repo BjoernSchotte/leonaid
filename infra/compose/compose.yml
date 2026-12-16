@@ -417,7 +417,7 @@ services:
       - survey-erasure-archive:/recovery/survey-erasure
 
   core-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -624,7 +624,7 @@ services:
       retries: 200
 
   twenty-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -724,7 +724,7 @@ services:
       start_period: 10s
 
   mailpit:
-    image: docker.io/axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     logging: *default-logging
     profiles: ["dev-mail"]
     restart: unless-stopped
@@ -747,7 +747,7 @@ services:
       retries: 20
 
   mailpit-contract-starttls:
-    image: docker.io/axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     logging: *default-logging
     profiles: ["mail-contract"]
     mem_limit: 64m
@@ -768,7 +768,7 @@ services:
       retries: 20
 
   mailpit-contract-chaos:
-    image: docker.io/axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     logging: *default-logging
     profiles: ["mail-contract"]
     mem_limit: 64m
@@ -786,7 +786,7 @@ services:
       retries: 20
 
   mailpit-contract-tls:
-    image: docker.io/axllent/mailpit:v1.33.0@sha256:9b3a463be15354c0f0eba91697d80e3e0d8a5623ef0e627cacc836bc17fd5231
+    image: docker.io/axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
     logging: *default-logging
     profiles: ["mail-contract"]
     mem_limit: 64m
@@ -853,7 +853,7 @@ services:
       retries: 30
 
   listmonk-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:ac201f17237b0d5ef84ca3c8e6a3cc4923d97d11b22a91806f202b2b567291d1
+    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
     logging: *default-logging
     profiles: ["mailing"]
     restart: unless-stopped
@@ -877,7 +877,7 @@ services:
       retries: 20
 
   otel-collector:
-    image: docker.io/otel/opentelemetry-collector-contrib:0.165.0@sha256:e40d61f10c9a617cca1ffd1be4d7e2b3a4b0f0001798ff07e58cabe82e618cea
+    image: docker.io/otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     logging: *default-logging
     profiles: ["observability"]
     restart: unless-stopped
