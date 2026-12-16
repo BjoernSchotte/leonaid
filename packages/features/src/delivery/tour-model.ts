@@ -189,15 +189,9 @@ export function navigationLinks(stop: {
     readonly postalCode: string;
     readonly city: string;
   } | null;
-}): { readonly apple: string; readonly google: string } | null {
+}): NavigationLinks | null {
   let destination: string;
-  if (
-    hasCoord(stop) &&
-    Number.isFinite(stop.lat) &&
-    Math.abs(stop.lat) <= 90 &&
-    Number.isFinite(stop.lon) &&
-    Math.abs(stop.lon) <= 180
-  ) {
+  if (validCoord(stop)) {
     destination = `${stop.lat},${stop.lon}`;
   } else {
     const street = stop.address?.streetLine1.trim();
@@ -208,9 +202,45 @@ export function navigationLinks(stop: {
   }
   const target = encodeURIComponent(destination);
   return {
-    apple: `https://maps.apple.com/directions?destination=${target}&mode=driving`,
+    // The daddr form opens the Maps app on every iOS version (the newer
+    // /directions form needs iOS 18.4) and maps.apple.com elsewhere.
+    apple: `https://maps.apple.com/?daddr=${target}&dirflg=d`,
     google: `https://www.google.com/maps/dir/?api=1&destination=${target}&travelmode=driving&dir_action=navigate`,
+    // Android hands geo: to the system chooser (OsmAnd, Waze, Organic Maps,
+    // offline-capable apps); other devices get OSM directions in the browser.
+    geo: validCoord(stop)
+      ? `geo:${stop.lat},${stop.lon}?q=${stop.lat},${stop.lon}`
+      : `geo:0,0?q=${target}`,
+    osm: validCoord(stop)
+      ? `https://www.openstreetmap.org/directions?to=${stop.lat},${stop.lon}`
+      : `https://www.openstreetmap.org/search?query=${target}`,
   };
+}
+
+export type NavigationLinks = {
+  readonly apple: string;
+  readonly google: string;
+  readonly geo: string;
+  readonly osm: string;
+};
+
+/** True for a finite pin inside the WGS84 range. */
+function validCoord(stop: {
+  readonly lat: number | null;
+  readonly lon: number | null;
+}): stop is { readonly lat: number; readonly lon: number } {
+  return (
+    hasCoord(stop) &&
+    Number.isFinite(stop.lat) &&
+    Math.abs(stop.lat) <= 90 &&
+    Number.isFinite(stop.lon) &&
+    Math.abs(stop.lon) <= 180
+  );
+}
+
+/** Android offers geo: to every installed map app; elsewhere it does nothing. */
+export function isAndroid(userAgent: string): boolean {
+  return /android/i.test(userAgent);
 }
 
 /** `tel:` link for the first non-empty number, or null. */
@@ -256,7 +286,7 @@ export function osmHref(stop: {
   readonly lon: number | null;
   readonly address: string;
 }): string {
-  return hasCoord(stop)
+  return validCoord(stop)
     ? `https://www.openstreetmap.org/?mlat=${stop.lat}&mlon=${stop.lon}#map=18/${stop.lat}/${stop.lon}`
     : `https://www.openstreetmap.org/search?query=${encodeURIComponent(stop.address)}`;
 }

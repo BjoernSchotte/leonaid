@@ -5,7 +5,7 @@ docId: DOC-P052
 audience: [user]
 diataxis: how-to
 contentRevision: 2
-reviewedRevision: 1
+reviewedRevision: 2
 verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -30,15 +30,17 @@ Delivered stops stay in place, greyed out. Expand one to see it again.
 ## Navigate to a stop
 
 In the expanded **Nächster Stopp** (next stop) panel, select **In Karten
-öffnen** (open in maps), then choose **Apple Karten** (Apple Maps) or **Google
-Maps**. You can also open another pending stop from the list or its map pin.
+öffnen** (open in maps), then choose **Apple Karten** (Apple Maps), **Google
+Maps** or the third choice: **Andere Karten-App** (other maps app) on Android,
+where the device asks which app to use, such as OsmAnd or Waze, and
+**OpenStreetMap** in the browser on other devices. You can also open another pending stop from the list or its map pin.
 The choice appears only when the stop has a usable destination and its
 delivery window has not been closed.
 
 Only after you choose a provider does the maps app or a route preview open.
 LeonAid passes only the stop's pin or, if needed, its street address. The
 provider determines the starting point. If Apple Maps is unavailable on your
-device, use Google Maps or the OpenStreetMap link.
+device, use one of the other choices.
 
 ## Reorder
 

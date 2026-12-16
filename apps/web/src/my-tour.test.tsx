@@ -271,12 +271,20 @@ const card = () => screen.getByTestId("tour-next-stop");
 const dock = () => screen.getByTestId("tour-dock");
 const mapsChoice = () =>
   within(card()).getByRole("button", { name: "In Karten öffnen" });
+const providerNames = [/^Apple Karten/, /^Google Maps/, /^OpenStreetMap/];
 function expectProviderTargets(destination: string) {
-  for (const name of ["Apple Karten", "Google Maps"]) {
+  for (const [name, param] of [
+    [/^Apple Karten/, "daddr"],
+    [/^Google Maps/, "destination"],
+    // OSM routes to a pin and searches a postal address.
+    [/^OpenStreetMap/, /^-?\d/.test(destination) ? "to" : "query"],
+  ] as const) {
     const link = within(card()).getByRole("link", { name });
     expect(
-      new URL(link.getAttribute("href")!).searchParams.get("destination"),
+      new URL(link.getAttribute("href")!).searchParams.get(param),
     ).toBe(destination);
+    // Screen readers hear that the link leaves the app.
+    expect(link.textContent).toContain("(öffnet Karten-App oder neuen Tab)");
     expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
     expect(link.getAttribute("rel")).toBe("noopener noreferrer");
     expect(link.getAttribute("target")).toBe("_blank");
@@ -452,14 +460,12 @@ describe("Meine Tour", () => {
     mapsChoice().focus();
     await user.keyboard("{Enter}");
     expectProviderTargets("Bäckereiweg 2, 86150 Augsburg");
-    const providers = ["Apple Karten", "Google Maps"].map((name) =>
+    const providers = providerNames.map((name) =>
       within(card()).getByRole("link", { name }),
     );
+    // The choices follow the toggle directly in tab order.
     for (const link of providers) {
-      // The phone and missed actions are also in the dock's tab order.
-      for (let i = 0; i < 3 && document.activeElement !== link; i++) {
-        await user.tab();
-      }
+      await user.tab();
       expect(document.activeElement).toBe(link);
     }
     await user.click(

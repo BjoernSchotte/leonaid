@@ -3,6 +3,7 @@ import {
   canSuggestOrder,
   haversineKm,
   moveStop,
+  isAndroid,
   navigationLinks,
   nearestNextOrder,
   osmHref,
@@ -117,16 +118,30 @@ describe("links", () => {
     { lat: 48, lon: Infinity, expected: postalTarget },
     { lat: -90.01, lon: 11.5, expected: postalTarget },
     { lat: 48, lon: 180.01, expected: postalTarget },
-  ])("builds two driving links for $lat, $lon", ({ lat, lon, expected }) => {
+  ])("builds driving links for $lat, $lon", ({ lat, lon, expected }) => {
     const links = navigationLinks({ lat, lon, address })!;
     const apple = new URL(links.apple);
     const google = new URL(links.google);
-    expect(apple.origin + apple.pathname).toBe(
-      "https://maps.apple.com/directions",
-    );
+    // The daddr form opens Apple Maps on every iOS version.
+    expect(apple.origin + apple.pathname).toBe("https://maps.apple.com/");
     expect([...apple.searchParams]).toEqual([
-      ["destination", expected],
-      ["mode", "driving"],
+      ["daddr", expected],
+      ["dirflg", "d"],
+    ]);
+    const located = expected !== postalTarget;
+    expect(links.geo).toBe(
+      located
+        ? `geo:${expected}?q=${expected}`
+        : `geo:0,0?q=${encodeURIComponent(postalTarget)}`,
+    );
+    const osm = new URL(links.osm);
+    expect(osm.origin + osm.pathname).toBe(
+      located
+        ? "https://www.openstreetmap.org/directions"
+        : "https://www.openstreetmap.org/search",
+    );
+    expect([...osm.searchParams]).toEqual([
+      [located ? "to" : "query", expected],
     ]);
     expect(google.origin + google.pathname).toBe(
       "https://www.google.com/maps/dir/",
@@ -142,7 +157,7 @@ describe("links", () => {
   it("requires a pin or usable postal address", () => {
     expect(
       navigationLinks({ lat: 48, lon: 11, address: null })?.apple,
-    ).toContain("destination=48%2C11");
+    ).toContain("daddr=48%2C11");
     expect(navigationLinks({ lat: null, lon: null, address: null })).toBeNull();
     expect(
       navigationLinks({
@@ -151,6 +166,12 @@ describe("links", () => {
         address: { ...address, streetLine1: " " },
       }),
     ).toBeNull();
+  });
+
+  it("offers geo: only on Android", () => {
+    expect(isAndroid("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe(true);
+    expect(isAndroid("Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X)")).toBe(false);
+    expect(isAndroid("Mozilla/5.0 (X11; Linux x86_64)")).toBe(false);
   });
 
   it("builds tel links", () => {

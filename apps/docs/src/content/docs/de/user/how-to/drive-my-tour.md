@@ -5,7 +5,7 @@ docId: DOC-P052
 audience: [user]
 diataxis: how-to
 contentRevision: 2
-reviewedRevision: 1
+reviewedRevision: 2
 verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -32,15 +32,16 @@ um ihn wieder zu sehen.
 ## Zu einem Stopp navigieren
 
 Wähle im ausgeklappten Block **Nächster Stopp** **In Karten öffnen** und
-tippe auf **Apple Karten** oder **Google Maps**. Du kannst auch einen anderen
+tippe auf **Apple Karten**, **Google Maps** oder die dritte Wahl: auf
+Android **Andere Karten-App** (das Gerät fragt nach der App, etwa OsmAnd oder
+Waze), auf anderen Geräten **OpenStreetMap** im Browser. Du kannst auch einen anderen
 offenen Stopp in der Liste oder über seinen Karten-Pin öffnen. Die Auswahl
 erscheint nur bei nutzbarem Ziel und nicht in geschlossenen Lieferfenstern.
 
 Erst beim Tippen auf einen Anbieter öffnet sich die Karten-App oder eine
 Routenvorschau. LeonAid übergibt nur den Pin oder ersatzweise die postalische
 Adresse dieses Stopps; den Startpunkt bestimmt der Kartenanbieter. Falls Apple
-Karten auf deinem Gerät nicht verfügbar ist, nutze Google Maps oder den
-OpenStreetMap-Link.
+Karten auf deinem Gerät nicht verfügbar ist, nutze eine der anderen Wahlen.
 
 ## Umsortieren
 

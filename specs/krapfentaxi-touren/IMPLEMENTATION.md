@@ -234,11 +234,8 @@ Tour membership is the same set as the board's drops (`DELIVERABLE_ORDER_STATUSE
   - `canSuggestOrder(points): boolean`. True when at least 2 stops in one window have coordinates.
   - `haversineKm(a, b): number`
   - `tourLengthKm(points, start): number`
-  - `devicePlatform(userAgent: string): "android" | "ios" | "other"`
-  - `navigationHref(stop: { lat: number | null; lon: number | null; address: string }, platform): string`, per §7.3:
-    - android: `geo:<lat>,<lon>?q=<encoded address>`, or `geo:0,0?q=<address>` without coordinates
-    - ios: `maps://?daddr=<lat>,<lon>`, or `maps://?daddr=<address>`
-    - other: `https://www.openstreetmap.org/directions?to=<lat>,<lon>`, or the OSM search link `https://www.openstreetmap.org/search?query=<address>`
+  - `isAndroid(userAgent: string): boolean`. Decides whether the third choice is `geo:` or OSM.
+  - `navigationLinks(stop: { lat: number | null; lon: number | null; address: { streetLine1; postalCode; city } | null }): { apple; google; geo; osm } | null`, per §7.3. Uses a finite, in-range pin, else the postal address; null without either.
   - `callHref(deliveryPhone: string | null, orderPhone: string | null): string | null`. Returns `tel:` plus the first non-empty number with spaces, `/`, `(`, `)` and `.` removed.
   - `windowHint(startsAt: string, endsAt: string, now: Date): { kind: "upcoming" } | { kind: "running"; minutesLeft: number } | { kind: "ended" }`
   - `windowHintLabel(label: string, hint): string`. Running gives `"08–10 · noch 35 min"`. Ended gives the label only; the "Fenster vorbei" tone is set by the caller.
