@@ -253,11 +253,16 @@ with the role `driver`.
 
 ### 7.3 Navigation and calls
 
-- **"Navigation"** opens the phone's map app:
-  - `geo:lat,lon?q=<address>` on Android,
-  - `maps://?daddr=` on iOS,
-  - an OSM directions link as fallback.
-  - Without coordinates, the link passes the address as text.
+- **"In Karten öffnen"** opens a choice of map providers. Nothing leaves
+  the device before the driver taps one:
+  - **Apple Karten**: `https://maps.apple.com/?daddr=<target>&dirflg=d`
+    (opens the Maps app on every iOS version).
+  - **Google Maps**: `https://www.google.com/maps/dir/?api=1&destination=<target>&travelmode=driving&dir_action=navigate`.
+  - Third choice: on Android **Andere Karten-App**, `geo:<lat>,<lon>?q=<lat>,<lon>`
+    (or `geo:0,0?q=<address>`) for the system chooser; elsewhere
+    **OpenStreetMap**, the OSM directions or search link.
+  - The target is the stop's pin, else `street, postal code city` (no
+    recipient, second line or contact).
 - **"Anrufen"** is a `tel:` link to the delivery contact, else the order
   contact (the rule from the Krapfentaxi delivery spec §1).
 

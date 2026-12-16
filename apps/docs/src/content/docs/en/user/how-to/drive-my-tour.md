@@ -4,8 +4,8 @@ description: Work through your delivery stops in the app, mark deliveries, reord
 docId: DOC-P052
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -27,6 +27,21 @@ the flag, use **Auslieferung** (see
 
 Delivered stops stay in place, greyed out. Expand one to see it again.
 
+## Navigate to a stop
+
+In the expanded **Nächster Stopp** (next stop) panel, select **In Karten
+öffnen** (open in maps), then choose **Apple Karten** (Apple Maps), **Google
+Maps** or the third choice: **Andere Karten-App** (other maps app) on Android,
+where the device asks which app to use, such as OsmAnd or Waze, and
+**OpenStreetMap** in the browser on other devices. You can also open another pending stop from the list or its map pin.
+The choice appears only when the stop has a usable destination and its
+delivery window has not been closed.
+
+Only after you choose a provider does the maps app or a route preview open.
+LeonAid passes only the stop's pin or, if needed, its street address. The
+provider determines the starting point. If Apple Maps is unavailable on your
+device, use one of the other choices.
+
 ## Reorder
 
 Drag a stop by its handle. LeonAid saves when you drop it and shows
@@ -44,3 +59,4 @@ appears under **Du** as **Vom Planer geändert** or **Fenster geschlossen**.
 The cached tour is removed when the window is closed, 12 hours after the
 window ends, when you sign out and when the flag is switched off. The map
 tiles are not stored for offline use. The list works without the map.
+Offline navigation depends on the maps app and the device.

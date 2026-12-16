@@ -11,6 +11,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { TypedInMemoryProvider } from "@openfeature/react-sdk";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -268,6 +269,28 @@ async function renderTour(client: LeonAidApiClient, ready = "tour-next-stop") {
 
 const card = () => screen.getByTestId("tour-next-stop");
 const dock = () => screen.getByTestId("tour-dock");
+const mapsChoice = () =>
+  within(card()).getByRole("button", { name: "In Karten öffnen" });
+const providerNames = [/^Apple Karten/, /^Google Maps/, /^OpenStreetMap/];
+function expectProviderTargets(destination: string) {
+  for (const [name, param] of [
+    [/^Apple Karten/, "daddr"],
+    [/^Google Maps/, "destination"],
+    // OSM routes to a pin and searches a postal address.
+    [/^OpenStreetMap/, /^-?\d/.test(destination) ? "to" : "query"],
+  ] as const) {
+    const link = within(card()).getByRole("link", { name });
+    expect(new URL(link.getAttribute("href")!).searchParams.get(param)).toBe(
+      destination,
+    );
+    // Screen readers hear that the link leaves the app.
+    expect(link.textContent).toContain("(öffnet Karten-App oder neuen Tab)");
+    expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    expect(link.getAttribute("target")).toBe("_blank");
+  }
+}
+
 const names = () =>
   screen
     .getAllByTestId("tour-stop")
@@ -386,11 +409,17 @@ describe("Meine Tour", () => {
     );
     expect(osm.getAttribute("target")).toBe("_blank");
     expect(osm.getAttribute("rel")).toBe("noopener");
+    expect(mapsChoice().getAttribute("aria-expanded")).toBe("false");
     expect(
-      next.getByRole("link", { name: "Navigation" }).getAttribute("href"),
-    ).toBe(
-      "https://www.openstreetmap.org/search?query=B%C3%A4ckereiweg%202%2C%2086150%20Augsburg",
-    );
+      next.queryByRole("link", { name: /Apple Karten|Google Maps/ }),
+    ).toBeNull();
+    const fetch = vi.spyOn(globalThis, "fetch");
+    const open = vi.spyOn(window, "open");
+    fireEvent.click(mapsChoice());
+    expect(mapsChoice().getAttribute("aria-expanded")).toBe("true");
+    expectProviderTargets("Bäckereiweg 2, 86150 Augsburg");
+    expect(fetch).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
     expect(
       next.getByRole("link", { name: "Empfang anrufen" }).getAttribute("href"),
     ).toBe("tel:+49821123");
@@ -425,9 +454,33 @@ describe("Meine Tour", () => {
     ).toBeTruthy();
   });
 
+  it("opens the provider disclosure by keyboard and resets it when selecting a different list stop", async () => {
+    const user = userEvent.setup();
+    await renderTour(fakeClient(myTour()));
+    mapsChoice().focus();
+    await user.keyboard("{Enter}");
+    expectProviderTargets("Bäckereiweg 2, 86150 Augsburg");
+    const providers = providerNames.map((name) =>
+      within(card()).getByRole("link", { name }),
+    );
+    // The choices follow the toggle directly in tab order.
+    for (const link of providers) {
+      await user.tab();
+      expect(document.activeElement).toBe(link);
+    }
+    await user.click(
+      screen.getByRole("button", { name: /Autohaus Nord.*Autohausweg/ }),
+    );
+    expect(mapsChoice().getAttribute("aria-expanded")).toBe("false");
+    await user.click(mapsChoice());
+    expectProviderTargets("Autohausweg 2, 86150 Augsburg");
+  });
+
   it("Zugestellt keeps the stop in place and moves the dock on to the next stop", async () => {
     const client = fakeClient(myTour());
     await renderTour(client);
+    fireEvent.click(mapsChoice());
+    expectProviderTargets("Bäckereiweg 2, 86150 Augsburg");
     fireEvent.click(within(card()).getByRole("button", { name: "Zugestellt" }));
     const done = await screen.findByTestId("tour-stop-done");
     expect(client.setDeliveryState).toHaveBeenCalledWith(actionId, "c1", {
@@ -446,6 +499,9 @@ describe("Meine Tour", () => {
       name: "Autohaus Nord",
     });
     await waitFor(() => expect(document.activeElement).toBe(heading));
+    expect(mapsChoice().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(mapsChoice());
+    expectProviderTargets("Autohausweg 2, 86150 Augsburg");
     expect(screen.getByTestId("tour-progress").textContent).toBe("1/3");
     // In place: the done line stays first in its window.
     const rows = [...document.querySelectorAll("ol.tour-rows > li")];
@@ -464,7 +520,7 @@ describe("Meine Tour", () => {
     ).toBeTruthy();
     // A finished stop opens a compact panel, never a second card.
     expect(
-      within(expanded).queryByRole("link", { name: "Navigation" }),
+      within(expanded).queryByRole("button", { name: "In Karten öffnen" }),
     ).toBeNull();
   });
 
@@ -1996,11 +2052,8 @@ describe("Meine Tour", () => {
       ).toBe(
         "https://www.openstreetmap.org/?mlat=47.76&mlon=11.56#map=18/47.76/11.56",
       );
-      expect(
-        within(card())
-          .getByRole("link", { name: "Navigation" })
-          .getAttribute("href"),
-      ).toBe("https://www.openstreetmap.org/directions?to=47.76,11.56");
+      fireEvent.click(mapsChoice());
+      expectProviderTargets("47.76,11.56");
     });
 
     it("Karte shows numbered pins in effective order, the start and a line through the open stops", async () => {
@@ -2037,6 +2090,12 @@ describe("Meine Tour", () => {
         within(card()).getByRole("button", { name: "Zugestellt" }),
       ).toBeTruthy();
       expect(within(card()).queryByTestId("tour-map")).toBeNull();
+      fireEvent.click(mapsChoice());
+      expectProviderTargets("47.77,11.57");
+      fireEvent.click(view.querySelector('[data-pin-id="c1"]')!);
+      expect(mapsChoice().getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(mapsChoice());
+      expectProviderTargets("47.76,11.56");
       fireEvent.click(
         within(dock()).getByRole("button", { name: "Stoppkarte schließen" }),
       );
@@ -2057,6 +2116,50 @@ describe("Meine Tour", () => {
         within(card()).getByRole("heading", { name: "Bäckerei Kern" }),
       ).toBeTruthy();
     });
+
+    it.each(["missed", "cancelled", "closed", "no destination"] as const)(
+      "does not offer navigation for a %s stop",
+      async (kind) => {
+        const first = drop("c1", "Bäckerei Kern", "w1", {
+          ...(kind === "no destination" ? { address: null } : {}),
+          ...(kind === "missed" ? { state: "missed" } : {}),
+          ...(kind === "cancelled" ? { orderStatus: "cancelled" } : {}),
+        });
+        const window = tourWindow(
+          "w1",
+          `${DAY}T07:00:00Z`,
+          `${DAY}T09:00:00Z`,
+          [
+            stop(
+              first,
+              1,
+              kind === "no destination" ? {} : { lat: 47.76, lon: 11.56 },
+            ),
+          ],
+        );
+        await renderTour(
+          fakeClient(
+            myTour({ windows: [{ ...window, closed: kind === "closed" }] }),
+          ),
+          "tour-dock",
+        );
+        if (kind !== "no destination") {
+          fireEvent.click(screen.getByRole("button", { name: "Karte" }));
+          const view = await screen.findByTestId("tour-mapview");
+          await pinsOf(view);
+          fireEvent.click(view.querySelector('[data-pin-id="c1"]')!);
+          expect(
+            screen.getByRole("heading", { name: "Bäckerei Kern" }),
+          ).toBeTruthy();
+        }
+        expect(
+          screen.queryByRole("button", { name: "In Karten öffnen" }),
+        ).toBeNull();
+        expect(
+          screen.queryByRole("link", { name: /Apple Karten|Google Maps/ }),
+        ).toBeNull();
+      },
+    );
 
     it("a done stop's pin opens a sheet with Rückgängig", async () => {
       const tour = located();
@@ -2082,6 +2185,9 @@ describe("Meine Tour", () => {
       expect(done.classList.contains("tour-pin--done")).toBe(true);
       fireEvent.click(done);
       const sheet = screen.getByTestId("tour-done-sheet");
+      expect(
+        within(sheet).queryByRole("button", { name: "In Karten öffnen" }),
+      ).toBeNull();
       fireEvent.click(
         within(sheet).getByRole("button", { name: "Rückgängig" }),
       );

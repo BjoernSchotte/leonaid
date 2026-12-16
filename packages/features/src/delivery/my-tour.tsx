@@ -2,9 +2,9 @@ import {
   Check,
   ChevronDown,
   EllipsisVertical,
+  ExternalLink,
   LocateFixed,
   Map as MapIcon,
-  Navigation,
   Phone,
   Truck,
   Undo2,
@@ -13,6 +13,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -75,11 +76,12 @@ import { TourMap, type TourMapPin } from "./tour-map";
 import { TourMapSlot } from "./tour-map-slot";
 import {
   callHref,
-  devicePlatform,
-  navigationHref,
+  isAndroid,
+  navigationLinks,
   placeStop,
   reconcileOrder,
   windowHint,
+  type NavigationLinks,
   type WindowHint,
 } from "./tour-model";
 import { useOrderAutosave } from "./use-order-autosave";
@@ -108,6 +110,12 @@ const copy = {
   delivered: "Zugestellt",
   missed: "Nicht angetroffen",
   missedShort: "Nicht da",
+  openInMaps: "In Karten öffnen",
+  appleMaps: "Apple Karten",
+  googleMaps: "Google Maps",
+  otherMapsApp: "Andere Karten-App",
+  openStreetMap: "OpenStreetMap",
+  opensExternally: "(öffnet Karten-App oder neuen Tab)",
   open: "Offen",
   cancelled: "storniert",
   menu: "Tour-Menü",
@@ -1997,6 +2005,19 @@ function TourDock({
   );
 }
 
+/** Apple, Google, then any other app: geo: on Android, OSM elsewhere. */
+function navigationChoices(
+  links: NavigationLinks,
+): readonly (readonly [string, string])[] {
+  const android =
+    typeof navigator !== "undefined" && isAndroid(navigator.userAgent);
+  return [
+    [copy.appleMaps, links.apple],
+    [copy.googleMaps, links.google],
+    android ? [copy.otherMapsApp, links.geo] : [copy.openStreetMap, links.osm],
+  ];
+}
+
 function DockStop({
   busy,
   folded,
@@ -2027,14 +2048,17 @@ function DockStop({
   const address = dropAddress(drop);
   const tel = callHref(drop.contact?.phone ?? null, null);
   const contactName = drop.contact?.name || name;
-  const navigation = address
-    ? navigationHref(
-        { address, lat: stop.lat, lon: stop.lon },
-        devicePlatform(navigator.userAgent),
-      )
-    : null;
-  const external = navigation?.startsWith("https:") ?? false;
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const navigationId = useId();
   const canMark = deliverable(drop) && !window.closed;
+  // Settled stops get the done panel (Rückgängig), not this dock.
+  const navigation = canMark
+    ? navigationLinks({ address: drop.address, lat: stop.lat, lon: stop.lon })
+    : null;
+  // A folded dock shows no actions; unfolding starts with the choice closed.
+  useEffect(() => {
+    if (folded) setNavigationOpen(false);
+  }, [folded]);
   const deliver = (
     <Button
       className="tour-go"
@@ -2122,17 +2146,45 @@ function DockStop({
         <>
           <div className="tour-dock-actions">
             {navigation ? (
-              <a
-                className={cn(
-                  buttonClassName({ size: "lg", variant: "secondary" }),
-                  "tour-nav",
-                )}
-                href={navigation}
-                {...(external ? { rel: "noopener", target: "_blank" } : {})}
+              <Button
+                aria-controls={navigationId}
+                aria-expanded={navigationOpen}
+                className="tour-nav"
+                onClick={() => setNavigationOpen((open) => !open)}
+                size="lg"
+                variant="secondary"
               >
-                <Icon icon={Navigation} size={18} />
-                <span className="btn-label">Navigation</span>
-              </a>
+                {copy.openInMaps}
+              </Button>
+            ) : null}
+            {navigation ? (
+              // Right after the toggle in DOM (and tab) order; CSS puts it on
+              // its own line below the action row.
+              <div
+                className="tour-nav-providers"
+                hidden={!navigationOpen}
+                id={navigationId}
+              >
+                {navigationOpen
+                  ? navigationChoices(navigation).map(([label, href]) => (
+                      <a
+                        className={buttonClassName({
+                          size: "lg",
+                          variant: "secondary",
+                        })}
+                        href={href}
+                        key={label}
+                        referrerPolicy="no-referrer"
+                        rel="noopener noreferrer"
+                        target="_blank"
+                      >
+                        {label}
+                        <Icon icon={ExternalLink} size={14} />
+                        <span className="sr-only">{copy.opensExternally}</span>
+                      </a>
+                    ))
+                  : null}
+              </div>
             ) : null}
             {tel ? (
               <a

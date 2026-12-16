@@ -4,8 +4,8 @@ description: Die Lieferstopps in der App abarbeiten, Lieferungen abhaken, Stopps
 docId: DOC-P052
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -29,6 +29,20 @@ wenn das Feature-Flag `delivery.tours` an ist. Ohne Flag nutze
 Zugestellte Stopps bleiben an ihrem Platz, grau dargestellt. Klappe einen auf,
 um ihn wieder zu sehen.
 
+## Zu einem Stopp navigieren
+
+Wähle im ausgeklappten Block **Nächster Stopp** **In Karten öffnen** und
+tippe auf **Apple Karten**, **Google Maps** oder die dritte Wahl: auf
+Android **Andere Karten-App** (das Gerät fragt nach der App, etwa OsmAnd oder
+Waze), auf anderen Geräten **OpenStreetMap** im Browser. Du kannst auch einen anderen
+offenen Stopp in der Liste oder über seinen Karten-Pin öffnen. Die Auswahl
+erscheint nur bei nutzbarem Ziel und nicht in geschlossenen Lieferfenstern.
+
+Erst beim Tippen auf einen Anbieter öffnet sich die Karten-App oder eine
+Routenvorschau. LeonAid übergibt nur den Pin oder ersatzweise die postalische
+Adresse dieses Stopps; den Startpunkt bestimmt der Kartenanbieter. Falls Apple
+Karten auf deinem Gerät nicht verfügbar ist, nutze eine der anderen Wahlen.
+
 ## Umsortieren
 
 Ziehe einen Stopp am Griff. LeonAid speichert beim Ablegen und zeigt
@@ -47,3 +61,4 @@ Die zwischengespeicherte Tour wird entfernt, wenn das Fenster geschlossen
 wird, 12 Stunden nach Fensterende, beim Abmelden und wenn das Flag
 ausgeschaltet wird. Kartenkacheln werden nicht für offline gespeichert. Die
 Liste funktioniert ohne Karte.
+Offline-Navigation hängt von der Karten-App und dem Gerät ab.

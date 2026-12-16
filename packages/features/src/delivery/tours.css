@@ -547,6 +547,7 @@ html:has(.tour-dock) .toaster {
 
 .tour-dock-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--s-2);
 }
 .tour-dock-actions .btn {
@@ -556,6 +557,20 @@ html:has(.tour-dock) .toaster {
 .tour-nav.btn {
   flex: 1;
   min-width: 0;
+  padding-inline: var(--s-2);
+  white-space: normal;
+}
+/* Follows the toggle in tab order but shows as its own row below. */
+.tour-nav-providers:not([hidden]) {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  order: 1;
+}
+.tour-nav-providers .btn {
+  flex: 1 1 auto;
+  min-height: 48px;
 }
 .tour-call.btn {
   width: 48px;

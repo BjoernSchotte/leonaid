@@ -1,10 +1,10 @@
 import {
   callHref,
   canSuggestOrder,
-  devicePlatform,
   haversineKm,
   moveStop,
-  navigationHref,
+  isAndroid,
+  navigationLinks,
   nearestNextOrder,
   osmHref,
   placeStop,
@@ -99,30 +99,83 @@ describe("nearestNextOrder", () => {
 });
 
 describe("links", () => {
-  const stop = { lat: 48.1, lon: 11.5, address: "Hauptstr. 1, 80331 München" };
-  const q = encodeURIComponent(stop.address);
-  it("builds navigation links per platform", () => {
-    expect(navigationHref(stop, "android")).toBe(`geo:48.1,11.5?q=${q}`);
-    expect(navigationHref(stop, "ios")).toBe("maps://?daddr=48.1,11.5");
-    expect(navigationHref(stop, "other")).toBe(
-      "https://www.openstreetmap.org/directions?to=48.1,11.5",
+  const address = {
+    streetLine1: " Mühlenstraße 1 & 2 #4% ",
+    postalCode: "80331",
+    city: "München",
+    recipientName: "Privater Name",
+    streetLine2: "Privater Zusatz",
+  };
+  const postalTarget = "Mühlenstraße 1 & 2 #4%, 80331 München";
+
+  it.each([
+    { lat: 48.1, lon: 11.5, expected: "48.1,11.5" },
+    { lat: 48.1234, lon: 11.54, expected: "48.1234,11.54" },
+    { lat: 0, lon: -180, expected: "0,-180" },
+    { lat: null, lon: 11.5, expected: postalTarget },
+    { lat: 48, lon: null, expected: postalTarget },
+    { lat: NaN, lon: 11.5, expected: postalTarget },
+    { lat: 48, lon: Infinity, expected: postalTarget },
+    { lat: -90.01, lon: 11.5, expected: postalTarget },
+    { lat: 48, lon: 180.01, expected: postalTarget },
+  ])("builds driving links for $lat, $lon", ({ lat, lon, expected }) => {
+    const links = navigationLinks({ lat, lon, address })!;
+    const apple = new URL(links.apple);
+    const google = new URL(links.google);
+    // The daddr form opens Apple Maps on every iOS version.
+    expect(apple.origin + apple.pathname).toBe("https://maps.apple.com/");
+    expect([...apple.searchParams]).toEqual([
+      ["daddr", expected],
+      ["dirflg", "d"],
+    ]);
+    const located = expected !== postalTarget;
+    expect(links.geo).toBe(
+      located
+        ? `geo:${expected}?q=${expected}`
+        : `geo:0,0?q=${encodeURIComponent(postalTarget)}`,
     );
-  });
-  it("falls back to the address without coordinates", () => {
-    const bare = { lat: null, lon: null, address: stop.address };
-    expect(navigationHref(bare, "android")).toBe(`geo:0,0?q=${q}`);
-    expect(navigationHref(bare, "ios")).toBe(`maps://?daddr=${q}`);
-    expect(navigationHref(bare, "other")).toBe(
-      `https://www.openstreetmap.org/search?query=${q}`,
+    const osm = new URL(links.osm);
+    expect(osm.origin + osm.pathname).toBe(
+      located
+        ? "https://www.openstreetmap.org/directions"
+        : "https://www.openstreetmap.org/search",
     );
-  });
-  it("detects platform", () => {
-    expect(devicePlatform("Mozilla/5.0 (Linux; Android 14)")).toBe("android");
-    expect(devicePlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 17)")).toBe(
-      "ios",
+    expect([...osm.searchParams]).toEqual([
+      [located ? "to" : "query", expected],
+    ]);
+    expect(google.origin + google.pathname).toBe(
+      "https://www.google.com/maps/dir/",
     );
-    expect(devicePlatform("Mozilla/5.0 (X11; Linux x86_64)")).toBe("other");
+    expect([...google.searchParams]).toEqual([
+      ["api", "1"],
+      ["destination", expected],
+      ["travelmode", "driving"],
+      ["dir_action", "navigate"],
+    ]);
   });
+
+  it("requires a pin or usable postal address", () => {
+    expect(
+      navigationLinks({ lat: 48, lon: 11, address: null })?.apple,
+    ).toContain("daddr=48%2C11");
+    expect(navigationLinks({ lat: null, lon: null, address: null })).toBeNull();
+    expect(
+      navigationLinks({
+        lat: 48,
+        lon: null,
+        address: { ...address, streetLine1: " " },
+      }),
+    ).toBeNull();
+  });
+
+  it("offers geo: only on Android", () => {
+    expect(isAndroid("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe(true);
+    expect(
+      isAndroid("Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X)"),
+    ).toBe(false);
+    expect(isAndroid("Mozilla/5.0 (X11; Linux x86_64)")).toBe(false);
+  });
+
   it("builds tel links", () => {
     expect(callHref(" ", "+49 (89) 123/45")).toBe("tel:+498912345");
     expect(callHref("089.1", "2")).toBe("tel:0891");
