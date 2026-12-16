@@ -40,6 +40,7 @@ REQUIRED_SYSTEMS = {
     "python",
     "valkey",
     "restic",
+    "restic-upstream",
     "rustfs",
     "seaweedfs",
     "syft",
