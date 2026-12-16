@@ -452,7 +452,14 @@ class TwentyCrmGateway:
             leonaid_id=leonaid_id,
             json_body={
                 "id": str(leonaid_id),
-                **_person_to_wire(person),
+                **_person_to_wire(
+                    person,
+                    email_in_use=await self._email_in_use(
+                        person.email,
+                        correlation_id=correlation_id,
+                        operation="create_person",
+                    ),
+                ),
             },
         )
         record = _person_from_wire(_single_record(response, "person"))
@@ -473,13 +480,26 @@ class TwentyCrmGateway:
         if not people:
             return ()
         completed: list[tuple[PersonRecord, CrmSyncReceipt]] = []
+        # Twenty keeps each primary e-mail on one person only: an address
+        # already in the CRM, or repeated in this batch, becomes additional.
+        claimed = await self._emails_in_use(
+            tuple(person.email for _, person in people if person.email),
+            correlation_id=correlation_id,
+            operation="create_people",
+        )
+        wires: list[JsonObject] = []
+        for _, person in people:
+            key = _email_key(person.email)
+            wires.append(_person_to_wire(person, email_in_use=key in claimed))
+            if key:
+                claimed.add(key)
         for index in range(0, len(people), TWENTY_BATCH_LIMIT):
             chunk = people[index : index + TWENTY_BATCH_LIMIT]
             try:
                 wire_records = await self._graphql_batch(
                     "createPeople",
                     "PersonCreateInput",
-                    [_person_to_wire(person) for _, person in chunk],
+                    wires[index : index + TWENTY_BATCH_LIMIT],
                     _person_selection(),
                     operation="create_people",
                     correlation_id=correlation_id,
@@ -527,7 +547,15 @@ class TwentyCrmGateway:
             correlation_id=correlation_id,
             leonaid_id=leonaid_id,
             twenty_id=twenty_id,
-            json_body=_person_update_to_wire(update),
+            json_body=_person_update_to_wire(
+                update,
+                email_in_use=await self._email_in_use(
+                    update.email,
+                    correlation_id=correlation_id,
+                    operation="update_person",
+                    other_than=twenty_id,
+                ),
+            ),
         )
         wire = await self._ensure_match_key(
             "people",
@@ -777,6 +805,56 @@ class TwentyCrmGateway:
                 twenty_id=twenty_id,
             )
         return updated
+
+    async def _emails_in_use(
+        self,
+        emails: tuple[str, ...],
+        *,
+        correlation_id: str,
+        operation: str,
+        other_than: UUID | None = None,
+    ) -> set[str]:
+        """Primary e-mails (normalized) another CRM person already holds."""
+        keys = sorted({_email_key(email) for email in emails if _email_key(email)})
+        variants = sorted(
+            {variant for email in emails if email for variant in (email, email.lower())}
+        )
+        if not keys:
+            return set()
+        taken: set[str] = set()
+        for index in range(0, len(variants), TWENTY_ID_FILTER_CHUNK):
+            chunk = variants[index : index + TWENTY_ID_FILTER_CHUNK]
+            for record in await self._list_collection(
+                "people",
+                filter_expression=_in_text_filter("emails.primaryEmail", chunk),
+                correlation_id=correlation_id,
+                operation=f"{operation}:email_in_use",
+            ):
+                if other_than is not None and record.get("id") == str(other_than):
+                    continue
+                emails_value = record.get("emails")
+                if isinstance(emails_value, Mapping):
+                    key = _email_key(_wire_optional(emails_value.get("primaryEmail")))
+                    if key:
+                        taken.add(key)
+        return taken
+
+    async def _email_in_use(
+        self,
+        email: str | None,
+        *,
+        correlation_id: str,
+        operation: str,
+        other_than: UUID | None = None,
+    ) -> bool:
+        if not email:
+            return False
+        return _email_key(email) in await self._emails_in_use(
+            (email,),
+            correlation_id=correlation_id,
+            operation=operation,
+            other_than=other_than,
+        )
 
     async def _list_by_values(
         self,
@@ -1159,6 +1237,16 @@ def _in_filter(field_name: str, values: Sequence[UUID]) -> str:
     return f"{field_name}[in]:{encoded}"
 
 
+def _in_text_filter(field_name: str, values: Sequence[str]) -> str:
+    # Same wire form as _in_filter; e-mail addresses carry no comma or space.
+    encoded = json.dumps(list(values), separators=(",", ":"), ensure_ascii=False)
+    return f"{field_name}[in]:{encoded}"
+
+
+def _email_key(email: str | None) -> str:
+    return (email or "").strip().lower()
+
+
 def _instant(value: datetime) -> str:
     if value.tzinfo is None:
         raise ValueError("updated_since muss eine Zeitzone besitzen.")
@@ -1312,16 +1400,25 @@ def _address_to_wire(address: PostalAddress) -> JsonObject:
     }
 
 
-def _person_to_wire(person: PersonData) -> JsonObject:
+def _emails_to_wire(email: str | None, *, email_in_use: bool) -> JsonObject:
+    """Twenty holds each primary e-mail on one person only (unique index).
+
+    An address another person already holds is kept as an additional e-mail,
+    so the person is created and keeps it; the buyer snapshot and all mails
+    use the address as entered.
+    """
+    if email and email_in_use:
+        return {"primaryEmail": "", "additionalEmails": [email]}
+    return {"primaryEmail": email or "", "additionalEmails": []}
+
+
+def _person_to_wire(person: PersonData, *, email_in_use: bool = False) -> JsonObject:
     result: JsonObject = {
         "name": {
             "firstName": person.given_name,
             "lastName": person.family_name,
         },
-        "emails": {
-            "primaryEmail": person.email or "",
-            "additionalEmails": [],
-        },
+        "emails": _emails_to_wire(person.email, email_in_use=email_in_use),
         MATCH_KEY_FIELD: (
             person_match_key(person.given_name, person.family_name) or None
         ),
@@ -1336,7 +1433,9 @@ def _person_to_wire(person: PersonData) -> JsonObject:
     return result
 
 
-def _person_update_to_wire(update: PersonUpdate) -> JsonObject:
+def _person_update_to_wire(
+    update: PersonUpdate, *, email_in_use: bool = False
+) -> JsonObject:
     result: JsonObject = {}
     if update.given_name is not None or update.family_name is not None:
         name: JsonObject = {}
@@ -1351,10 +1450,7 @@ def _person_update_to_wire(update: PersonUpdate) -> JsonObject:
                 person_match_key(update.given_name, update.family_name) or None
             )
     if update.email is not None:
-        result["emails"] = {
-            "primaryEmail": update.email,
-            "additionalEmails": [],
-        }
+        result["emails"] = _emails_to_wire(update.email, email_in_use=email_in_use)
     if update.company_twenty_id is not None:
         result["companyId"] = str(update.company_twenty_id)
     if update.phone is not None:
@@ -1443,7 +1539,7 @@ def _person_from_wire(value: Mapping[str, Any]) -> PersonRecord:
         data=PersonData(
             given_name=str(name.get("firstName", "")),
             family_name=str(name.get("lastName", "")),
-            email=_wire_optional(emails.get("primaryEmail")),
+            email=_email_from_wire(emails),
             company_twenty_id=(
                 None
                 if company_id in {None, ""}
@@ -1452,6 +1548,19 @@ def _person_from_wire(value: Mapping[str, Any]) -> PersonRecord:
             phone=_phone_from_wire(phones),
         ),
     )
+
+
+def _email_from_wire(value: Mapping[str, Any]) -> str | None:
+    primary = _wire_optional(value.get("primaryEmail"))
+    if primary is not None:
+        return primary
+    additional = value.get("additionalEmails")
+    if isinstance(additional, list):
+        for item in additional:
+            email = _wire_optional(item)
+            if email is not None:
+                return email
+    return None
 
 
 def _phone_from_wire(value: Mapping[str, Any]) -> str | None:
