@@ -2014,9 +2014,7 @@ function navigationChoices(
   return [
     [copy.appleMaps, links.apple],
     [copy.googleMaps, links.google],
-    android
-      ? [copy.otherMapsApp, links.geo]
-      : [copy.openStreetMap, links.osm],
+    android ? [copy.otherMapsApp, links.geo] : [copy.openStreetMap, links.osm],
   ];
 }
 

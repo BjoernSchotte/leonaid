@@ -170,7 +170,9 @@ describe("links", () => {
 
   it("offers geo: only on Android", () => {
     expect(isAndroid("Mozilla/5.0 (Linux; Android 15; Pixel 9)")).toBe(true);
-    expect(isAndroid("Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X)")).toBe(false);
+    expect(
+      isAndroid("Mozilla/5.0 (iPhone; CPU iPhone OS 17_6 like Mac OS X)"),
+    ).toBe(false);
     expect(isAndroid("Mozilla/5.0 (X11; Linux x86_64)")).toBe(false);
   });
 

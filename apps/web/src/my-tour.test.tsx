@@ -280,9 +280,9 @@ function expectProviderTargets(destination: string) {
     [/^OpenStreetMap/, /^-?\d/.test(destination) ? "to" : "query"],
   ] as const) {
     const link = within(card()).getByRole("link", { name });
-    expect(
-      new URL(link.getAttribute("href")!).searchParams.get(param),
-    ).toBe(destination);
+    expect(new URL(link.getAttribute("href")!).searchParams.get(param)).toBe(
+      destination,
+    );
     // Screen readers hear that the link leaves the app.
     expect(link.textContent).toContain("(öffnet Karten-App oder neuen Tab)");
     expect(link.getAttribute("referrerpolicy")).toBe("no-referrer");
