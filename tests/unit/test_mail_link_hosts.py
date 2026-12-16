@@ -16,7 +16,7 @@ from typing import Any
 from uuid import uuid4
 
 from leonaid.application.email_changes import EmailChangeService
-from leonaid.application.invitations import InvitationService
+from leonaid.application.invitations import INVITATION_TTL, InvitationService
 from leonaid.application.links import LinkBuilder
 from leonaid.application.sessions import LoginAccount, SessionService
 from leonaid.domain.email_changes import (
@@ -103,11 +103,16 @@ def test_invitation_mail_links_the_admin_host() -> None:
         token_digest="a" * 64,
         code_digest="b" * 64,
         created_at=NOW,
-        expires_at=NOW + timedelta(minutes=30),
+        expires_at=NOW + INVITATION_TTL,
     )
     event = service._mail_event(invitation, "t" * 43, InvitationCode("123456"))
     [link] = links_in(event.payload["text"])
     assert link.startswith(f"{ADMIN}/invite?token=")
+    # Three days from sending, in German wall-clock time (10:00 UTC = 11:00 CET).
+    assert INVITATION_TTL == timedelta(days=3)
+    assert "Link und Code sind bis 10.11.2026, 11:00 Uhr gültig" in str(
+        event.payload["text"]
+    )
 
 
 def test_email_change_mail_links_the_admin_host() -> None:

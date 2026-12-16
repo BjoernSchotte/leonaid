@@ -168,11 +168,20 @@ class Settings(BaseSettings):
         default=False,
         alias="LEONAID_TRUST_PROXY_HEADERS",
     )
+    # Invitations wait in an inbox, unlike login codes: three days from
+    # sending (or the last resend), single use, locked after five wrong codes.
     invitation_ttl_minutes: int = Field(
+        default=4320,
+        ge=5,
+        le=43200,
+        alias="LEONAID_INVITATION_TTL_MINUTES",
+    )
+    # Confirming a new login address stays short-lived (max. one day).
+    email_change_ttl_minutes: int = Field(
         default=30,
         ge=5,
         le=1440,
-        alias="LEONAID_INVITATION_TTL_MINUTES",
+        alias="LEONAID_EMAIL_CHANGE_TTL_MINUTES",
     )
     login_challenge_ttl_minutes: int = Field(
         default=10,
@@ -412,6 +421,7 @@ class Settings(BaseSettings):
             "publicOriginCount": str(len(self.public_origins)),
             "trustedProxyHeaders": str(self.trust_proxy_headers).lower(),
             "invitationTtlMinutes": str(self.invitation_ttl_minutes),
+            "emailChangeTtlMinutes": str(self.email_change_ttl_minutes),
             "loginChallengeTtlMinutes": str(self.login_challenge_ttl_minutes),
             "freshLoginSeconds": str(self.fresh_login_seconds),
             "maintenanceFlagPath": str(self.maintenance_flag_path),
