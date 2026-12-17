@@ -969,10 +969,10 @@ def main() -> int:
         end = next(
             i for i in range(number, len(cli_lines) + 1) if cli_lines[i - 1] == closer
         )
-        body = set(cli_units_by_line[number : end + 1])
+        function_units = set(cli_units_by_line[number : end + 1])
         expect(
-            body == {found.group(1)},
-            f"leonaid {found.group(1)}() lines {number}-{end}: units {body}",
+            function_units == {found.group(1)},
+            f"leonaid {found.group(1)}() lines {number}-{end}: units {function_units}",
         )
     expect(functions >= 100, f"leonaid: only {functions} functions found")
     expect(
