@@ -167,14 +167,14 @@ def main() -> int:
     for event in ("schedule", "workflow_dispatch"):
         expect(full(s.select(event, ["README.md"])), f"{event} ignores paths")
     # E-072: the push to main after a merge runs no test suite; its pull
-    # request ran them. Build still runs (not selectable).
+    # request ran them. Build and the stack-free checks still run.
     merged = post_merge()
     merged_out = merged.outputs()
     expect(
         merged.suites == frozenset()
         and not merged.full
         and merged.tier == "post-merge"
-        and merged_out["checks"] == "false"
+        and merged_out["checks"] == "true"
         and json.loads(merged_out["recovery"]) == []
         and json.loads(merged_out["survey_legs"]) == []
         and all(json.loads(merged_out[k]) == [] for k in BINNED)

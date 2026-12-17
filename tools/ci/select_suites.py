@@ -15,8 +15,9 @@ for a personal-account repository):
   (``RECOVERY_OWNERS``). Shards are bin-packed into parallel legs.
 * ``pull_request`` with the ``full-ci`` label: the complete suite, every
   E2E leaf included, plus the recovery proofs of the changed paths.
-* ``push`` to main: no test suite. The pull request proved its selection
-  before the merge; only Build runs (it writes the shared layer cache).
+* ``push`` to main: no stack suite. The pull request proved its selection
+  before the merge; Build (it writes the shared layer cache) and the
+  stack-free checks (lint/types, unit, security, vulnerability gate) run.
 * nightly ``schedule`` and ``workflow_dispatch``: everything, every E2E leaf,
   the nightly survey shards and every recovery proof. The nightly run also
   catches what two pull requests merged against an older main break together.
@@ -338,7 +339,9 @@ REQUIRED_PROOFS: dict[str, tuple[str, ...]] = {
 }
 ALL = "*"
 # Lint and types, Unit, Security and the Vulnerability gate: they run on
-# every event but a push to main, which the pull request proved (E-072).
+# every event, a push to main included: semantic conflicts between pull
+# requests green against an older main, and new advisories, show up right
+# after the merge (E-072).
 # Build always runs: on main it writes the shared layer cache.
 CHECKS = "checks"
 # ci.yml's only schedule: the nightly run executes every E2E leaf.
@@ -1462,10 +1465,9 @@ def select(
         return Selection(
             False,
             "push to main: the pull request ran its suites before the merge; "
-            "Build only (the nightly run repeats everything)",
+            "Build and the stack-free checks only (the nightly run repeats everything)",
             NONE,
             tier="post-merge",
-            checks=False,
         )
     if event != "pull_request":
         return Selection(

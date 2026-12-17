@@ -3,7 +3,8 @@
 
 Pull requests run every suite tools/ci/select_suites.py selects for their
 changed paths (decision E-072; drafts nothing, the full-ci label
-everything); a push to main runs Build only, the nightly run and dispatch
+everything); a push to main runs Build and the stack-free checks, the
+nightly run and dispatch
 run everything. One aggregate gate per workflow is the required check.
 """
 
@@ -66,7 +67,7 @@ E2E_SHARDS = (
 
 # Always-on jobs of ci.yml; the CI gate requires each. Build runs whenever
 # the selector succeeded (on main it writes the shared layer cache); the
-# checks run on every event but a push to main (select_suites.CHECKS).
+# checks run on every event (select_suites.CHECKS).
 HEAVY_JOBS = ("build",)
 CHECK_JOBS = ("lint", "unit", "security", "vulnerability")
 # Workflows whose push to main runs no test suite (select-suites.yml

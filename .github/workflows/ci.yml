@@ -11,8 +11,8 @@ on:
     # change starts no run (the gate of the last run stays). A draft runs
     # nothing and its gate fails; ready_for_review starts CI.
     types: [opened, reopened, synchronize, ready_for_review]
-  # A push to main runs Build only (it writes the shared layer cache); the
-  # pull request ran its suites. nightly-watchdog.yml reports a red run.
+  # A push to main runs Build (it writes the shared layer cache) and the
+  # stack-free checks; the pull request ran its stack suites. nightly-watchdog.yml reports a red run.
   push:
     branches:
       - main
@@ -48,8 +48,8 @@ jobs:
 
   lint:
     # Stack-free: three parallel lanes inside tools/ci/lint-types.sh. Like
-    # Unit, Security and the Vulnerability gate it runs on every event but a
-    # push to main (its pull request ran it, E-072).
+    # Unit, Security and the Vulnerability gate it runs on every event, a
+    # push to main included (merge conflicts, new advisories; E-072).
     needs: select
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' }}
     name: Lint and types
