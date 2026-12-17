@@ -1,6 +1,6 @@
 services:
   core-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
+    image: docker.io/library/postgres:16.16-alpine3.25@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     environment:
       POSTGRES_DB: leonaid
       POSTGRES_USER: leonaid

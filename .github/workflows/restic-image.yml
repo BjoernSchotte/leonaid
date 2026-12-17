@@ -25,7 +25,7 @@ jobs:
       contents: read
       packages: write
     env:
-      RESTIC_TAG: 0.20.0-go1.27.5
+      RESTIC_TAG: 0.20.0-go1.27.5-busybox-r35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
