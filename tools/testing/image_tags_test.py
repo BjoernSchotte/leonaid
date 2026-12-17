@@ -292,8 +292,7 @@ class TaggingTests(unittest.TestCase):
         )
 
     def test_prebuilt_images_are_pulled_only_for_the_base_build(self):
-        os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "100000"
-        self.addCleanup(os.environ.pop, "LEONAID_IMAGE_MAX_AGE_DAYS", None)
+        # The stand-in (alpine) is months old; a pulled image is adopted anyway.
         os.environ["LEONAID_PREBUILT_IMAGES"] = f"svc={self.alpine}"
         self.addCleanup(os.environ.pop, "LEONAID_PREBUILT_IMAGES", None)
         previous = image_tags.BUILDS

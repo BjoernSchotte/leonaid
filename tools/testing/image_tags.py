@@ -425,9 +425,13 @@ def prebuilt() -> dict[str, str]:
     return dict(word.split("=", 1) for word in words if "=" in word)
 
 
-def pull_prebuilt(root: Path, builds: dict[str, dict], wanted: dict[str, str]) -> None:
+def pull_prebuilt(
+    root: Path, builds: dict[str, dict], wanted: dict[str, str]
+) -> set[str]:
     """Pull the prebuilt image of each {service: content hash} whose build
-    section is the base compose.yml one, and tag it as the shared tag."""
+    section is the base compose.yml one, tag it as the shared tag and return
+    the services pulled. The pushed image is this commit's build, so the
+    maximum age does not apply to it."""
     references = prebuilt()
     plan: dict[str, list[str]] = {}
     for service, content in wanted.items():
@@ -437,7 +441,7 @@ def pull_prebuilt(root: Path, builds: dict[str, dict], wanted: dict[str, str]) -
         if normalize(root, builds[service]) != normalize(root, BUILDS[service]):
             # An overlay changed the build: the pushed image is not this one.
             continue
-        plan.setdefault(reference, []).append(f"{REPOSITORY}/{service}:{content}")
+        plan.setdefault(reference, []).append(service)
     pulls = {
         reference: subprocess.Popen(
             ["docker", "pull", "--quiet", reference],
@@ -447,6 +451,7 @@ def pull_prebuilt(root: Path, builds: dict[str, dict], wanted: dict[str, str]) -
         )
         for reference in plan
     }
+    pulled: set[str] = set()
     for reference, pull in pulls.items():
         _, error = pull.communicate()
         if pull.returncode != 0:
@@ -456,8 +461,11 @@ def pull_prebuilt(root: Path, builds: dict[str, dict], wanted: dict[str, str]) -
                 file=sys.stderr,
             )
             continue
-        for shared in plan[reference]:
-            docker("tag", reference, shared)
+        for service in plan[reference]:
+            docker("tag", reference, f"{REPOSITORY}/{service}:{wanted[service]}")
+            pulled.add(service)
+            print(f"image-tags: {service}: pulled {reference}", file=sys.stderr)
+    return pulled
 
 
 def adopt(
@@ -477,8 +485,9 @@ def adopt(
         except Unsupported as error:
             print(f"image-tags: {service}: not shared ({error})", file=sys.stderr)
             missing[service] = None
+    pulled: set[str] = set()
     if prebuilt():
-        pull_prebuilt(
+        pulled = pull_prebuilt(
             root,
             builds,
             {
@@ -490,7 +499,7 @@ def adopt(
     for service, content in hashes.items():
         shared = f"{REPOSITORY}/{service}:{content}"
         if (
-            fresh(shared)
+            (service in pulled or fresh(shared))
             and docker("tag", shared, f"{project}-{service}", check=False).returncode
             == 0
         ):
