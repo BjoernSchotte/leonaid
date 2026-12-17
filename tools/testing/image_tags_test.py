@@ -277,7 +277,10 @@ class TaggingTests(unittest.TestCase):
         self.build()
         image_tags.record(self.root, self.project, self.builds, missing)
         subprocess.run(["docker", "image", "rm", f"{self.project}-svc"], check=True)
-        # The stand-in image (alpine) is months old: beyond the default age.
+        # A zero maximum age makes the stand-in image (alpine) too old, however
+        # recently upstream built the pinned digest.
+        os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "0"
+        self.addCleanup(os.environ.pop, "LEONAID_IMAGE_MAX_AGE_DAYS", None)
         self.assertEqual(
             image_tags.adopt(self.root, self.project, self.builds, ["svc"]), missing
         )
@@ -286,7 +289,6 @@ class TaggingTests(unittest.TestCase):
             check=True,
         )
         os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "100000"
-        self.addCleanup(os.environ.pop, "LEONAID_IMAGE_MAX_AGE_DAYS", None)
         self.assertEqual(
             image_tags.adopt(self.root, self.project, self.builds, ["svc"]), missing
         )
