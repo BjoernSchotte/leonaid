@@ -111,9 +111,6 @@ SURVEY_SHARDS = (
     "journey",
 )
 SURVEY_NIGHTLY = ("recovery", "exports-recovery", "restic", "pilot")
-# Shards that need every image (the PWA journey and the nightly proofs);
-# the others build only the survey runtime.
-SURVEY_ALL_IMAGES = frozenset({"journey", *SURVEY_NIGHTLY})
 # Short browser smoke leg (tools/ci/e2e.sh smoke): real login, one list view,
 # one public order. Runs alone in its leg.
 SMOKE = "smoke"
@@ -425,6 +422,8 @@ RULES: tuple[Rule, ...] = (
         (
             ".github/**",
             "tools/ci/**",
+            # The images every stack suite runs (.github/actions/build-cache).
+            "tools/release/docker-bake.hcl",
             "tools/testing/**",
             "tools/seed/**",
             "tools/twenty/**",
@@ -1264,11 +1263,6 @@ def integration_bootstrap(names: Sequence[str]) -> str:
     return "toolchains" if set(names) <= TWENTY_FREE else "seed"
 
 
-def survey_targets(names: Sequence[str]) -> str:
-    """Bake targets of a survey leg (its matrix field ``bootstrap``)."""
-    return "default" if SURVEY_ALL_IMAGES & set(names) else "survey-runtime"
-
-
 def emdash_bootstrap(names: Sequence[str]) -> str:
     return "toolchains" if set(names) == {"static"} else "browser"
 
@@ -1346,7 +1340,7 @@ class Selection:
             ),
             "e2e": json.dumps(matrix(self.e2e_bins(), lambda _: "browser")),
             "emdash": json.dumps(matrix(self.emdash_bins(), emdash_bootstrap)),
-            "survey_legs": json.dumps(matrix(self.survey_bins(), survey_targets)),
+            "survey_legs": json.dumps(matrix(self.survey_bins(), lambda _: "browser")),
             "recovery": json.dumps(self.recovery_commands()),
             "tier": self.tier,
             "checks": json.dumps(CHECKS not in self.proved),

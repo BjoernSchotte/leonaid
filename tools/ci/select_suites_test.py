@@ -203,7 +203,7 @@ def main() -> int:
         "tools/ci/run-job.sh",
         "tools/ci/free-runner-disk.sh",
         "tools/ci/sanitize_artifacts.py",
-        "tools/ci/docker-bake.hcl",
+        "tools/release/docker-bake.hcl",
         "tools/testing/shared_stack.py",
         "infra/compose/compose.yml",
         "infra/locks/images.env",
@@ -799,11 +799,7 @@ def main() -> int:
         )
         for leg in survey_legs:
             leg_names = set(leg["shards"].split())
-            all_images = bool(leg_names & s.SURVEY_ALL_IMAGES)
-            expect(
-                leg["bootstrap"] == ("default" if all_images else "survey-runtime"),
-                f"survey leg targets: {leg}",
-            )
+            expect(leg["bootstrap"] == "browser", f"survey leg bootstrap: {leg}")
             expect(
                 not (leg_names & set(s.SURVEY_NIGHTLY)) or len(leg_names) == 1,
                 f"a nightly survey shard runs alone: {leg}",

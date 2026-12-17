@@ -102,7 +102,7 @@ provision() {
 }
 
 compose down --volumes --remove-orphans >/dev/null 2>&1 || true
-compose build api
+build_shared_images api
 compose up --detach --wait --wait-timeout 420 \
   core-postgres twenty-redis rustfs api twenty-server twenty-worker
 provision

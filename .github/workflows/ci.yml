@@ -48,6 +48,8 @@ jobs:
   fixture:
     if: github.event.pull_request.draft != true
     uses: ./.github/workflows/test-fixture.yml
+    # Docker Hub credentials for the fixture build, when configured.
+    secrets: inherit
     # A called workflow may not request more than its caller grants
     # (select-suites.yml and test-fixture.yml read the Actions API).
     permissions:
@@ -123,8 +125,8 @@ jobs:
           retention-days: 14
 
   integration-shards:
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.integration != '[]' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.integration != '[]' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     # Stable leg names; shards: job summary.
     name: Integration ${{ matrix.bin.id }}/${{ matrix.bin.count }}
     runs-on: ubuntu-24.04
@@ -150,6 +152,9 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: ${{ matrix.bin.bootstrap }}
       - name: Use prepared synthetic data
         uses: ./.github/actions/test-fixture
@@ -176,8 +181,8 @@ jobs:
           retention-days: 14
 
   e2e:
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.e2e != '[]' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.e2e != '[]' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     name: E2E ${{ matrix.bin.id }}/${{ matrix.bin.count }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -200,6 +205,9 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: ${{ matrix.bin.bootstrap }}
       - name: Use prepared synthetic data
         uses: ./.github/actions/test-fixture
@@ -230,8 +238,8 @@ jobs:
     # volumes from the prepared fixture (E-039). No workflow path filters:
     # tools/ci/select_suites.py selects these for EmDash inputs and every
     # shared Core, proxy or public change; the queue runs them all.
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.emdash != '[]' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.emdash != '[]' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     name: EmDash proof ${{ matrix.bin.id }}/${{ matrix.bin.count }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -254,8 +262,10 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: ${{ matrix.bin.bootstrap }}
-          targets: emdash
       - name: Use prepared synthetic data
         uses: ./.github/actions/test-fixture
         with:
@@ -282,10 +292,10 @@ jobs:
           retention-days: 14
 
   vulnerability:
-    # Builds every own image and scans it, the checkout, both lockfiles and
+    # Scans every own image as the Build job pushed it, the checkout, both lockfiles and
     # every pinned third-party image (tools/security/vulnerability-scan.sh).
-    needs: select
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' }}
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' && needs.build.result == 'success' }}
     name: Vulnerability gate
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -299,9 +309,10 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: toolchains
-          # Every own image, the campaign site included.
-          targets: build
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Run the HIGH/CRITICAL vulnerability gate
@@ -318,8 +329,8 @@ jobs:
   security:
     # Policy self-tests and the secret scan beside the security stack test;
     # the image gate is the vulnerability job.
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     name: Security
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -335,6 +346,9 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: toolchains
       - name: Use prepared synthetic data
         uses: ./.github/actions/test-fixture
@@ -359,6 +373,15 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # Pushes this commit's images (tools/release/docker-bake.hcl) as
+    # sha-<commit>; every test job below uses exactly these, and
+    # release.yml promotes them by digest. Fork pull requests cannot push:
+    # their test jobs build from the registry layer cache instead.
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      images: ${{ steps.images.outputs.images }}
     env:
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/build
     steps:
@@ -368,21 +391,22 @@ jobs:
       # (each with the workspace's production node_modules) need more.
       - name: Start freeing runner disk from unused toolchains
         run: sh tools/ci/free-runner-disk.sh start
-      - name: Reuse persistent Docker build layers
+      - name: Build and push this commit's images
+        id: images
         uses: ./.github/actions/build-cache
         with:
           bootstrap: toolchains
-          targets: build
+          push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           # Cache write discipline: only runs on main (every post-merge push,
-          # the nightly run and a dispatch on main) write the shared BuildKit
-          # cache, which every pull request imports; writing after each merge
-          # is intended, it keeps the PR imports current. Pull requests and bot dispatches on other
-          # branches (pins/repin-images) only read: their
-          # layers would evict main's from the 10 GB budget.
+          # the nightly run and a dispatch on main) write the registry layer
+          # cache (<image>:buildcache) every other build reads; pull requests
+          # and bot dispatches on other branches only read it.
           write: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'true' || 'false' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
-      - name: Build the canonical Compose application
+      - name: Check the pushed images at runtime
         run: bash tools/ci/run-job.sh build bash tools/ci/build.sh
       - name: Publish build evidence
         if: always()
@@ -394,8 +418,8 @@ jobs:
           retention-days: 14
 
   golden-parts:
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.golden == 'true' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.golden == 'true' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     name: Golden installation / ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -414,6 +438,9 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: browser
       - name: Use prepared synthetic data for the functional rounds
         if: matrix.part == 'primary'
@@ -475,8 +502,8 @@ jobs:
     # (tools/ci/select_suites.py, flag surveys); the survey-stack shards of a
     # leg share one stack, packed by SURVEY_SECONDS (E-069); the recovery
     # shards run only nightly and on dispatch, each in its own leg.
-    needs: [select, fixture]
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.surveys == 'true' && needs.fixture.result == 'success' }}
+    needs: [select, fixture, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.surveys == 'true' && needs.fixture.result == 'success' && needs.build.result == 'success' }}
     name: Survey ${{ matrix.bin.id }}/${{ matrix.bin.count }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -497,10 +524,10 @@ jobs:
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
-          bootstrap: browser
-          # Only journey (the PWA) and the nightly shards need every image
-          # (select_suites.survey_targets).
-          targets: ${{ matrix.bin.bootstrap }}
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          bootstrap: ${{ matrix.bin.bootstrap }}
       - name: Use prepared synthetic data
         uses: ./.github/actions/test-fixture
         with:

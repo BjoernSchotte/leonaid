@@ -291,6 +291,29 @@ class TaggingTests(unittest.TestCase):
             image_tags.adopt(self.root, self.project, self.builds, ["svc"]), missing
         )
 
+    def test_prebuilt_images_are_pulled_only_for_the_base_build(self):
+        os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "100000"
+        self.addCleanup(os.environ.pop, "LEONAID_IMAGE_MAX_AGE_DAYS", None)
+        os.environ["LEONAID_PREBUILT_IMAGES"] = f"svc={self.alpine}"
+        self.addCleanup(os.environ.pop, "LEONAID_PREBUILT_IMAGES", None)
+        previous = image_tags.BUILDS
+        self.addCleanup(setattr, image_tags, "BUILDS", previous)
+        # An overlay with other build args gets no pushed image.
+        image_tags.BUILDS = {"svc": dict(self.builds["svc"], args={"X": "1"})}
+        self.assertEqual(
+            list(image_tags.adopt(self.root, self.project, self.builds, ["svc"])),
+            ["svc"],
+        )
+        image_tags.BUILDS = {"svc": self.builds["svc"]}
+        self.assertEqual(
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"]), {}
+        )
+        shared = f"{image_tags.REPOSITORY}/svc:" + image_tags.spec_hash(
+            self.root, self.builds["svc"]
+        )
+        self.assertTrue(image_tags.exists(shared))
+        self.assertTrue(image_tags.exists(f"{self.project}-svc"))
+
     def test_overlay_build_sections_are_hashed(self):
         base = image_tags.spec_hash(self.root, self.builds["svc"])
         with_args = dict(self.builds["svc"], args={"BUN_IMAGE": "x"})

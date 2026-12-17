@@ -1,21 +1,33 @@
-name: Warm Docker build cache
-description: Import persistent BuildKit layers into this job's builder without sharing runtime state
+name: Prepare LeonAid images
+description: >-
+  Push this commit's images (Build job), use the images the Build job pushed
+  (test jobs), or warm a builder from the registry layer cache (no push rights)
 inputs:
   bootstrap:
-    description: Optional toolchains, seed or browser bootstrap overlapping cache import
+    description: Optional toolchains, seed or browser bootstrap overlapping image preparation
     default: ""
-  targets:
-    description: Bake target or group
-    default: default
-  namespace:
-    description: Cache namespace; target and architecture are appended
-    default: leonaid-build-v1
-  write:
-    description: Only the designated Build job exports the normal cache
+  images:
+    description: The Build job's output images; the test harness pulls these instead of building
+    default: ""
+  push:
+    description: Build job only, with packages write; push every image as sha-<commit>
     default: "false"
-  stall-seconds:
-    description: Stop the first import after this long so the retry runs (median 72 s)
-    default: "360"
+  write:
+    description: Build job on main only; export the registry layer cache
+    default: "false"
+  targets:
+    description: Bake targets to warm without images and push (tools/release/docker-bake.hcl)
+    default: default
+  dockerhub-username:
+    description: Docker Hub login against pull limits; skipped when empty
+    default: ""
+  dockerhub-token:
+    description: Docker Hub access token; skipped when empty
+    default: ""
+outputs:
+  images:
+    description: Space-separated <name>=<repository>@<digest> of the pushed images
+    value: ${{ steps.bake.outputs.images || steps.retry.outputs.images }}
 runs:
   using: composite
   steps:
@@ -33,86 +45,69 @@ runs:
           sh tools/ci/retry-infra.sh sh tools/ci/bootstrap-prefetch.sh "$1" > "$2/log" 2>&1 || status=$?
           printf "%s\n" "$status" > "$2/status"
         ' bootstrap "$BOOTSTRAP_PROFILE" "$directory" </dev/null >/dev/null 2>&1 &
+    - name: Log in to Docker Hub
+      if: inputs.dockerhub-username != '' && inputs.dockerhub-token != ''
+      shell: bash
+      env:
+        DOCKERHUB_USERNAME: ${{ inputs.dockerhub-username }}
+        DOCKERHUB_TOKEN: ${{ inputs.dockerhub-token }}
+      run: printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io --username "$DOCKERHUB_USERNAME" --password-stdin
+    - name: Use the images the Build job pushed
+      if: inputs.images != ''
+      shell: bash
+      env:
+        IMAGES: ${{ inputs.images }}
+      # tools/testing/image_tags.py pulls them for the harness's builds.
+      run: echo "LEONAID_PREBUILT_IMAGES=$IMAGES" >> "$GITHUB_ENV"
     - id: builder
+      if: inputs.images == ''
       uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
       with:
         # The runner is discarded after the job; removing the builder and
         # its volume in the post step cost 30-110 s per job (run 42468977036).
         cleanup: false
     - name: Select the same builder for subsequent Compose calls
+      if: inputs.images == ''
       shell: bash
       env:
         CACHE_BUILDER: ${{ steps.builder.outputs.name }}
       run: |
         echo "BUILDX_BUILDER=$CACHE_BUILDER" >> "$GITHUB_ENV"
         echo "DOCKER_CONFIG=${DOCKER_CONFIG:-$HOME/.docker}" >> "$GITHUB_ENV"
-    # A GitHub cache blob download can stall without a timeout (one 44 kB
-    # blob hung 17 min in run 42974599020). Stopping the builder fails the
-    # first attempt; the retry boots it again and keeps the layers it has.
-    - name: Watch the first import for a stall
-      id: watchdog
+    - name: Log in to GitHub Container Registry
+      if: inputs.push == 'true'
       shell: bash
       env:
-        BUILDER_CONTAINER: buildx_buildkit_${{ steps.builder.outputs.name }}0
-        STALL_SECONDS: ${{ inputs.stall-seconds }}
-      run: |
-        nohup sh -c '
-          sleep "$1"
-          docker kill "$2"
-        ' watchdog "$STALL_SECONDS" "$BUILDER_CONTAINER" </dev/null >/dev/null 2>&1 &
-        echo "pid=$!" >> "$GITHUB_OUTPUT"
-    # GitHub cache (429) and registry errors are transient. The first
-    # attempt may fail; the retry below then decides the job. A real
-    # Dockerfile error fails both attempts.
-    - name: Import layers and build requested images
+        REGISTRY_TOKEN: ${{ github.token }}
+      run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+    # Registry errors are transient. The first attempt may fail; the retry
+    # below then decides the job. A real Dockerfile error fails both.
+    - name: Build the images
       id: bake
       continue-on-error: true
-      uses: docker/bake-action@d3418bd7d0e9324001bca92fa8ba175ea7e6dc9b # v7.3.0
-      env:
-        CACHE_NAMESPACE: ${{ inputs.namespace }}
-        CACHE_WRITE: ${{ inputs.write }}
-        DOCKER_BUILD_RECORD_UPLOAD: "false"
-        # No build-record export and job summary in the post step.
-        DOCKER_BUILD_SUMMARY: "false"
-      with:
-        source: .
-        files: tools/ci/docker-bake.hcl
-        targets: ${{ inputs.targets }}
-        # Materialize imported layers: cache-only warm-up showed cache misses
-        # in subsequent Compose builds in CI. Discard the OCI archive; only
-        # the actual harness loads runtime images into the Docker daemon.
-        set: "*.output=type=oci,dest=/dev/null"
-        github-token: ${{ github.token }}
-    - name: End the stall watch
-      if: always() && steps.watchdog.outputs.pid != ''
+      if: inputs.images == ''
       shell: bash
       env:
-        WATCHDOG: ${{ steps.watchdog.outputs.pid }}
-      run: kill "$WATCHDOG" 2>/dev/null || true
-    - name: Back off before retrying the cache import
+        CACHE_WRITE: ${{ inputs.write }}
+        PUSH: ${{ inputs.push }}
+        TARGETS: ${{ inputs.targets }}
+      # One word per bake target.
+      run: if [ "$PUSH" = true ]; then sh tools/ci/bake.sh push; else sh tools/ci/bake.sh warm $TARGETS; fi
+    - name: Back off before retrying the image build
       if: steps.bake.outcome == 'failure'
       shell: bash
       run: |
-        echo "::warning title=Infrastructure retry::Docker bake/cache import failed or stalled; retrying once in 30s"
+        echo "::warning title=Infrastructure retry::Docker bake failed; retrying once in 30s"
         sleep 30
-    - name: Retry layer import and image build
+    - name: Retry the image build
+      id: retry
       if: steps.bake.outcome == 'failure'
-      uses: docker/bake-action@d3418bd7d0e9324001bca92fa8ba175ea7e6dc9b # v7.3.0
+      shell: bash
       env:
-        CACHE_NAMESPACE: ${{ inputs.namespace }}
         CACHE_WRITE: ${{ inputs.write }}
-        DOCKER_BUILD_RECORD_UPLOAD: "false"
-        # No build-record export and job summary in the post step.
-        DOCKER_BUILD_SUMMARY: "false"
-      with:
-        source: .
-        files: tools/ci/docker-bake.hcl
-        targets: ${{ inputs.targets }}
-        # Materialize imported layers: cache-only warm-up showed cache misses
-        # in subsequent Compose builds in CI. Discard the OCI archive; only
-        # the actual harness loads runtime images into the Docker daemon.
-        set: "*.output=type=oci,dest=/dev/null"
-        github-token: ${{ github.token }}
+        PUSH: ${{ inputs.push }}
+        TARGETS: ${{ inputs.targets }}
+      run: if [ "$PUSH" = true ]; then sh tools/ci/bake.sh push; else sh tools/ci/bake.sh warm $TARGETS; fi
     - name: Require completed toolchain and image preparation
       if: always() && steps.bootstrap.outputs.directory != ''
       shell: bash

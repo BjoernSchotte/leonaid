@@ -90,7 +90,11 @@ else
   python3 "$root/tools/surveys/network_override.py" "$proof/source.yml"
 fi
 source_owned=true
-source_compose up --build --detach --wait --wait-timeout 420 proxy worker mailpit
+# build_shared_images works on $project through compose.
+project=$source_project
+compose() { source_compose "$@"; }
+build_shared_images
+source_compose up --detach --wait --wait-timeout 420 proxy worker mailpit
 source_compose run --rm --no-deps --volume "$root:/repo:ro" --volume "$proof:/proof" \
   --workdir /repo --entrypoint python api tools/surveys/infrastructure.py
 source_compose stop worker

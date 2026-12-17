@@ -6,8 +6,13 @@ of SERVICE's image as built from infra/compose/compose.yml: sha256 over the
 Docker platform, the build definition, the Dockerfile, the context's
 .dockerignore and every file the Dockerfile copies from the context (after
 .dockerignore), with its mode. Identical inputs produce identical tags in every
-worktree, so one build serves all of them (`leonaid-local/<service>:<hash>`;
-CI may push the same hash to a registry).
+worktree, so one build serves all of them (`leonaid-local/<service>:<hash>`).
+
+CI hands over the images its Build job pushed: LEONAID_PREBUILT_IMAGES holds
+"<release image>=<reference>" words (core, web, pwa, public, proxy,
+survey-validator, campaign-site, as in tools/release/docker-bake.hcl). A
+missing shared tag whose build section equals the base compose.yml one is
+pulled from there instead of built.
 
 It exits non-zero, with nothing on stdout, when the inputs cannot be
 determined completely (a FROM or COPY --from without digest, ADD of a URL, a
@@ -18,9 +23,10 @@ Stdlib only; CI runs it on the runner's Python before any bootstrap.
 
 Test-harness helpers, given the project's `docker compose config --format
 json` so overlays that change a build are hashed as Compose runs them:
-  image_tags.py adopt PROJECT CONFIG SERVICE...
+  image_tags.py adopt PROJECT CONFIG [SERVICE...]
       tag shared images as PROJECT-SERVICE; print "SERVICE HASH" (or
-      "SERVICE -" when not shareable) for each service still to build
+      "SERVICE -" when not shareable) for each service still to build;
+      without SERVICE every service of CONFIG that has a build section
   image_tags.py record PROJECT CONFIG SERVICE=HASH...
       after the build, tag PROJECT-SERVICE as its shared tag only if the
       inputs still hash to HASH (nothing changed while it was building)
@@ -62,6 +68,8 @@ BUILDS: dict[str, dict[str, str]] = {
     },
     "proxy": {"context": "infra/proxy/image", "dockerfile": "Dockerfile"},
 }
+# Release image (tools/release/docker-bake.hcl) of each service, if not its own name.
+RELEASE_IMAGES = {"api": "core", "worker": "core"}
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}\Z")
 # Build keys whose inputs this module cannot hash.
 UNSUPPORTED_BUILD_KEYS = {"secrets", "ssh", "additional_contexts", "dockerfile_inline"}
@@ -411,23 +419,77 @@ def touch(service: str, content: str) -> None:
     (folder / content).touch()
 
 
+def prebuilt() -> dict[str, str]:
+    """{release image: reference} from LEONAID_PREBUILT_IMAGES."""
+    words = os.environ.get("LEONAID_PREBUILT_IMAGES", "").split()
+    return dict(word.split("=", 1) for word in words if "=" in word)
+
+
+def pull_prebuilt(
+    root: Path, builds: dict[str, dict], wanted: dict[str, str]
+) -> None:
+    """Pull the prebuilt image of each {service: content hash} whose build
+    section is the base compose.yml one, and tag it as the shared tag."""
+    references = prebuilt()
+    plan: dict[str, list[str]] = {}
+    for service, content in wanted.items():
+        reference = references.get(RELEASE_IMAGES.get(service, service))
+        if reference is None or service not in BUILDS:
+            continue
+        if normalize(root, builds[service]) != normalize(root, BUILDS[service]):
+            # An overlay changed the build: the pushed image is not this one.
+            continue
+        plan.setdefault(reference, []).append(f"{REPOSITORY}/{service}:{content}")
+    pulls = {
+        reference: subprocess.Popen(
+            ["docker", "pull", "--quiet", reference],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for reference in plan
+    }
+    for reference, pull in pulls.items():
+        _, error = pull.communicate()
+        if pull.returncode != 0:
+            # Building instead is slower, never wrong.
+            print(
+                f"image-tags: pull of {reference} failed; building: {error.strip()}",
+                file=sys.stderr,
+            )
+            continue
+        for shared in plan[reference]:
+            docker("tag", reference, shared)
+
+
 def adopt(
     root: Path, project: str, builds: dict[str, dict], services: list[str]
 ) -> dict[str, str | None]:
     """Tag shared images for PROJECT; return {service: pre-build hash or None}
     for every service that still has to be built."""
     missing: dict[str, str | None] = {}
+    hashes: dict[str, str] = {}
     for service in services:
         if service not in builds:
             print(f"image-tags: {service}: no shareable build", file=sys.stderr)
             missing[service] = None
             continue
         try:
-            content = spec_hash(root, builds[service])
+            hashes[service] = spec_hash(root, builds[service])
         except Unsupported as error:
             print(f"image-tags: {service}: not shared ({error})", file=sys.stderr)
             missing[service] = None
-            continue
+    if prebuilt():
+        pull_prebuilt(
+            root,
+            builds,
+            {
+                service: content
+                for service, content in hashes.items()
+                if not fresh(f"{REPOSITORY}/{service}:{content}")
+            },
+        )
+    for service, content in hashes.items():
         shared = f"{REPOSITORY}/{service}:{content}"
         if (
             fresh(shared)
@@ -512,15 +574,19 @@ def main() -> int:
     parser.add_argument("command", choices=sorted(commands))
     parser.add_argument("project")
     parser.add_argument("config", type=Path, help="docker compose config --format json")
-    parser.add_argument("services", nargs="+")
+    parser.add_argument("services", nargs="*")
     args = parser.parse_args()
-    if not re.fullmatch(r"leonaid-[a-z0-9-]+", args.project):
-        parser.error("project must be a leonaid-* test project")
-    builds = effective_builds(json.loads(args.config.read_text()))
+    if not re.fullmatch(r"leonaid(-[a-z0-9-]+)?", args.project):
+        parser.error("project must be a leonaid or leonaid-* project")
+    config = json.loads(args.config.read_text())
+    builds = effective_builds(config)
     if args.command == "adopt":
-        for service, content in adopt(
-            ROOT, args.project, builds, args.services
-        ).items():
+        services = args.services or sorted(
+            name
+            for name, service in config.get("services", {}).items()
+            if "build" in service
+        )
+        for service, content in adopt(ROOT, args.project, builds, services).items():
             print(f"{service} {content or '-'}")
     else:
         before: dict[str, str | None] = {}

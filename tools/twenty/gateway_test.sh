@@ -104,7 +104,7 @@ if [ -n "${LEONAID_TEST_STACK:-}" ]; then
   shared_services="twenty-server twenty-worker core-postgres"
   . "$root/tools/testing/borrow_stack.sh"
 else
-compose build api
+build_shared_images api
 compose up --detach --wait --wait-timeout 420 twenty-server twenty-worker
 provision
 # Inbox contact jobs link real Twenty people to cases in Core.

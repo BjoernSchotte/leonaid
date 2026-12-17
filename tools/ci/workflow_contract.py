@@ -331,6 +331,16 @@ def check(path: Path) -> list[str]:
         problems.append(
             "ci.yml: only the Build job of runs on main may write the shared cache."
         )
+    for job in jobs_of(text):
+        block = job_block(text, job)
+        if (
+            job != "build"
+            and "uses: ./.github/actions/build-cache" in block
+            and "images: ${{ needs.build.outputs.images }}" not in block
+        ):
+            problems.append(
+                f"ci.yml: {job} must use the images the Build job pushed, not rebuild them."
+            )
     problems.extend(check_emdash(text))
     problems.extend(check_tiers(text, "ci.yml"))
     problems.extend(check_drafts(text, "ci.yml"))

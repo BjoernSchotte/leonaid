@@ -30,6 +30,9 @@ jobs:
         run: sh tools/ci/free-runner-disk.sh start
       - if: steps.cached.outputs.cache-hit != 'true'
         uses: ./.github/actions/build-cache
+        with:
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Finish freeing runner disk
         if: steps.cached.outputs.cache-hit != 'true'
         run: sh tools/ci/free-runner-disk.sh wait

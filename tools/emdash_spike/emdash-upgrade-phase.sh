@@ -34,7 +34,8 @@ controller() {
 # Legacy release: real import, published campaign and its public route.
 fixture /repo/tools/emdash_spike/core_auth_fixture.py publication-open
 compose run --rm --no-deps --volume "$proof:/proof:ro" krapfentaxi-import-probe
-compose up --no-deps --build --detach --wait public mailpit worker
+build_shared_images public worker
+compose up --no-deps --detach --wait public mailpit worker
 # The importer creates a draft; publish it with the legacy release so the
 # upgrade starts from live content with draft and live revisions. The
 # importer logged its operator session out, so use fresh Core sessions.
@@ -49,7 +50,7 @@ compose run --rm --no-deps --entrypoint node campaign-site \
   /app/operator/cms-migration-operator.mjs close
 compose stop campaign-site
 emdash_upgrade_legacy=false
-compose build campaign-site
+build_shared_images campaign-site
 compose up --no-deps --no-start campaign-site
 cms_image=$(docker image inspect --format '{{.Id}}' "$project-campaign-site")
 legacy_image=$(docker image inspect --format '{{.Id}}' "$EMDASH_UPGRADE_LEGACY_IMAGE")
