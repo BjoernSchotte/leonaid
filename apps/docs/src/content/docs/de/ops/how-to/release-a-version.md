@@ -27,9 +27,9 @@ wiederverwendet.
    `HEAD` gleich `origin/main`, grüne CI und eine `gh`-Anmeldung und pusht
    dann den Tag.
 4. Der Tag startet den Workflow `Release`. Er baut nichts. Der Build-Job der
-   CI hat die sieben LeonAid-Images des getaggten Commits als
-   `ghcr.io/<owner>/leonaid/<name>:sha-<commit>` gepusht, und die CI hat genau
-   diese getestet. Der Workflow taggt jedes als `<name>:<version>` mit
+   CI hat die sieben LeonAid-Images des Inhalts des getaggten Commits als
+   `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>` gepusht, und die CI hat
+   genau diese getestet. Der Tree-Tag ändert sich nach dem Push nie. Der Workflow taggt jedes als `<name>:<version>` mit
    demselben Digest, liest jeden Tag zurück und veröffentlicht das
    GitHub-Release mit vier Dateien:
    - `release-images.env`: Version, Commit und die sieben Image-Referenzen mit
@@ -51,7 +51,7 @@ Job-Zusammenfassung; er taggt und veröffentlicht nichts.
 
 ## Edge-Kanal
 
-Jeder Push auf `main` veröffentlicht zusätzlich das GitHub-Pre-Release `edge`
+Jeder Push auf `main` mit grüner CI veröffentlicht zusätzlich das GitHub-Pre-Release `edge`
 für Staging. Es hat dieselben vier Dateien wie ein Release, mit der Version
 `edge-<kurzer Commit>` und Images mit dem Tag `main`, per Digest gebunden. Es
 wandert mit jedem Push und ist nie das neueste Release. Produktion installiert

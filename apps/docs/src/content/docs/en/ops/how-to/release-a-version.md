@@ -24,8 +24,9 @@ and are never moved, deleted or reused.
 3. Run `./leonaid release`. It checks a clean tree, that `HEAD` equals
    `origin/main`, green CI and a `gh` login, then pushes the tag.
 4. The tag starts the `Release` workflow. It builds nothing. CI's Build job
-   pushed the seven LeonAid images of the tagged commit as
-   `ghcr.io/<owner>/leonaid/<name>:sha-<commit>`, and CI tested exactly these.
+   pushed the seven LeonAid images of the tagged commit's content as
+   `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, and CI tested exactly
+   these. The tree tag never changes once pushed.
    The workflow tags each one as `<name>:<version>` with the same digest,
    reads every tag back and publishes the GitHub release with four files:
    - `release-images.env`: the version, the commit and the seven image
@@ -47,7 +48,7 @@ summary; it tags and publishes nothing.
 
 ## Edge channel
 
-Every push to `main` also publishes the GitHub pre-release `edge` for
+Every push to `main` with green CI also publishes the GitHub pre-release `edge` for
 staging. It has the same four files as a release, with the version
 `edge-<short commit>` and images tagged `main`, pinned by digest. It moves with
 every push and is never the latest release. Production installs only

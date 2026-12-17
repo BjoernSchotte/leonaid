@@ -229,7 +229,7 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `select`, `fixture` | 1 + 1 | Suite selection; synthetic fixture (a cache hit takes seconds) |
 | Lint and types | 1 | `tools/ci/lint-types.sh`: Python, proxy and frontend lanes in parallel |
 | Unit | 1 | `tools/ci/unit.sh`: every unit test once; the disclosure solver proof in six `pytest_shard` shards beside the rest |
-| Build | 1 | Builds and pushes every image as `sha-<commit>` (the test jobs and the release use exactly these), runtime checks of the public and proxy images; the only job that writes the layer cache |
+| Build | 1 | Builds and pushes every missing image as `tree-<git tree>` (the test jobs and the release use exactly these), runtime checks of the public and proxy images; the only job that writes the layer cache |
 | Security | 1 | Policy lane (self-tests, pilot, release, pins, migrations, secret scan) beside the security stack test |
 | Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot |
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
@@ -682,11 +682,17 @@ and in `doctor`; a stale stamp is an error in both.
 
 ## Build once, test and release the same images
 
-The Build job builds every image of `tools/release/docker-bake.hcl` (the one
-list of LeonAid images) once per run and pushes it as
-`ghcr.io/<owner>/leonaid/<name>:sha-<commit>`, with provenance and SBOM
+The Build job makes sure every image of `tools/release/docker-bake.hcl` (the
+one list of LeonAid images) exists as
+`ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, with provenance and SBOM
 attestations and the OCI labels (`org.opencontainers.image.version` is the
-`sha-<commit>` tag; the CalVer exists only as the promoted tag). Layers come
+tree tag, `revision` the commit that built it; the CalVer exists only as the
+promoted tag). The tag is content-addressed and immutable
+(`tools/release/build_images.py`): an existing tree tag is reused and never
+replaced, only missing images are built, pushed by digest and then tagged. A
+pull request's merge commit and the `main` commit it becomes have the same
+tree, so `main` and the release use the digests the pull request tested.
+Layers come
 from a registry cache, `<name>:buildcache` (`mode=max`), which only runs on
 `main` write (`tools/ci/bake.sh`, `.github/actions/build-cache`).
 
@@ -701,8 +707,9 @@ Build job itself pulls its pushed images back for the runtime checks
 (`tools/ci/build.sh`), and the Vulnerability gate scans them.
 
 `release.yml` builds nothing: `tools/release/promote.py` resolves
-`sha-<tag commit>` of every image first, refuses a version tag that names
-another digest, tags `<name>:<version>` with `docker buildx imagetools create`
+`tree-<tree of the tag commit>` of every image first, refuses a version tag
+that names another digest (the same digest counts as promoted, so a rerun
+resumes a partial promotion), tags `<name>:<version>` with `docker buildx imagetools create`
 from the digest and reads every tag back. `gh workflow run release.yml --ref
 main -f dry-run=true` checks a commit without tagging anything. Both use
 `tools/release/release-files.sh` (promotion, `release-images.env`, both
@@ -713,7 +720,13 @@ same script with version `edge-<short sha>` and the moving image tag `main`
 (`--move`), moves the git tag `edge` to the commit and replaces the assets of
 the GitHub pre-release `edge` (same file names as a release; a pre-release is
 never `releases/latest`). Staging installs it with
-`./leonaid upgrade --channel edge`. It is outside the CI gate.
+`./leonaid upgrade --channel edge`. It runs only after a green `gate` and only
+while the commit is still the tip of `main` (one at a time; a rerun of an old
+run never moves edge backwards). It is outside the CI gate.
+
+`ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
+tags are all `tree-*`/`sha-*`. A version that a release or `main` also tags is
+kept; untagged versions (attestations, buildcache layers) are not touched.
 
 Fork pull requests cannot push: their Build job and test jobs warm a job-local
 Buildx builder from the public registry cache (`bake.sh warm`, OCI export to

@@ -1,7 +1,7 @@
 // The LeonAid images, the single list of them. The CI Build job
-// (.github/actions/build-cache) pushes every commit it builds as
-// <registry>/<name>:sha-<commit>; the test jobs of that run use exactly these
-// images, and .github/workflows/release.yml promotes them by digest to
+// (.github/actions/build-cache, tools/release/build_images.py) pushes every
+// git tree it builds once as <registry>/<name>:tree-<tree>; the test jobs use
+// exactly these images, and .github/workflows/release.yml promotes them by digest to
 // <registry>/<name>:<version>. Production pins <name>:<version>@sha256:<digest>.
 variable "REGISTRY" { default = "ghcr.io/bjoernschotte/leonaid" }
 variable "TAG" { default = "dev" }

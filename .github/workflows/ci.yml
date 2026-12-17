@@ -373,8 +373,8 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Pushes this commit's images (tools/release/docker-bake.hcl) as
-    # sha-<commit>; every test job below uses exactly these, and
+    # Pushes this tree's images (tools/release/docker-bake.hcl) once as
+    # tree-<git tree>; every test job below uses exactly these, and
     # release.yml promotes them by digest. Fork pull requests cannot push:
     # their test jobs build from the registry layer cache instead.
     permissions:
@@ -718,12 +718,17 @@ jobs:
     # Build job pushed, and the GitHub pre-release edge carries the release
     # files of that commit, made by the same script as a release
     # (tools/release/release-files.sh). A pre-release is never
-    # releases/latest. Outside the CI gate; a failure turns the run red.
+    # releases/latest. Only after a green gate, one run at a time, and only
+    # while the commit is still main's tip, so a rerun of an old run never
+    # moves edge backwards. Outside the CI gate; a failure turns the run red.
     name: Edge channel
-    needs: build
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
+    needs: [build, gate]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.gate.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    concurrency:
+      group: leonaid-edge
+      cancel-in-progress: false
     permissions:
       contents: write
       packages: write
@@ -731,11 +736,24 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require this commit to be main's tip
+        id: tip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$tip" = "$GITHUB_SHA" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=Edge unchanged::main is at $tip now; its own run publishes edge"
+          fi
       - name: Log in to GitHub Container Registry
+        if: steps.tip.outputs.current == 'true'
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Move the main tags and create the edge release files
+        if: steps.tip.outputs.current == 'true'
         run: |
           REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/leonaid"
           REVISION=$GITHUB_SHA
@@ -744,9 +762,15 @@ jobs:
           export REGISTRY REVISION OUT
           sh tools/release/release-files.sh "edge-$(printf '%.7s' "$GITHUB_SHA")" main --move
       - name: Publish the edge pre-release
+        if: steps.tip.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$tip" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Edge unchanged::main moved to $tip; its own run publishes edge"
+            exit 0
+          fi
           ref="repos/$GITHUB_REPOSITORY/git/refs/tags/edge"
           if gh api "$ref" >/dev/null 2>&1; then
             gh api --method PATCH "$ref" -f sha="$GITHUB_SHA" -F force=true >/dev/null

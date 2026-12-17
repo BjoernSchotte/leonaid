@@ -5,7 +5,7 @@
 #
 #   release-files.sh VERSION TAG [--move|--dry-run]
 #
-# Promotes the CI-built <image>:sha-$REVISION of every image of
+# Promotes the CI-built <image>:tree-<git tree of $REVISION> of every image of
 # tools/release/docker-bake.hcl to <image>:TAG by digest
 # (tools/release/promote.py; --move lets an existing TAG move, --dry-run tags
 # nothing), renders infra/pilot/production.env.example with these images and
@@ -21,8 +21,9 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/infra/locks/images.env"
 mkdir -p "$OUT"
 
-TAG="sha-$REVISION" docker buildx bake --file "$root/tools/release/docker-bake.hcl" --print >"$OUT/bake.json"
-python3 "$root/tools/release/promote.py" --bake "$OUT/bake.json" \
+source="tree-$(git -C "$root" rev-parse "$REVISION^{tree}")"
+TAG=$source docker buildx bake --file "$root/tools/release/docker-bake.hcl" --print >"$OUT/bake.json"
+python3 "$root/tools/release/promote.py" --bake "$OUT/bake.json" --source "$source" \
   --commit "$REVISION" --version "$version" --tag "$tag" \
   --output "$OUT/release-images.env" "$@"
 

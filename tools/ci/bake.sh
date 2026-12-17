@@ -1,9 +1,11 @@
 #!/bin/sh
 # Build the LeonAid images of tools/release/docker-bake.hcl in CI.
 #
-# bake.sh push   Push every image as <registry>/<name>:sha-$GITHUB_SHA (the
-#                Build job; CACHE_WRITE=true on main also exports the registry
-#                layer cache). Writes "images=<name>=<registry>/<name>@<digest>
+# bake.sh push   Make sure every image exists as <registry>/<name>:tree-<git
+#                tree of HEAD>, building only missing ones
+#                (tools/release/build_images.py; the Build job; CACHE_WRITE=true
+#                on main also exports the registry layer cache). Writes
+#                "images=<name>=<registry>/<name>@<digest>
 #                ..." to $GITHUB_OUTPUT and LEONAID_PREBUILT_IMAGES to
 #                $GITHUB_ENV (tools/testing/image_tags.py pulls from it).
 # bake.sh warm [TARGET...]
@@ -20,26 +22,16 @@ REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:l
 export REGISTRY
 case $mode in
   push)
-    metadata="$RUNNER_TEMP/bake-metadata.json"
-    TAG="sha-$GITHUB_SHA" REVISION="$GITHUB_SHA" \
-      docker buildx bake --file "$root/tools/release/docker-bake.hcl" \
-      --push --metadata-file "$metadata"
-    images=$(python3 - "$metadata" <<'EOF'
-import json, re, sys
-
-metadata = json.load(open(sys.argv[1], encoding="utf-8"))
-words = []
-for name, entry in sorted(metadata.items()):
-    if not isinstance(entry, dict) or "image.name" not in entry:
-        continue
-    digest = entry.get("containerimage.digest", "")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
-        sys.exit(f"bake: {name}: no pushed digest")
-    repository = entry["image.name"].split(",")[0].rsplit(":", 1)[0]
-    words.append(f"{name}={repository}@{digest}")
-print(" ".join(words))
-EOF
-)
+    # Content-addressed: the same tree (a pull request's merge commit and the
+    # main commit it becomes) reuses the same images; a tree tag never moves.
+    TAG="tree-$(git -C "$root" rev-parse 'HEAD^{tree}')"
+    REVISION=$GITHUB_SHA
+    export TAG REVISION
+    bake="$root/tools/release/docker-bake.hcl"
+    docker buildx bake --file "$bake" --print >"$RUNNER_TEMP/bake.json"
+    images=$(python3 "$root/tools/release/build_images.py" --file "$bake" \
+      --bake "$RUNNER_TEMP/bake.json" --tag "$TAG" \
+      --metadata "$RUNNER_TEMP/bake-metadata.json")
     echo "images=$images" >>"$GITHUB_OUTPUT"
     echo "LEONAID_PREBUILT_IMAGES=$images" >>"$GITHUB_ENV"
     printf '%s\n' $images

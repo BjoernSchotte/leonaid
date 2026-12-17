@@ -12,7 +12,7 @@ CI hands over the images its Build job pushed: LEONAID_PREBUILT_IMAGES holds
 "<release image>=<reference>" words (core, web, pwa, public, proxy,
 survey-validator, campaign-site, as in tools/release/docker-bake.hcl). A
 missing shared tag whose build section equals the base compose.yml one is
-pulled from there instead of built.
+pulled from there and never built; a pull that fails twice is an error.
 
 It exits non-zero, with nothing on stdout, when the inputs cannot be
 determined completely (a FROM or COPY --from without digest, ADD of a URL, a
@@ -45,6 +45,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 # Tests use their own repository so they never touch the shared tags.
@@ -74,6 +75,7 @@ DIGEST = re.compile(r"@sha256:[0-9a-f]{64}\Z")
 # Build keys whose inputs this module cannot hash.
 UNSUPPORTED_BUILD_KEYS = {"secrets", "ssh", "additional_contexts", "dockerfile_inline"}
 DEFAULT_KEEP = 4
+PULL_RETRY_SECONDS = 10
 # Dockerfiles upgrade OS packages at build time (security fixes); an older
 # image is rebuilt instead of reused.
 DEFAULT_MAX_AGE_DAYS = 7
@@ -84,6 +86,11 @@ STATE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / (
 
 class Unsupported(Exception):
     """The image inputs cannot be determined completely; do not share."""
+
+
+class PrebuiltMissing(Exception):
+    """A CI image of this run cannot be pulled; building it would test
+    another image than the one CI ships."""
 
 
 def instructions(text: str) -> list[tuple[str, list[str]]]:
@@ -425,23 +432,8 @@ def prebuilt() -> dict[str, str]:
     return dict(word.split("=", 1) for word in words if "=" in word)
 
 
-def pull_prebuilt(
-    root: Path, builds: dict[str, dict], wanted: dict[str, str]
-) -> set[str]:
-    """Pull the prebuilt image of each {service: content hash} whose build
-    section is the base compose.yml one, tag it as the shared tag and return
-    the services pulled. The pushed image is this commit's build, so the
-    maximum age does not apply to it."""
-    references = prebuilt()
-    plan: dict[str, list[str]] = {}
-    for service, content in wanted.items():
-        reference = references.get(RELEASE_IMAGES.get(service, service))
-        if reference is None or service not in BUILDS:
-            continue
-        if normalize(root, builds[service]) != normalize(root, BUILDS[service]):
-            # An overlay changed the build: the pushed image is not this one.
-            continue
-        plan.setdefault(reference, []).append(service)
+def _pull(references: list[str]) -> dict[str, str]:
+    """Pull REFERENCES in parallel; return {reference: error} of the failures."""
     pulls = {
         reference: subprocess.Popen(
             ["docker", "pull", "--quiet", reference],
@@ -449,19 +441,54 @@ def pull_prebuilt(
             stderr=subprocess.PIPE,
             text=True,
         )
-        for reference in plan
+        for reference in references
     }
-    pulled: set[str] = set()
+    failed = {}
     for reference, pull in pulls.items():
         _, error = pull.communicate()
         if pull.returncode != 0:
-            # Building instead is slower, never wrong.
-            print(
-                f"image-tags: pull of {reference} failed; building: {error.strip()}",
-                file=sys.stderr,
-            )
+            failed[reference] = error.strip()
+    return failed
+
+
+def pull_prebuilt(
+    root: Path, builds: dict[str, dict], wanted: dict[str, str]
+) -> set[str]:
+    """Pull the prebuilt image of each {service: content hash} whose build
+    section is the base compose.yml one, tag it as the shared tag and return
+    the services pulled. These are the images CI tests and ships, so they are
+    never built here instead: a failed pull is retried once, then
+    PrebuiltMissing. Only an overlay-changed build is left to build. The
+    pushed image is this tree's build, so the maximum age does not apply."""
+    references = prebuilt()
+    plan: dict[str, list[str]] = {}
+    for service in wanted:
+        if service not in BUILDS:
             continue
-        for service in plan[reference]:
+        if normalize(root, builds[service]) != normalize(root, BUILDS[service]):
+            # An overlay changed the build: the pushed image is not this one.
+            continue
+        image = RELEASE_IMAGES.get(service, service)
+        if image not in references:
+            raise PrebuiltMissing(
+                f"{service}: LEONAID_PREBUILT_IMAGES has no {image} image"
+            )
+        plan.setdefault(references[image], []).append(service)
+    failed = _pull(list(plan))
+    if failed:
+        print(
+            f"image-tags: pull of {' '.join(failed)} failed; retrying once",
+            file=sys.stderr,
+        )
+        time.sleep(PULL_RETRY_SECONDS)
+        failed = _pull(list(failed))
+    if failed:
+        raise PrebuiltMissing(
+            "; ".join(f"pull of {ref} failed: {error}" for ref, error in failed.items())
+        )
+    pulled: set[str] = set()
+    for reference, services in plan.items():
+        for service in services:
             docker("tag", reference, f"{REPOSITORY}/{service}:{wanted[service]}")
             pulled.add(service)
             print(f"image-tags: {service}: pulled {reference}", file=sys.stderr)
@@ -591,7 +618,12 @@ def main() -> int:
             for name, service in config.get("services", {}).items()
             if "build" in service
         )
-        for service, content in adopt(ROOT, args.project, builds, services).items():
+        try:
+            missing = adopt(ROOT, args.project, builds, services)
+        except PrebuiltMissing as error:
+            print(f"image-tags: ERROR: {error}", file=sys.stderr)
+            return 1
+        for service, content in missing.items():
             print(f"{service} {content or '-'}")
     else:
         before: dict[str, str | None] = {}

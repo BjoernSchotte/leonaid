@@ -6,7 +6,7 @@
 # Requires a clean tree whose HEAD is pushed and green in CI. Sets an annotated
 # tag with notes from the Conventional Commits and pushes it. The tag starts
 # .github/workflows/release.yml, which promotes the images CI built and tested
-# for HEAD (sha-<commit>) to the version by digest and publishes the GitHub
+# for HEAD's tree (tree-<git tree>) to the version by digest and publishes the GitHub
 # release with the image references and manifests.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)

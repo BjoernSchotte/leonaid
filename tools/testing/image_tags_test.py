@@ -313,6 +313,24 @@ class TaggingTests(unittest.TestCase):
         self.assertTrue(image_tags.exists(shared))
         self.assertTrue(image_tags.exists(f"{self.project}-svc"))
 
+    def test_prebuilt_images_that_cannot_be_pulled_fail_instead_of_building(self):
+        self.addCleanup(setattr, image_tags, "BUILDS", image_tags.BUILDS)
+        self.addCleanup(
+            setattr, image_tags, "PULL_RETRY_SECONDS", image_tags.PULL_RETRY_SECONDS
+        )
+        self.addCleanup(os.environ.pop, "LEONAID_PREBUILT_IMAGES", None)
+        image_tags.BUILDS = {"svc": self.builds["svc"]}
+        image_tags.PULL_RETRY_SECONDS = 0
+        # Nothing listens on port 9: both attempts fail fast.
+        os.environ["LEONAID_PREBUILT_IMAGES"] = (
+            "svc=127.0.0.1:9/leonaid/svc@sha256:" + "0" * 64
+        )
+        with self.assertRaisesRegex(image_tags.PrebuiltMissing, "pull of .* failed"):
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"])
+        os.environ["LEONAID_PREBUILT_IMAGES"] = f"other={self.alpine}"
+        with self.assertRaisesRegex(image_tags.PrebuiltMissing, "has no svc image"):
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"])
+
     def test_overlay_build_sections_are_hashed(self):
         base = image_tags.spec_hash(self.root, self.builds["svc"])
         with_args = dict(self.builds["svc"], args={"BUN_IMAGE": "x"})

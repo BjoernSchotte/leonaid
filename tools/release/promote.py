@@ -2,19 +2,21 @@
 """Promote the images CI built for a commit to a release version, by digest.
 
 The CI Build job pushes every image of tools/release/docker-bake.hcl as
-<repository>:sha-<commit>; the test jobs of that run tested exactly these.
-This resolves all of them first, refuses a tag that already names another
+<repository>:tree-<git tree of the commit> (tools/release/build_images.py);
+the pull request run that tested this tree used exactly these digests. This
+resolves all of them first, refuses a tag that already names another
 digest, points <repository>:<tag> at the same digest (docker buildx
 imagetools create), reads every tag back and writes release-images.env with
 <repository>:<tag>@<digest>.
 
   docker buildx bake --file tools/release/docker-bake.hcl --print > bake.json
-  promote.py --bake bake.json --commit SHA --version V [--tag T]
-             --output images.env [--move | --dry-run]
+  promote.py --bake bake.json --source tree-<tree> --commit SHA --version V
+             [--tag T] --output images.env [--move | --dry-run]
 
 A release uses its CalVer as version and tag. The edge channel uses version
 edge-<short sha> and the moving tag main (--move). --dry-run resolves and
-checks everything but tags nothing. Stdlib only; tools/release/release-files.sh
+checks everything but tags nothing. A rerun after a partial promotion resumes:
+a tag that already names the same digest is kept. Stdlib only; tools/release/release-files.sh
 runs it on the runner's Python beside the Docker CLI.
 """
 
@@ -123,6 +125,7 @@ def promote(
     images: dict[str, str],
     registry: Registry,
     *,
+    source: str,
     commit: str,
     version: str,
     tag: str | None = None,
@@ -130,7 +133,7 @@ def promote(
     dry_run: bool = False,
     log: Callable[[str], None] = print,
 ) -> dict[str, str]:
-    """Tag every <repository>:sha-<commit> as <repository>:<tag>.
+    """Tag every <repository>:<source> as <repository>:<tag>.
 
     TAG defaults to VERSION. Returns the release env (LEONAID_SERVICE_VERSION,
     LEONAID_RELEASE_COMMIT and <repository>:<tag>@<digest> per image).
@@ -147,14 +150,14 @@ def promote(
     if EDGE.fullmatch(version) and not commit.startswith(version.removeprefix("edge-")):
         raise ReleaseAssetError(f"{version} is not a version of commit {commit}")
     sources = {
-        name: registry.digest(f"{repository}:sha-{commit}")
+        name: registry.digest(f"{repository}:{source}")
         for name, repository in images.items()
     }
     missing = [name for name, digest in sources.items() if digest is None]
     if missing:
         raise ReleaseAssetError(
             f"main's Build job has not pushed images for {commit} "
-            f"(missing sha-{commit}: {', '.join(missing)}); "
+            f"(missing {source}: {', '.join(missing)}); "
             "wait for or rerun its CI run"
         )
     pending = []
@@ -194,6 +197,7 @@ def promote(
 def main(argv: list[str] | None = None, registry: Registry | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--bake", type=Path, required=True, help="bake --print JSON")
+    parser.add_argument("--source", required=True, help="tree-<git tree>")
     parser.add_argument("--commit", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--tag", help="image tag to set (default: the version)")
@@ -206,6 +210,7 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
         environment = promote(
             release_images(json.loads(arguments.bake.read_text(encoding="utf-8"))),
             registry or DockerRegistry(),
+            source=arguments.source,
             commit=arguments.commit,
             version=arguments.version,
             tag=arguments.tag,

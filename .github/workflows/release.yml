@@ -3,7 +3,7 @@ name: Release
 # Started by the annotated CalVer tag that ./leonaid release pushes, or by hand
 # on such a tag (./leonaid release resumes this way). Builds nothing: it
 # promotes the seven images CI built and tested for the tag's commit
-# (<image>:sha-<commit>, pushed by ci.yml's Build job) to <image>:<version> by
+# (<image>:tree-<git tree>, pushed by ci.yml's Build job) to <image>:<version> by
 # digest, creates the release manifests from the effective pilot Compose
 # configuration (tools/release/release-files.sh) and publishes the GitHub
 # release with these files attached. A dispatch with dry-run checks the CI images of the

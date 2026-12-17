@@ -44,7 +44,8 @@ All paths relative to the repository root.
 - `.github/workflows/release.yml` builds nothing. CI's Build job pushed the
   seven LeonAid images of `tools/release/docker-bake.hcl` (core, web, pwa,
   public, proxy, survey-validator, campaign-site; provenance and SBOM
-  attestations) as `sha-<commit>`, and CI tested exactly these. The workflow
+  attestations) once per git tree as `tree-<tree>` (never replaced), and CI
+  tested exactly these. The workflow
   promotes them by digest to `<name>:<version>` (`tools/release/promote.py`:
   all resolved first, no version tag moved to another digest, every tag read
   back), writes `release-images.env`, renders
