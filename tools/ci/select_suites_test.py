@@ -918,6 +918,12 @@ def main() -> int:
             "    pilot_install",  # 13
             "    ;;",  # 14
             "esac",  # 15
+            "pilot_release_migrate() (",  # 16
+            "  set -eu",  # 17
+            ")",  # 18
+            "usage() {",  # 19
+            "  echo usage",  # 20
+            "}",  # 21
         )
     )
     units = s.shell_units(old)
@@ -926,7 +932,10 @@ def main() -> int:
         and units[6] == "pilot_deploy"
         and units[8] == ""
         and units[10] == "check"
-        and units[13] == "pilot-install|pilot-x",
+        and units[13] == "pilot-install|pilot-x"
+        and units[17] == "pilot_release_migrate"
+        and units[18] == "pilot_release_migrate"
+        and units[20] == "usage",
         f"shell units by line: {units}",
     )
     for diff, touched in (
@@ -934,6 +943,7 @@ def main() -> int:
         ("@@ -6,0 +7 @@\n+  echo deploy\n", {"pilot_deploy"}),
         ("@@ -10 +9,0 @@\n-    check_all\n", {"check"}),
         ("@@ -13 +13 @@\n", {"pilot-install|pilot-x"}),
+        ("@@ -17 +17 @@\n", {"pilot_release_migrate"}),
     ):
         new = (
             old
@@ -944,6 +954,32 @@ def main() -> int:
         expect(
             units_got == touched, f"changed units of {diff!r}: {units_got} != {touched}"
         )
+    # The real CLI: every line inside a top-level function definition (brace
+    # or subshell body) belongs to that function.
+    cli_lines = cli.splitlines()
+    cli_units_by_line = s.shell_units(cli)
+    opener = re.compile(r"^([A-Za-z_]\w*)\(\)\s*([({])")
+    functions = 0
+    for number, line in enumerate(cli_lines, start=1):
+        found = opener.match(line)
+        if not found:
+            continue
+        functions += 1
+        closer = "}" if found.group(2) == "{" else ")"
+        end = next(
+            i for i in range(number, len(cli_lines) + 1) if cli_lines[i - 1] == closer
+        )
+        body = set(cli_units_by_line[number : end + 1])
+        expect(
+            body == {found.group(1)},
+            f"leonaid {found.group(1)}() lines {number}-{end}: units {body}",
+        )
+    expect(functions >= 100, f"leonaid: only {functions} functions found")
+    expect(
+        cli_units_by_line[cli_lines.index("pilot_release_migrate() (") + 2]
+        == "pilot_release_migrate",
+        "a subshell-bodied operator function is its own unit",
+    )
     for unit, ops in (
         ("pilot_deploy", True),
         ("pilot-install|pilot-x", True),

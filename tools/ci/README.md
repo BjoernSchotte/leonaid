@@ -72,8 +72,11 @@ The `leonaid` CLI is shared infrastructure; it adds the two pilot proofs only
 when the diff touches an operator function or command arm (`pilot_*`,
 `pilot-*`, `upgrade_release`/`upgrade`, `crm_admin`/`crm-admin`, `backup`,
 `restore`; `select_suites.changed_cli_units` maps the `git diff -U0` hunks to
-the enclosing shell function or top-level `case` arm). A diff the selector
-cannot read (for example `--paths-file`) counts as an operator change. Not
+the enclosing shell function, brace or subshell body, or top-level `case`
+arm). Shared helpers that operator functions call (`require_docker`,
+`run_python`, ...) do not select the pilot proofs; the stack suites and the
+nightly run cover them. A diff the selector cannot read (for example
+`--paths-file`) counts as an operator change. Not
 inputs: application code, Dockerfiles, migrations and the test harness. Every
 proof builds the images from HEAD and none upgrades the application from an
 older release, so the stack suites of the same pull request prove those;

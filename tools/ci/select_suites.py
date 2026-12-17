@@ -1175,7 +1175,8 @@ def e2e_owners(path: str, root: Path | None = None) -> set[str] | None:
     return owners if (owners or neutral) else set(E2E_SHARDS)
 
 
-_FUNCTION = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)\(\) \{")
+# A top-level function, with a brace or a subshell body: name() { or name() (
+_FUNCTION = re.compile(r"^([A-Za-z_]\w*)\(\)\s*([({])")
 _ARM = re.compile(r"^  ([a-z0-9|*-]+)\)")
 _HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 _OPS_UNIT = re.compile(
@@ -1187,15 +1188,16 @@ def shell_units(text: str) -> list[str]:
     """Unit of every line of a shell script (index = line number, 1-based):
     its function, else the top-level ``case`` arm above it, else ""."""
     units = [""]
-    current, in_function = "", False
+    current, closer = "", ""
     for line in text.splitlines():
-        if found := _FUNCTION.match(line):
-            current, in_function = found.group(1), True
-        elif not in_function and (found := _ARM.match(line)):
+        if not closer and (found := _FUNCTION.match(line)):
+            # The body ends at the first bare closer at column zero.
+            current, closer = found.group(1), "}" if found.group(2) == "{" else ")"
+        elif not closer and (found := _ARM.match(line)):
             current = found.group(1)
         units.append(current)
-        if in_function and line == "}":
-            current, in_function = "", False
+        if closer and line == closer:
+            current, closer = "", ""
     return units
 
 
