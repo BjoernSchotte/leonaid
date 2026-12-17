@@ -27,7 +27,11 @@ secrets.
 
 `backup.sh` applies this rotation after every successful backup and then runs
 `restic check --read-data`. Production schedules the command at least daily
-and alerts when it is missing or fails. A complete fresh-volume restore is
+and alerts when it is missing or fails. The recovery point that
+`./leonaid upgrade` takes right before its migrations skips rotation and runs
+a structural `restic check` only (`LEONAID_BACKUP_PRUNE=false`,
+`LEONAID_BACKUP_READ_DATA=false`), so the downtime stays short; the next
+nightly run reads its data back. A complete fresh-volume restore is
 repeated at least quarterly and before schema-changing upgrades.
 
 ## Prerequisites and separate secrets

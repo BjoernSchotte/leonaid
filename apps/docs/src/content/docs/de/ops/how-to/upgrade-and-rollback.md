@@ -4,9 +4,9 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 10
-reviewedRevision: 10
-verifiedAgainst: af276b7f67eacba45f02af82695ecd9e506b7ced
+contentRevision: 11
+reviewedRevision: 11
+verifiedAgainst: 5dd8f5f0308a131070042bfdd2482d2bff185a0c
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -88,29 +88,103 @@ Verantwortlichen und einen frischen Recovery Point.
 
 ## Eine Installation aktualisieren
 
-Ein Upgrade ist ein Befehl. Übernimm die Zeilen aus `release-images.env` der
-neuen Version in die Umgebungsdatei und führe aus:
+Ein Upgrade ist ein Befehl. Führe ihn als Betriebskonto im Checkout aus:
 
 ```sh
-./leonaid upgrade --env-file ENV --backup-manifest MANIFEST \
-  --release-manifest RELEASE --password-file PASSWORD \
-  [--credentials-file CREDENTIALS] [--twenty-bootstrap-file BOOTSTRAP]
+cd /opt/leonaid
+./leonaid upgrade v2026.12.5
 ```
 
-1. Vorprüfung ohne Änderung: Doctor, und das Core-Image der neuen Version
-   liest das installierte Schema. Kennt es das Schema nicht, bricht das
-   Upgrade ab: Die Version ist älter als die Installation, oder eine Version
-   dazwischen muss zuerst installiert werden.
-2. Verschlüsseltes Backup. Scheitert es, bricht das Upgrade ab. Eine Kopie des
-   Backup-Manifests (`….pre-upgrade-<Zeit>.json`) bleibt liegen; spätere
-   nächtliche Backups überschreiben sie nicht.
-3. Wartungsmodus, Migrationen von RustFS, Twenty, Core und CMS, Start,
+Lege einmal pro Server vor dem ersten Upgrade `/etc/leonaid/upgrade.env` aus
+`infra/pilot/systemd/upgrade.env.example` an (Eigentümer `leonaid`, Modus
+`0600`). Die Datei enthält nur Pfade: Die ersten fünf Zeilen entsprechen
+`/etc/leonaid/backup.env`; ergänze die Twenty-Bootstrap-Datei, wenn das
+Upgrade Twenty-Schemaänderungen anwenden soll. Optionen wie `--env-file`
+überschreiben einen Pfad aus der Datei; `--config DATEI` nennt eine andere
+Datei.
+
+Der Befehl:
+
+1. Lädt `release-images.env`, beide Release-Manifeste und `SHA256SUMS` des
+   GitHub-Release mit `curl` nach `/var/lib/leonaid/releases/<version>/` und
+   prüft jeden Hash, die neun Pin-Zeilen und beide Manifeste. Bei einer
+   Abweichung bricht er ab; nichts ist verändert.
+2. Holt die Tags, prüft, dass der Tag der Commit aus `release-images.env` ist,
+   und checkt ihn aus. Der Checkout darf keine lokalen Änderungen haben.
+   Danach arbeitet das `leonaid` der neuen Version weiter, also die
+   Upgrade-Logik der Zielversion.
+3. Schreibt die neun Pin-Zeilen in die Umgebungsdatei und lässt jede andere
+   Zeile unverändert. Die vorherige Datei bleibt als
+   `/var/lib/leonaid/releases/<version>/operator.env.before` erhalten.
+   Niemand kopiert mehr Image-Zeilen von Hand.
+4. Vorprüfung ohne Änderung: Doctor, jedes Image der Version wird vor der
+   Ausfallzeit geladen, und das neue Core-Image liest das installierte Schema.
+   Kennt es das Schema nicht, bricht das Upgrade ab: Die Version ist älter als
+   die Installation, oder eine Version dazwischen muss zuerst installiert
+   werden.
+5. Änderungsplan: Er vergleicht das Image jedes laufenden Dienstes mit dem
+   neuen. Twenty mit unveränderten Images läuft weiter und wird nicht
+   migriert; ein unverändertes RustFS wird nicht neu erzeugt; eine
+   unveränderte Kampagnenseite behält ihren Verkehr und überspringt die
+   CMS-Migration. Was er nicht vergleichen kann, gilt als geändert. `--full`
+   nimmt trotzdem jeden Schritt.
+6. Verschlüsseltes Backup mit strukturellem `restic check`. Scheitert es,
+   bricht das Upgrade ab. Eine Kopie des Backup-Manifests
+   (`….pre-upgrade-<Zeit>.json`) bleibt liegen; spätere nächtliche Backups
+   überschreiben sie nicht. Das nächtliche Backup liest weiterhin alle Daten
+   zurück (`restic check --read-data`) und räumt alte Stände auf.
+7. Wartungsmodus (der Core-Worker stoppt, Twenty nur, wenn es sich ändert),
+   Migrationen, Start (Compose erzeugt nur geänderte Dienste neu),
    Healthcheck, Wartungsmodus aus, abschließender Doctor.
+
+Jede Phase beginnt mit einem Zeitstempel (`[14:02:31] upgrade: phase:
+backup`), und am Ende steht, wie lange jede Phase gedauert hat.
+
+`./leonaid upgrade --latest` nimmt die neueste veröffentlichte Version und tut
+nichts, wenn sie schon installiert ist. Die Langform mit `--release-manifest`
+funktioniert weiter für einen Checkout, den du selbst umgeschaltet hast:
+Übernimm dann zuerst die Pin-Zeilen aus `release-images.env` in die
+Umgebungsdatei.
+
+### Das erste Upgrade von einer Version ohne diesen Befehl
+
+Versionen bis v2026.12.4 kennen nur die Langform. Für das erste Upgrade auf
+eine Version mit `upgrade VERSION` checkst du den Tag einmal von Hand aus;
+danach lädt, prüft und schreibt der neue Befehl die Pins selbst:
+
+```sh
+cd /opt/leonaid
+git fetch --tags && git checkout v2026.12.5
+./leonaid upgrade v2026.12.5
+```
 
 Staging ist freiwillig. Für einen Probelauf spielst du die letzte
 Produktionssicherung mit `./leonaid pilot-restore` auf dem Staging-Host ein,
 führst dort dasselbe `upgrade` aus und prüfst die Oberfläche. Eine
 Staging-Installation wartet auf keine Entscheidung im Register.
+
+## Staging: automatisch aktualisieren
+
+Ein Staging-Host kann jede neue Version selbst installieren, wie ein
+Image-Updater: `leonaid-auto-upgrade.timer` führt täglich um 06:00 Uhr, nach
+dem nächtlichen Backup, `./leonaid upgrade --latest` aus. Gibt es nichts
+Neues, tut er nichts. Ein Fehler lässt den Wartungsmodus an, wie ein
+gescheitertes Upgrade von Hand; das Journal
+(`journalctl -u leonaid-auto-upgrade`) nennt den Restore-Befehl. Aktiviere den
+Timer nie auf einem Produktionshost.
+
+Auf dem Staging-Host als root:
+
+```sh
+cp /opt/leonaid/infra/pilot/systemd/leonaid-auto-upgrade.* /etc/systemd/system/
+install -o leonaid -g leonaid -m 0600 \
+  /opt/leonaid/infra/pilot/systemd/upgrade.env.example /etc/leonaid/upgrade.env
+# Pfade in /etc/leonaid/upgrade.env anpassen (Staging-Umgebungsdatei)
+systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
+```
+
+Das Konto `leonaid` muss `/opt/leonaid` und `/var/lib/leonaid/releases`
+besitzen, GitHub erreichen und Docker benutzen dürfen.
 
 ## Rollback
 
@@ -118,7 +192,9 @@ Scheitert ein Upgrade nach dem Backup, bleibt der Wartungsmodus an, und der
 Befehl gibt die aufbewahrte Manifest-Kopie und den fertigen
 `./leonaid pilot-restore`-Befehl aus. Behebe entweder die Ursache und führe
 dasselbe Upgrade erneut aus (jeder Schritt ist wiederholbar), oder gehe auf
-dieses Backup zurück.
+dieses Backup zurück. Die Image-Pins der vorherigen Version stehen in
+`/var/lib/leonaid/releases/<version>/operator.env.before`; nimm diese Datei
+für die Umgebung des wiederhergestellten Projekts.
 
 Nach der ersten Schemaänderung bedeutet Rollback Restore: Starte kein älteres
 Image gegen eine vorwärts migrierte Datenbank. Halte die Schreibsperre aktiv,

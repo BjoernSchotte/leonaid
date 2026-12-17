@@ -4,9 +4,9 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 10
-reviewedRevision: 10
-verifiedAgainst: af276b7f67eacba45f02af82695ecd9e506b7ced
+contentRevision: 11
+reviewedRevision: 11
+verifiedAgainst: 5dd8f5f0308a131070042bfdd2482d2bff185a0c
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -83,36 +83,108 @@ run-instance-commands` and `command:prod upgrade` commands through the
 
 ## Upgrade an installation
 
-An upgrade is one command. Copy the lines of the new version's
-`release-images.env` into the environment file and run:
+An upgrade is one command. Run it as the operator account in the checkout:
 
 ```sh
-./leonaid upgrade --env-file ENV --backup-manifest MANIFEST \
-  --release-manifest RELEASE --password-file PASSWORD \
-  [--credentials-file CREDENTIALS] [--twenty-bootstrap-file BOOTSTRAP]
+cd /opt/leonaid
+./leonaid upgrade v2026.12.5
 ```
 
-1. Pre-check without changes: the doctor runs, and the new version's Core
-   image reads the installed schema. If it does not know the schema, the
-   upgrade stops: the version is older than the installation, or a version in
-   between must be installed first.
-2. Encrypted backup. If it fails, the upgrade stops. A copy of the backup
-   manifest (`….pre-upgrade-<time>.json`) is kept; later nightly backups do
-   not overwrite it.
-3. Maintenance mode, migrations of RustFS, Twenty, Core and the CMS, start,
-   health check, maintenance off, final doctor.
+Once per server, before the first upgrade, create `/etc/leonaid/upgrade.env`
+from `infra/pilot/systemd/upgrade.env.example` (owner `leonaid`, mode
+`0600`). It holds paths only: the first five lines are those of
+`/etc/leonaid/backup.env`; add the Twenty bootstrap file if the upgrade should
+apply Twenty schema changes. Options such as `--env-file` override a path
+from that file; `--config FILE` names another file.
+
+The command:
+
+1. Downloads `release-images.env`, both release manifests and `SHA256SUMS`
+   of the GitHub release with `curl` into
+   `/var/lib/leonaid/releases/<version>/` and checks every hash, the nine pin
+   lines and both manifests. A mismatch stops it; nothing has changed.
+2. Fetches the tags, checks that the tag is the commit that
+   `release-images.env` names and checks it out. The checkout must have no
+   local changes. Then the new version's own `leonaid` continues, so the
+   upgrade logic of the target version runs.
+3. Writes the nine pin lines into the environment file and leaves every other
+   line as it is. The previous file stays as
+   `/var/lib/leonaid/releases/<version>/operator.env.before`. Nobody copies
+   image lines by hand any more.
+4. Pre-check without changes: the doctor runs, every image of the version is
+   pulled before the downtime, and the new Core image reads the installed
+   schema. If it does not know the schema, the upgrade stops: the version is
+   older than the installation, or a version in between must be installed
+   first.
+5. Change plan: it compares the image of every running service with the new
+   one. Twenty with unchanged images keeps running and is not migrated; an
+   unchanged RustFS is not recreated; an unchanged campaign site keeps its
+   traffic and skips the CMS migration. Whatever it cannot compare counts as
+   changed. `--full` takes every step anyway.
+6. Encrypted backup with a structural `restic check`. If it fails, the
+   upgrade stops. A copy of the backup manifest (`….pre-upgrade-<time>.json`)
+   is kept; later nightly backups do not overwrite it. The nightly backup
+   still reads all data back (`restic check --read-data`) and prunes.
+7. Maintenance mode (the Core worker stops, Twenty only when it changes),
+   migrations, start (Compose recreates only changed services), health check,
+   maintenance off, final doctor.
+
+Every phase starts with a time stamp (`[14:02:31] upgrade: phase: backup`),
+and the end lists how long each phase took.
+
+`./leonaid upgrade --latest` takes the newest published version and does
+nothing when it is installed already. The long form with
+`--release-manifest` still works for a checkout that you switched yourself:
+then copy the pin lines of `release-images.env` into the environment file
+first.
+
+### The first upgrade from a version without this command
+
+Versions up to v2026.12.4 know only the long form. For the first upgrade to
+a version with `upgrade VERSION`, check the tag out by hand once; the new
+command then downloads, verifies and writes the pins itself:
+
+```sh
+cd /opt/leonaid
+git fetch --tags && git checkout v2026.12.5
+./leonaid upgrade v2026.12.5
+```
 
 Staging is optional. For a rehearsal, restore the latest production backup on
 the staging host with `./leonaid pilot-restore`, run the same `upgrade` there
 and check the user interface. A staging installation waits for no decision in
 the register.
 
+## Staging: upgrade automatically
+
+A staging host can install every new version by itself, as an image updater
+does: `leonaid-auto-upgrade.timer` runs `./leonaid upgrade --latest` daily at
+06:00, after the nightly backup. When nothing is new, it does nothing. A
+failure leaves maintenance mode on, like a failed upgrade by hand; the
+journal (`journalctl -u leonaid-auto-upgrade`) names the restore command.
+Never enable the timer on a production host.
+
+On the staging host, as root:
+
+```sh
+cp /opt/leonaid/infra/pilot/systemd/leonaid-auto-upgrade.* /etc/systemd/system/
+install -o leonaid -g leonaid -m 0600 \
+  /opt/leonaid/infra/pilot/systemd/upgrade.env.example /etc/leonaid/upgrade.env
+# adjust the paths in /etc/leonaid/upgrade.env (staging env file)
+systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
+```
+
+The account `leonaid` must own `/opt/leonaid` and
+`/var/lib/leonaid/releases`, reach GitHub and use Docker.
+
 ## Roll back
 
 If an upgrade fails after the backup, maintenance mode stays on and the
 command prints the kept manifest copy and the complete `./leonaid
 pilot-restore` command. Either fix the cause and run the same upgrade again
-(every step is repeatable), or go back to that backup.
+(every step is repeatable), or go back to that backup. The image pins of the
+previous version are in `/var/lib/leonaid/releases/<version>/operator.env.before`;
+use that file for the environment of the restored project.
 
 After the first schema write, rollback means restore. Never start an older
 image against a forward-migrated database. Keep writes blocked, stop the

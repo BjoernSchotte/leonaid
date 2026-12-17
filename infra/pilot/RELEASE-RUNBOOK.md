@@ -80,22 +80,46 @@ pre-acceptance:
 waits for the real health state and then runs the full doctor against the
 running environment.
 
-The upgrade of a running installation runs only through `upgrade`:
+The upgrade of a running installation runs only through `upgrade`. The
+operator types one command; the paths come from `/etc/leonaid/upgrade.env`
+(`infra/pilot/systemd/upgrade.env.example`):
+
+```sh
+cd /opt/leonaid && ./leonaid upgrade v2026.12.5
+```
+
+It downloads the release's `release-images.env`, manifests and `SHA256SUMS`
+into `/var/lib/leonaid/releases/<version>/` and verifies them, checks out the
+tag (which must be the release commit), continues with that tag's own
+`leonaid`, writes the nine pin lines into the env file (the previous file
+stays as `operator.env.before` next to the assets) and selects
+`release-manifest-cms.json` when the CMS is enabled. Then:
 
 1. **Pre-check, nothing changes yet.** The command verifies the manifest
    against the checkout and Compose and runs the doctor. Then the release's
    Core image reads the installed schema. If it does not know that schema,
    the release is older than the installation or a release in between must
-   be installed first; the command stops.
+   be installed first; the command stops. Every release image is pulled
+   before the downtime. A change plan compares the image IDs of the running
+   services with the release's: Twenty with unchanged images keeps running
+   and is not migrated, an unchanged RustFS is not recreated, an unchanged
+   CMS keeps its traffic and skips the migration controller. Anything it
+   cannot compare counts as changed; `--full` forces every step.
 2. **Backup.** It creates a fresh encrypted recovery point and keeps a copy
    of its manifest next to the configured one
    (`latest-backup-manifest.pre-upgrade-<time>.json`). Later nightly backups
    rewrite the configured manifest, never this copy. A failed backup stops
-   the upgrade.
-3. **Change.** It enables maintenance mode, runs the explicit RustFS, Twenty,
-   Core and CMS migrations, starts without a build, applies the Twenty schema
+   the upgrade. This backup runs a structural `restic check`; the nightly
+   backup reads all data back (`check --read-data`) and applies retention.
+3. **Change.** It enables maintenance mode, runs the RustFS, Twenty, Core
+   and CMS migrations of the changed components, starts without a build
+   (Compose recreates only changed services), applies the Twenty schema
    (with `--twenty-bootstrap-file`) and lifts maintenance mode. A final doctor
-   run checks the installation.
+   run checks the installation. Every phase is logged with a time stamp and
+   the end lists the duration of each phase.
+
+The long form takes the paths as options for a checkout that the operator
+switched and whose env file already carries the pins:
 
 ```sh
 ./leonaid upgrade \
@@ -138,18 +162,24 @@ EmDash migrations, else `verify`. CMS traffic reopens only after the migrated
 state verifies; the deploy then starts the CMS. `pilot-deploy` refuses a
 release with pending CMS migrations and points to `upgrade`.
 
-`upgrade` and `pilot-deploy` leave the monitoring profile unchanged.
-After every successful release,
-`./leonaid pilot-monitoring --env-file /etc/leonaid/production.env` starts
-the exporters, Prometheus and Alertmanager with the new release image; the
-watchdog heartbeat keeps running meanwhile.
+When the release does not change the `campaign-site` image, `upgrade`
+leaves CMS traffic open and runs no CMS migration: the editors keep working,
+and their edits after the recovery point are lost only if that release has to
+be restored (release spec R8).
+
+`upgrade` and `pilot-deploy` start the monitoring profile (exporter,
+Prometheus, Alertmanager) with every deploy, so the watchdog heartbeat
+survives the release.
 
 ## 4. Failure and rollback
 
 On a failure the command says where it stopped:
 
-- **Before maintenance mode** (pre-check or backup): nothing changed, the
-  installation keeps running. Fix the cause and run `upgrade` again.
+- **Before maintenance mode** (download, pre-check or backup): the
+  installation keeps running on its images. With `upgrade VERSION` the
+  checkout and the env file name the new release already; fix the cause and
+  run the same command again, or put `operator.env.before` back and check
+  out the previous tag.
 - **After the backup**: maintenance mode stays on, so nobody changes data.
   The command prints the kept manifest copy and the complete
   `./leonaid pilot-restore` command for it.
