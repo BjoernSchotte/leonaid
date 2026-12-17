@@ -239,14 +239,21 @@ Commands:
                     database, media bucket, editor setup grant, campaign
                     schema; repeatable, resumes where it stopped (exit 75:
                     the System Admin completes the setup, then run again)
+  upgrade VERSION|--latest [--config FILE] [--full]
+                    Upgrade to a GitHub release in one command: download and
+                    verify its assets, check out its tag, write its image
+                    pins into the env file, then the upgrade below; paths
+                    come from /etc/leonaid/upgrade.env; --latest takes the
+                    newest release and does nothing when it is installed
   upgrade --env-file FILE --backup-manifest FILE --release-manifest FILE
           --password-file FILE [--credentials-file FILE]
-          [--twenty-bootstrap-file FILE]
-                    Upgrade an installation to a release: pre-check, backup,
-                    maintenance mode, migrations, start, health check; on a
-                    failure it stays in maintenance and prints the restore
-                    command; the bootstrap file also applies Twenty schema
-                    changes
+          [--twenty-bootstrap-file FILE] [--full]
+                    Upgrade an installation to the checked-out release:
+                    pre-check, pull, backup, maintenance mode, migrations of
+                    the changed components (--full: all), start, health
+                    check; on a failure it stays in maintenance and prints
+                    the restore command; the bootstrap file also applies
+                    Twenty schema changes
   pilot-import <dry-run|apply|verify> SOURCE [OPTIONS]
                     Run the private, fingerprint-bound pilot import
   pilot-backup --env-file FILE --backup-manifest FILE --password-file FILE
@@ -1161,7 +1168,8 @@ check_host_tests() {
     python3 "$root/tools/testing/phase_test.py" &&
     python3 "$root/tools/testing/fixture_cache_test.py" &&
     python3 "$root/tools/ci/run_job_test.py" &&
-    python3 "$root/tools/dx/pre_push_test.py"
+    python3 "$root/tools/dx/pre_push_test.py" &&
+    python3 "$root/tools/pilot_release/upgrade_command_test.py"
 }
 
 check_browser_image() {
@@ -3367,11 +3375,16 @@ crm-admin: The Twenty CRM has no public address. Open it through SSH:
 EOF
 }
 
+# $4 and $5 ("changed" or "unchanged", default changed) come from the change
+# plan of upgrade: an unchanged RustFS is not recreated, an unchanged Twenty
+# (same images) is neither restarted nor migrated.
 pilot_release_migrate() (
   set -e
   project=$1
   env_file=$2
   release_manifest=$3
+  rustfs_step=${4:-changed}
+  twenty_step=${5:-changed}
   manifest_directory=$(mktemp -d)
   trap 'rm -rf "$manifest_directory"' EXIT HUP INT TERM
   cp "$release_manifest" "$manifest_directory/release-manifest.json"
@@ -3404,21 +3417,31 @@ print(value["schemas"]["coreAlembicHead"])'
   # Twenty container starts on Valkey.
   LEONAID_COMPOSE_PROJECT="$project" \
     /bin/sh "$root/infra/upgrade/twenty-queue-store.sh" migrate "$root"
-  pilot_compose_command "$project" "$env_file" \
-    up --detach --no-build --pull missing --force-recreate \
-    --wait --wait-timeout "$PILOT_WAIT_TIMEOUT" rustfs
-  pilot_compose_command "$project" "$env_file" \
-    up --detach --no-build --pull missing --force-recreate \
-    --wait --wait-timeout "$PILOT_WAIT_TIMEOUT" twenty-server
-  pilot_compose_command "$project" "$env_file" stop twenty-server >/dev/null
-  # "upgrade" runs Twenty's whole sequence, instance commands included, along
-  # its own cursors; Twenty's entrypoint uses it the same way. A separate
-  # run-instance-commands refuses every workspace created on 2.24: its safety
-  # check wants the last 2.23 workspace command, while a new workspace starts
-  # at the instance cursor. It would block every release of a fresh pilot.
-  pilot_compose_command "$project" "$env_file" \
-    run --rm --no-deps --pull missing --entrypoint yarn twenty-server \
-    command:prod upgrade
+  if [ "$rustfs_step" = unchanged ]; then
+    pilot_compose_command "$project" "$env_file" \
+      up --detach --no-build --pull missing \
+      --wait --wait-timeout "$PILOT_WAIT_TIMEOUT" rustfs
+  else
+    pilot_compose_command "$project" "$env_file" \
+      up --detach --no-build --pull missing --force-recreate \
+      --wait --wait-timeout "$PILOT_WAIT_TIMEOUT" rustfs
+  fi
+  if [ "$twenty_step" = unchanged ]; then
+    echo "upgrade: Twenty runs the release's images already: not stopped, not migrated"
+  else
+    pilot_compose_command "$project" "$env_file" \
+      up --detach --no-build --pull missing --force-recreate \
+      --wait --wait-timeout "$PILOT_WAIT_TIMEOUT" twenty-server
+    pilot_compose_command "$project" "$env_file" stop twenty-server >/dev/null
+    # "upgrade" runs Twenty's whole sequence, instance commands included, along
+    # its own cursors; Twenty's entrypoint uses it the same way. A separate
+    # run-instance-commands refuses every workspace created on 2.24: its safety
+    # check wants the last 2.23 workspace command, while a new workspace starts
+    # at the instance cursor. It would block every release of a fresh pilot.
+    pilot_compose_command "$project" "$env_file" \
+      run --rm --no-deps --pull missing --entrypoint yarn twenty-server \
+      command:prod upgrade
+  fi
   pilot_compose_command "$project" "$env_file" \
     run --rm --no-deps --pull missing --entrypoint uv api \
     run --frozen --no-sync alembic upgrade "$core_head"
@@ -3431,7 +3454,7 @@ print(value["schemas"]["coreAlembicHead"])'
     echo "upgrade: BLOCKED: the core schema does not match the manifest head" >&2
     return 1
   }
-  echo "upgrade: OK: RustFS, Twenty and Core were explicitly migrated to the manifest target"
+  echo "upgrade: OK: RustFS ($rustfs_step), Twenty ($twenty_step) and Core are at the manifest target"
 )
 
 # CMS step of upgrade (specs/release-updates §6.2), still in maintenance
@@ -3572,6 +3595,76 @@ upgrade:     --confirm RESTORE:leonaid-restore-NAME
 upgrade: Never start the previous release on this migrated database.
 upgrade: Steps: infra/pilot/RELEASE-RUNBOOK.md, "Failure and rollback".
 HELP
+  if [ -n "${upgrade_env_before:-}" ]; then
+    echo "upgrade: The env file of the previous release (its image pins) is $upgrade_env_before." >&2
+  fi
+}
+
+# Upgrade log: every phase starts with a "[HH:MM:SS] upgrade: phase: NAME"
+# line, and the end lists each phase's duration. LEONAID_UPGRADE_PHASES
+# carries the phases that ran before upgrade re-executed the release's own
+# leonaid (download, checkout).
+upgrade_phases=${LEONAID_UPGRADE_PHASES:-}
+upgrade_phase_name=
+upgrade_phase_started=0
+
+upgrade_phase() {
+  upgrade_phase_end
+  upgrade_phase_name=$1
+  upgrade_phase_started=$(date +%s)
+  echo "[$(date '+%H:%M:%S')] upgrade: phase: $1"
+}
+
+upgrade_phase_end() {
+  [ -n "$upgrade_phase_name" ] || return 0
+  upgrade_phases="$upgrade_phases $upgrade_phase_name=$(($(date +%s) - upgrade_phase_started))"
+  upgrade_phase_name=
+}
+
+upgrade_phase_summary() {
+  upgrade_phase_end
+  upgrade_total=0
+  echo "[$(date '+%H:%M:%S')] upgrade: durations (seconds):"
+  for upgrade_item in $upgrade_phases; do
+    printf 'upgrade:   %-15s %5s\n' "${upgrade_item%%=*}" "${upgrade_item#*=}"
+    upgrade_total=$((upgrade_total + ${upgrade_item#*=}))
+  done
+  printf 'upgrade:   %-15s %5s\n' total "$upgrade_total"
+}
+
+# Change plan of an upgrade: one "component=changed|unchanged" line for core,
+# twenty, rustfs and cms (tools/pilot_release/upgrade.py). It compares the
+# image ID that every running service container uses with the ID of the
+# release's image, which upgrade pulled before. A stopped or missing
+# container, a missing image or any error counts as changed: the full path.
+upgrade_change_plan() {
+  plan_project=$1
+  plan_config=$2
+  plan_targets=$(
+    docker run --rm --network none --user "$host_user" \
+      --volume "$root/tools/pilot_release/upgrade.py:/upgrade/upgrade.py:ro" \
+      --volume "$plan_config:/upgrade/compose.json:ro" \
+      "$PYTHON_IMAGE" \
+      python -I /upgrade/upgrade.py targets --compose-config /upgrade/compose.json
+  ) || return
+  printf '%s\n' "$plan_targets" | while read -r plan_service plan_image; do
+    [ -n "$plan_service" ] || continue
+    plan_target=$(docker image inspect --format '{{.Id}}' "$plan_image" 2>/dev/null) ||
+      plan_target=-
+    plan_container=$(docker ps -q \
+      --filter "label=com.docker.compose.project=$plan_project" \
+      --filter "label=com.docker.compose.service=$plan_service" \
+      --filter label=com.docker.compose.oneoff=False | head -n 1)
+    plan_installed=-
+    if [ -n "$plan_container" ]; then
+      plan_installed=$(docker inspect --format '{{.Image}}' "$plan_container" 2>/dev/null) ||
+        plan_installed=-
+    fi
+    printf '%s %s %s\n' "$plan_service" "${plan_installed:--}" "${plan_target:--}"
+  done | docker run --rm --interactive --network none --user "$host_user" \
+    --volume "$root/tools/pilot_release/upgrade.py:/upgrade/upgrade.py:ro" \
+    "$PYTHON_IMAGE" \
+    python -I /upgrade/upgrade.py plan
 }
 
 upgrade_release() {
@@ -3582,8 +3675,13 @@ upgrade_release() {
   twenty_bootstrap_file=
   password_file=
   credentials_file=
+  full_path=false
   while [ "$#" -gt 0 ]; do
     case "$1" in
+      --full)
+        full_path=true
+        shift
+        ;;
       --env-file|--backup-manifest|--release-manifest|--password-file|--credentials-file|--twenty-bootstrap-file)
         [ "$#" -ge 2 ] || {
           echo "upgrade: ERROR: $1 needs a value" >&2
@@ -3632,9 +3730,12 @@ upgrade_release() {
   fi
   project=$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")
 
+  upgrade_phase pre-checks
   release_commit=$(git -C "$root" rev-parse HEAD)
   config_file=$(mktemp)
-  trap 'rm -f "$config_file"' EXIT HUP INT TERM
+  # An early refusal still prints the durations.
+  trap 'rm -f "$config_file"; upgrade_phase_summary' EXIT
+  trap 'exit 1' HUP INT TERM
   pilot_compose_config "$project" "$env_file" "$config_file"
   pilot_verify_release_manifest \
     "$release_manifest" "$config_file" "$release_commit"
@@ -3645,32 +3746,66 @@ upgrade_release() {
       --backup-manifest "$backup_manifest" \
       --gate upgrade
   )
+  # Every image of the release (monitoring included) is local before the
+  # downtime starts; later steps only use what is there (--pull missing).
+  upgrade_phase pull
+  pilot_compose_command "$project" "$env_file" --profile monitoring \
+    pull --quiet --policy missing
   pilot_release_preflight "$project" "$env_file"
+
+  upgrade_phase plan
+  upgrade_twenty=changed
+  upgrade_rustfs=changed
+  upgrade_cms=changed
+  if [ "$full_path" = true ]; then
+    echo "upgrade: --full: every component is stopped, migrated and recreated"
+  elif upgrade_plan=$(upgrade_change_plan "$project" "$config_file"); then
+    for upgrade_line in $upgrade_plan; do
+      case "$upgrade_line" in
+        twenty=unchanged) upgrade_twenty=unchanged ;;
+        rustfs=unchanged) upgrade_rustfs=unchanged ;;
+        cms=unchanged) upgrade_cms=unchanged ;;
+      esac
+    done
+  else
+    echo "upgrade: NOTE: the change plan failed; taking the full path" >&2
+  fi
+  pilot_cms_enabled "$env_file" || upgrade_cms=absent
+  echo "upgrade: plan: twenty=$upgrade_twenty rustfs=$upgrade_rustfs cms=$upgrade_cms (core always migrates)"
+  # Maintenance stops the Core worker always and Twenty only when it changes.
+  maintenance_services="worker twenty-worker twenty-server"
+  if [ "$upgrade_twenty" = unchanged ]; then
+    maintenance_services=worker
+  fi
 
   maintenance_attempted=false
   maintenance_disabled=false
+  maintenance_overlay_secondary=
   recovery_manifest=
   set +e
-  if [ -n "$credentials_file" ]; then
-    (
-      set -e
+  # The fresh recovery point: an encrypted backup with a structural restic
+  # check. The full data read (check --read-data) and the retention prune run
+  # with every nightly backup (leonaid-backup.timer).
+  upgrade_phase backup
+  (
+    set -e
+    LEONAID_BACKUP_READ_DATA=false
+    LEONAID_BACKUP_PRUNE=false
+    export LEONAID_BACKUP_READ_DATA LEONAID_BACKUP_PRUNE
+    if [ -n "$credentials_file" ]; then
       pilot_backup \
         --env-file "$env_file" \
         --backup-manifest "$backup_manifest" \
         --password-file "$password_file" \
         --credentials-file "$credentials_file"
-    )
-    status=$?
-  else
-    (
-      set -e
+    else
       pilot_backup \
         --env-file "$env_file" \
         --backup-manifest "$backup_manifest" \
         --password-file "$password_file"
-    )
-    status=$?
-  fi
+    fi
+  )
+  status=$?
   if [ "$status" -eq 0 ]; then
     # Keep this recovery point: the next nightly backup rewrites the manifest.
     recovery_manifest="${backup_manifest%.json}.pre-upgrade-$(date -u '+%Y%m%dT%H%M%SZ').json"
@@ -3678,7 +3813,7 @@ upgrade_release() {
     status=$?
   fi
   if [ "$status" -eq 0 ]; then
-    maintenance_overlay_secondary=
+    upgrade_phase maintenance-on
     if [ -n "${LEONAID_PILOT_TEST_COMPOSE_OVERLAY:-}" ]; then
       maintenance_overlay_secondary=$(pilot_test_overlay "$project")
     fi
@@ -3688,21 +3823,43 @@ upgrade_release() {
       LEONAID_MAINTENANCE_COMPOSE_OVERLAY="$root/infra/pilot/compose.yml" \
       LEONAID_MAINTENANCE_COMPOSE_OVERLAY_SECONDARY="$maintenance_overlay_secondary" \
       LEONAID_MAINTENANCE_NO_BUILD=true \
+      LEONAID_MAINTENANCE_SERVICES="$maintenance_services" \
       /bin/sh "$root/infra/upgrade/maintenance.sh" enable "$root"
     status=$?
   fi
-  if [ "$status" -eq 0 ]; then
+  if [ "$status" -eq 0 ] && [ "$upgrade_cms" = changed ]; then
+    # CMS editors write without Core; close their traffic with maintenance,
+    # so nothing is written after the release's recovery point.
+    upgrade_phase cms-close
     (
       set -e
-      # CMS editors write without Core; close their traffic with maintenance,
-      # so nothing is written after the release's recovery point.
       pilot_release_cms_close "$project" "$env_file"
-      pilot_release_migrate "$project" "$env_file" "$release_manifest"
-      pilot_release_cms_migrate "$project" "$env_file"
     )
     status=$?
   fi
   if [ "$status" -eq 0 ]; then
+    upgrade_phase migrate
+    (
+      set -e
+      pilot_release_migrate "$project" "$env_file" "$release_manifest" \
+        "$upgrade_rustfs" "$upgrade_twenty"
+    )
+    status=$?
+  fi
+  if [ "$status" -eq 0 ] && [ "$upgrade_cms" = changed ]; then
+    upgrade_phase cms-migrate
+    (
+      set -e
+      pilot_release_cms_migrate "$project" "$env_file"
+    )
+    status=$?
+  elif [ "$status" -eq 0 ] && [ "$upgrade_cms" = unchanged ]; then
+    echo "upgrade: the CMS runs the release's image already: traffic stays open, no CMS migration"
+  fi
+  if [ "$status" -eq 0 ]; then
+    # Compose recreates only the services whose image or configuration
+    # changed; the others keep running.
+    upgrade_phase deploy
     (
       set -e
       pilot_deploy \
@@ -3715,6 +3872,7 @@ upgrade_release() {
   if [ "$status" -eq 0 ] && [ -n "$twenty_bootstrap_file" ]; then
     # Still in maintenance: bring the Twenty schema (e.g. new custom fields)
     # to the manifest's state and repair match keys before users return.
+    upgrade_phase twenty-schema
     (
       set -e
       pilot_release_twenty_schema "$project" "$env_file" "$twenty_bootstrap_file"
@@ -3722,11 +3880,13 @@ upgrade_release() {
     status=$?
   fi
   if [ "$status" -eq 0 ]; then
+    upgrade_phase maintenance-off
     LEONAID_ENV_FILE="$env_file" \
       LEONAID_COMPOSE_PROJECT="$project" \
       LEONAID_MAINTENANCE_COMPOSE_OVERLAY="$root/infra/pilot/compose.yml" \
       LEONAID_MAINTENANCE_COMPOSE_OVERLAY_SECONDARY="$maintenance_overlay_secondary" \
       LEONAID_MAINTENANCE_NO_BUILD=true \
+      LEONAID_MAINTENANCE_SERVICES="$maintenance_services" \
       /bin/sh "$root/infra/upgrade/maintenance.sh" disable "$root"
     status=$?
     if [ "$status" -eq 0 ]; then
@@ -3734,6 +3894,7 @@ upgrade_release() {
     fi
   fi
   if [ "$status" -eq 0 ]; then
+    upgrade_phase health
     (
       set -e
       pilot_doctor \
@@ -3746,9 +3907,13 @@ upgrade_release() {
   set -e
   rm -f "$config_file"
   trap - EXIT HUP INT TERM
+  upgrade_phase_summary
   if [ "$status" -ne 0 ]; then
     if [ "$maintenance_attempted" = false ]; then
       echo "upgrade: FAILED before maintenance mode: the installation was not changed and keeps running" >&2
+      if [ -n "${upgrade_env_before:-}" ]; then
+        echo "upgrade: The env file and the checkout name the new release already; run the same command again after fixing the cause, or put $upgrade_env_before back and check out the previous tag." >&2
+      fi
     elif [ "$maintenance_disabled" = true ]; then
       echo "upgrade: FAILED: the health check after the upgrade failed; maintenance mode had already ended" >&2
       pilot_release_failure_help "$env_file" "$recovery_manifest" "$password_file"
@@ -3759,6 +3924,286 @@ upgrade_release() {
     return "$status"
   fi
   echo "upgrade: OK: $project runs the release; recovery point: $recovery_manifest"
+}
+
+# One-command upgrade: ./leonaid upgrade VERSION or ./leonaid upgrade --latest
+# (specs/release-updates, operator docs "Upgrade and roll back").
+#   1. download the release's assets from GitHub (curl, public release) and
+#      verify SHA256SUMS, the pins and the manifests (upgrade.py);
+#   2. check out the release tag after git fetch --tags; the tag must be the
+#      commit that release-images.env names. Then re-execute the release's
+#      own leonaid, so the target release's upgrade logic runs;
+#   3. write the release pins into the operator env file (backup next to the
+#      assets), choose the manifest (CMS or not) and run upgrade_release.
+# Paths come from /etc/leonaid/upgrade.env (LEONAID_UPGRADE_CONFIG or
+# --config); options override them. The long form stays as it was.
+UPGRADE_TAG_PATTERN='^v[0-9]{4}\.(1[0-2]|[1-9])\.[1-9][0-9]*(\.[1-9][0-9]*)?$'
+
+upgrade_curl() {
+  # Public release files only. file:// serves the CLI test's fake release.
+  curl --fail --silent --show-error --location \
+    --proto '=https,file' --proto-redir '=https' \
+    --retry 3 --connect-timeout 20 --max-time 300 "$@"
+}
+
+upgrade_latest_tag() {
+  latest_url=${LEONAID_RELEASE_API_URL:-https://api.github.com/repos/$1/releases/latest}
+  latest_response=$(upgrade_curl --header 'Accept: application/vnd.github+json' "$latest_url") || {
+    echo "upgrade: BLOCKED: cannot ask GitHub for the newest release ($latest_url)" >&2
+    return 1
+  }
+  latest_tag=$(printf '%s\n' "$latest_response" | tr '{' ',' | tr ',' '\n' |
+    sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  printf '%s\n' "$latest_tag" | grep -Eq "$UPGRADE_TAG_PATTERN" || {
+    echo "upgrade: BLOCKED: the newest release has no valid tag" >&2
+    return 1
+  }
+  printf '%s\n' "$latest_tag"
+}
+
+# Download into a private temporary directory, verify, then replace
+# RELEASES/VERSION. Prints the release commit.
+upgrade_download_release() {
+  download_version=$1
+  download_repository=$2
+  download_releases=$3
+  download_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$download_repository/releases/download}
+  download_directory=$(mktemp -d "$download_releases/.download-$download_version.XXXXXX") || return
+  for download_name in release-images.env release-manifest.json release-manifest-cms.json SHA256SUMS; do
+    upgrade_curl --output "$download_directory/$download_name" \
+      "$download_base/$download_version/$download_name" || {
+      echo "upgrade: BLOCKED: cannot download $download_name of $download_version" >&2
+      rm -rf "$download_directory"
+      return 1
+    }
+  done
+  download_commit=$(upgrade_verify_release "$download_directory" "$download_version") || {
+    rm -rf "$download_directory"
+    return 1
+  }
+  # Replace only the four release files; an earlier attempt's
+  # operator.env.before (the previous release's env) stays.
+  mkdir -p "$download_releases/$download_version"
+  chmod 700 "$download_releases/$download_version"
+  for download_name in release-images.env release-manifest.json release-manifest-cms.json SHA256SUMS; do
+    mv -f "$download_directory/$download_name" "$download_releases/$download_version/$download_name"
+  done
+  rmdir "$download_directory"
+  echo "upgrade: downloaded and verified $download_version into $download_releases/$download_version" >&2
+  printf '%s\n' "$download_commit"
+}
+
+upgrade_verify_release() {
+  docker run --rm --network none --user "$host_user" \
+    --volume "$root/tools/pilot_release/upgrade.py:/upgrade/upgrade.py:ro" \
+    --volume "$1:/release:ro" \
+    "$PYTHON_IMAGE" \
+    python -I /upgrade/upgrade.py verify-assets --directory /release --tag "$2"
+}
+
+# Write the release pins into the operator env file. Every other line stays;
+# the previous file is kept as RELEASE/operator.env.before (mode 0600).
+upgrade_write_pins() {
+  pins_env=$1
+  pins_release=$2
+  pins_merged=$(mktemp "$pins_release/.operator.env.XXXXXX") || return
+  docker run --rm --network none --user "$host_user" \
+    --volume "$root/tools/pilot_release/upgrade.py:/upgrade/upgrade.py:ro" \
+    --volume "$pins_env:/upgrade/operator.env:ro" \
+    --volume "$pins_release/release-images.env:/upgrade/release-images.env:ro" \
+    "$PYTHON_IMAGE" \
+    python -I /upgrade/upgrade.py merge-pins \
+    --env-file /upgrade/operator.env --images /upgrade/release-images.env \
+    >"$pins_merged" || {
+    rm -f "$pins_merged"
+    return 1
+  }
+  if cmp -s "$pins_merged" "$pins_env"; then
+    rm -f "$pins_merged"
+    echo "upgrade: $pins_env carries the release pins already"
+    return 0
+  fi
+  # The first attempt keeps the previous release's env; a repeated attempt
+  # must not replace it with a half-upgraded one.
+  if [ ! -e "$pins_release/operator.env.before" ]; then
+    cp -p "$pins_env" "$pins_release/operator.env.before"
+    chmod 600 "$pins_release/operator.env.before"
+  fi
+  pins_mode=$(stat -c %a "$pins_env" 2>/dev/null || stat -f %Lp "$pins_env")
+  pins_directory=$(dirname -- "$pins_env")
+  if [ -w "$pins_directory" ]; then
+    pins_next=$(mktemp "$pins_directory/.$(basename -- "$pins_env").XXXXXX") || return
+    cat "$pins_merged" >"$pins_next"
+    chmod "$pins_mode" "$pins_next"
+    mv "$pins_next" "$pins_env"
+  else
+    # The directory belongs to root: rewrite the file in place (owner, mode).
+    cat "$pins_merged" >"$pins_env"
+  fi
+  rm -f "$pins_merged"
+  echo "upgrade: wrote the release pins into $pins_env (before: $pins_release/operator.env.before)"
+}
+
+upgrade_to_release() {
+  require_docker
+  target=$1
+  shift
+  config=${LEONAID_UPGRADE_CONFIG:-/etc/leonaid/upgrade.env}
+  config_given=false
+  cli_env_file=
+  cli_backup_manifest=
+  cli_password_file=
+  cli_credentials_file=
+  cli_twenty_bootstrap_file=
+  cli_releases=
+  full_option=
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --full)
+        full_option=--full
+        shift
+        ;;
+      --config|--env-file|--backup-manifest|--password-file|--credentials-file|--twenty-bootstrap-file|--releases-directory)
+        [ "$#" -ge 2 ] || {
+          echo "upgrade: ERROR: $1 needs a value" >&2
+          exit 64
+        }
+        case "$1" in
+          --config) config=$2 config_given=true ;;
+          --env-file) cli_env_file=$2 ;;
+          --backup-manifest) cli_backup_manifest=$2 ;;
+          --password-file) cli_password_file=$2 ;;
+          --credentials-file) cli_credentials_file=$2 ;;
+          --twenty-bootstrap-file) cli_twenty_bootstrap_file=$2 ;;
+          --releases-directory) cli_releases=$2 ;;
+        esac
+        shift 2
+        ;;
+      *)
+        echo "upgrade: ERROR: unknown option '$1' (the release form takes no --release-manifest)" >&2
+        exit 64
+        ;;
+    esac
+  done
+  if [ -f "$config" ]; then
+    config=$(pilot_absolute_file upgrade "$config")
+  elif [ "$config_given" = true ]; then
+    echo "upgrade: ERROR: the configuration $config is missing" >&2
+    exit 64
+  else
+    config=
+  fi
+  upgrade_setting() {
+    if [ -n "$1" ]; then
+      printf '%s\n' "$1"
+    elif [ -n "$config" ]; then
+      pilot_environment_value "$2" "$config"
+    fi
+  }
+  env_file=$(upgrade_setting "$cli_env_file" LEONAID_ENV_FILE)
+  backup_manifest=$(upgrade_setting "$cli_backup_manifest" LEONAID_BACKUP_MANIFEST)
+  password_file=$(upgrade_setting "$cli_password_file" LEONAID_RESTIC_PASSWORD_FILE)
+  credentials_file=$(upgrade_setting "$cli_credentials_file" LEONAID_BACKUP_CREDENTIALS_FILE)
+  twenty_bootstrap_file=$(upgrade_setting "$cli_twenty_bootstrap_file" LEONAID_TWENTY_BOOTSTRAP_FILE)
+  releases=$(upgrade_setting "$cli_releases" LEONAID_RELEASES_DIRECTORY)
+  releases=${releases:-/var/lib/leonaid/releases}
+  repository=$(upgrade_setting "" LEONAID_RELEASE_REPOSITORY)
+  repository=${repository:-BjoernSchotte/leonaid}
+  for upgrade_required in "env file:$env_file" "backup manifest:$backup_manifest" "restic password file:$password_file"; do
+    [ -n "${upgrade_required#*:}" ] || {
+      echo "upgrade: ERROR: the ${upgrade_required%%:*} is not configured: create /etc/leonaid/upgrade.env from infra/pilot/systemd/upgrade.env.example or pass the long options" >&2
+      exit 64
+    }
+  done
+  printf '%s\n' "$repository" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || {
+    echo "upgrade: ERROR: LEONAID_RELEASE_REPOSITORY must be OWNER/NAME" >&2
+    exit 64
+  }
+  env_file=$(pilot_absolute_file upgrade "$env_file")
+  mkdir -p "$releases" || {
+    echo "upgrade: BLOCKED: cannot create the release directory $releases" >&2
+    exit 1
+  }
+  releases=$(CDPATH='' cd -- "$releases" && pwd)
+
+  if [ "$target" = --latest ]; then
+    upgrade_phase find-latest
+    version=$(upgrade_latest_tag "$repository")
+    if [ "$(cat "$releases/installed-release" 2>/dev/null || true)" = "$version" ]; then
+      echo "upgrade: OK: $version is the newest release and installed already; nothing to do"
+      return 0
+    fi
+    echo "upgrade: the newest release is $version"
+  else
+    version=$target
+  fi
+  printf '%s\n' "$version" | grep -Eq "$UPGRADE_TAG_PATTERN" || {
+    echo "upgrade: ERROR: '$version' is not a release tag vYYYY.M.N[.P]" >&2
+    exit 64
+  }
+
+  release_directory="$releases/$version"
+  if [ "${LEONAID_UPGRADE_REEXEC:-}" = "$version" ]; then
+    # The previous leonaid downloaded the release and checked it out.
+    upgrade_phase verify
+    commit=$(upgrade_verify_release "$release_directory" "$version")
+  else
+    upgrade_phase download
+    commit=$(upgrade_download_release "$version" "$repository" "$releases")
+  fi
+
+  head=$(git -C "$root" rev-parse HEAD)
+  if [ "$head" != "$commit" ]; then
+    [ "${LEONAID_UPGRADE_REEXEC:-}" != "$version" ] || {
+      echo "upgrade: BLOCKED: the checkout is not at $version after the checkout" >&2
+      exit 1
+    }
+    upgrade_phase checkout
+    [ -z "$(git -C "$root" status --porcelain --untracked-files=no)" ] || {
+      echo "upgrade: BLOCKED: $root has local changes; commit or discard them first (git status)" >&2
+      exit 1
+    }
+    git -C "$root" fetch --quiet --tags origin
+    tag_commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
+      echo "upgrade: BLOCKED: the tag $version is not in the repository" >&2
+      exit 1
+    }
+    [ "$tag_commit" = "$commit" ] || {
+      echo "upgrade: BLOCKED: the tag $version is $tag_commit, but the release names $commit" >&2
+      exit 1
+    }
+    git -C "$root" checkout --quiet --detach "$commit"
+    echo "upgrade: checked out $version (was $head); continuing with the release's leonaid"
+    upgrade_phase_end
+    set -- upgrade "$version" --releases-directory "$releases" \
+      --env-file "$env_file" --backup-manifest "$backup_manifest" \
+      --password-file "$password_file"
+    [ -z "$credentials_file" ] || set -- "$@" --credentials-file "$credentials_file"
+    [ -z "$twenty_bootstrap_file" ] || set -- "$@" --twenty-bootstrap-file "$twenty_bootstrap_file"
+    [ -z "$full_option" ] || set -- "$@" "$full_option"
+    # The new script replaced this file; exec its own upgrade from the start.
+    exec env LEONAID_UPGRADE_REEXEC="$version" LEONAID_UPGRADE_PHASES="$upgrade_phases" \
+      LEONAID_UPGRADE_CONFIG=/nonexistent "$root/leonaid" "$@"
+  fi
+
+  upgrade_phase pins
+  upgrade_write_pins "$env_file" "$release_directory"
+  upgrade_env_before=
+  if [ -f "$release_directory/operator.env.before" ]; then
+    upgrade_env_before="$release_directory/operator.env.before"
+  fi
+  release_manifest="$release_directory/release-manifest.json"
+  if pilot_cms_enabled "$env_file"; then
+    release_manifest="$release_directory/release-manifest-cms.json"
+  fi
+  upgrade_phase_end
+  set -- --env-file "$env_file" --backup-manifest "$backup_manifest" \
+    --release-manifest "$release_manifest" --password-file "$password_file"
+  [ -z "$credentials_file" ] || set -- "$@" --credentials-file "$credentials_file"
+  [ -z "$twenty_bootstrap_file" ] || set -- "$@" --twenty-bootstrap-file "$twenty_bootstrap_file"
+  [ -z "$full_option" ] || set -- "$@" "$full_option"
+  upgrade_release "$@"
+  printf '%s\n' "$version" >"$releases/installed-release"
 }
 
 pilot_restore() {
@@ -5117,7 +5562,10 @@ case "$command" in
     ;;
   upgrade)
     shift
-    upgrade_release "$@"
+    case "${1:-}" in
+      v[0-9]*|--latest) upgrade_to_release "$@" ;;
+      *) upgrade_release "$@" ;;
+    esac
     ;;
   pilot-import)
     shift

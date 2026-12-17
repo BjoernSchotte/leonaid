@@ -14,6 +14,8 @@ policies() {
   python3 "$root/tools/backup/restore_state_test.py"
   # tools/ci/run-job.sh wraps every CI job (needs Docker for the sanitizer).
   python3 "$root/tools/ci/run_job_test.py"
+  # ./leonaid upgrade VERSION: download, verification, checkout, pins.
+  python3 "$root/tools/pilot_release/upgrade_command_test.py"
 
   docker run --rm \
     --volume "$root:/workspace:ro" \

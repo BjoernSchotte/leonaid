@@ -17,6 +17,16 @@ env_file=${LEONAID_ENV_FILE:-"$root/.env.local"}
 topology=${LEONAID_BACKUP_TOPOLOGY:-legacy}
 case "$topology" in legacy|emdash) ;; *) echo "backup: ERROR: unknown topology" >&2; exit 1 ;; esac
 manifest_output=${LEONAID_BACKUP_MANIFEST_OUTPUT:-}
+# The nightly backup reads every pack back (check --read-data) and prunes old
+# snapshots. ./leonaid upgrade sets both to false: its recovery point gets a
+# structural check only, so the downtime stays short; the next nightly run
+# reads the data and applies the retention.
+read_data=${LEONAID_BACKUP_READ_DATA:-true}
+prune=${LEONAID_BACKUP_PRUNE:-true}
+case "$read_data:$prune" in
+  true:true|true:false|false:true|false:false) ;;
+  *) echo "backup: ERROR: LEONAID_BACKUP_READ_DATA and LEONAID_BACKUP_PRUNE must be true or false" >&2; exit 1 ;;
+esac
 manifest_output_tmp=
 stage=$(mktemp -d)
 writers_stopped=false
@@ -309,15 +319,21 @@ restic_run backup \
   --tag "leonaid-$project" \
   --tag poc112 \
   -- /input
-restic_run forget \
-  --host "$project" \
-  --tag "leonaid-$project" \
-  --keep-daily 7 \
-  --keep-weekly 5 \
-  --keep-monthly 12 \
-  --keep-yearly 3 \
-  --prune
-restic_run check --read-data
+if [ "$prune" = true ]; then
+  restic_run forget \
+    --host "$project" \
+    --tag "leonaid-$project" \
+    --keep-daily 7 \
+    --keep-weekly 5 \
+    --keep-monthly 12 \
+    --keep-yearly 3 \
+    --prune
+fi
+if [ "$read_data" = true ]; then
+  restic_run check --read-data
+else
+  restic_run check
+fi
 if [ -n "$manifest_output" ]; then
   umask 077
   cp "$stage/manifest.json" "$manifest_output_tmp"

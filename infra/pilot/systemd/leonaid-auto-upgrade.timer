@@ -1,0 +1,16 @@
+# Daily staging upgrade to the newest release, after the nightly backup
+# (02:30 plus up to 45 minutes) has finished. No catch-up after downtime
+# (Persistent=false): on boot it would race the backup's own catch-up run;
+# a missed upgrade simply runs the next morning.
+[Unit]
+Description=Daily LeonAid staging upgrade to the newest release
+
+[Timer]
+OnCalendar=*-*-* 06:00:00
+RandomizedDelaySec=15min
+AccuracySec=1min
+Persistent=false
+Unit=leonaid-auto-upgrade.service
+
+[Install]
+WantedBy=timers.target
