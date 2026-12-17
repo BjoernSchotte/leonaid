@@ -727,8 +727,6 @@ jobs:
     permissions:
       contents: write
       packages: write
-    env:
-      OUT: ${{ runner.temp }}/edge
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -741,7 +739,9 @@ jobs:
         run: |
           REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/leonaid"
           REVISION=$GITHUB_SHA
-          export REGISTRY REVISION
+          OUT=$RUNNER_TEMP/edge
+          echo "OUT=$OUT" >> "$GITHUB_ENV"
+          export REGISTRY REVISION OUT
           sh tools/release/release-files.sh "edge-$(printf '%.7s' "$GITHUB_SHA")" main --move
       - name: Publish the edge pre-release
         env:
