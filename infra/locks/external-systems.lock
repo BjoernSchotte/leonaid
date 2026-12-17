@@ -235,8 +235,8 @@
     {
       "id": "restic",
       "version": "0.20.0",
-      "image": "ghcr.io/bjoernschotte/leonaid/restic:0.20.0-go1.27.5@sha256:3a3ece420687f8a0c15b59e6b7b28a334cac59852ae73709f923f5e0c9b0e9b0",
-      "digest": "sha256:3a3ece420687f8a0c15b59e6b7b28a334cac59852ae73709f923f5e0c9b0e9b0",
+      "image": "ghcr.io/bjoernschotte/leonaid/restic:0.20.0-go1.27.5-busybox-r35@sha256:d4bab531ff36733e651e4bd4f16151d5a61d4c210c4490c4a5d53309b6adac42",
+      "digest": "sha256:d4bab531ff36733e651e4bd4f16151d5a61d4c210c4490c4a5d53309b6adac42",
       "license": "BSD-2-Clause",
       "upstream": "https://github.com/restic/restic/releases/tag/v0.20.0",
       "roles": [
