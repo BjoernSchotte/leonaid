@@ -45,6 +45,14 @@ To check a commit before tagging it, start the workflow by hand with
 commit's images, builds the release files and shows them in the job
 summary; it tags and publishes nothing.
 
+## Edge channel
+
+Every push to `main` also publishes the GitHub pre-release `edge` for
+staging. It has the same four files as a release, with the version
+`edge-<short commit>` and images tagged `main`, pinned by digest. It moves with
+every push and is never the latest release. Production installs only
+CalVer releases.
+
 ## Fix release
 
 1. Land the fix on `main` first through a pull request.

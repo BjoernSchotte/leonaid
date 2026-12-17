@@ -4,9 +4,9 @@ name: Release
 # on such a tag (./leonaid release resumes this way). Builds nothing: it
 # promotes the seven images CI built and tested for the tag's commit
 # (<image>:sha-<commit>, pushed by ci.yml's Build job) to <image>:<version> by
-# digest (tools/release/promote.py), creates the release manifest from the
-# effective pilot Compose configuration and publishes the GitHub release with
-# these files attached. A dispatch with dry-run checks the CI images of the
+# digest, creates the release manifests from the effective pilot Compose
+# configuration (tools/release/release-files.sh) and publishes the GitHub
+# release with these files attached. A dispatch with dry-run checks the CI images of the
 # dispatched commit and builds the release files; it tags and publishes nothing.
 on:
   push:
@@ -74,71 +74,13 @@ jobs:
 
       # Every image of the bake file, as CI built and tested it for this
       # commit: all resolved first, a version tag with another digest refuses
-      # the release, each promoted tag is read back (tools/release/promote.py).
-      - name: Promote the tested images by digest
+      # the release, each promoted tag is read back; then both manifests from
+      # the effective pilot Compose configuration (the same script publishes
+      # the edge channel, ci.yml job edge).
+      - name: Promote the tested images and create the release files
         run: |
-          docker buildx bake --file tools/release/docker-bake.hcl --print > "$OUT/bake.json"
-          set -- --bake "$OUT/bake.json" --commit "$REVISION" --version "$VERSION" \
-            --output "$OUT/release-images.env"
-          if [ "$DRY_RUN" = true ]; then set -- "$@" --dry-run; fi
-          python3 tools/release/promote.py "$@"
-
-      - name: Pin image references
-        run: |
-          . infra/locks/images.env
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/release/release_assets.py render-env \
-            --template /workspace/infra/pilot/production.env.example \
-            --images /out/release-images.env \
-            --output /out/compose.env
-
-      - name: Create the release manifest
-        run: |
-          . infra/locks/images.env
-          docker compose \
-            --env-file "$OUT/compose.env" \
-            --file infra/compose/compose.yml \
-            --file infra/pilot/compose.yml \
-            config --format json > "$OUT/compose-config.json"
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -e PYTHONPATH=/workspace \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/pilot_release/manifest.py create \
-            --root /workspace \
-            --release-id "leonaid-$VERSION" \
-            --version "$VERSION" \
-            --git-commit "$REVISION" \
-            --deployment-mode production \
-            --compose-config /out/compose-config.json \
-            --output /out/release-manifest.json
-          # Installations with campaign pages (LEONAID_CMS_ENABLED=true) deploy
-          # with the CMS release contract (schema 2) of the same images.
-          docker compose \
-            --env-file "$OUT/compose.env" \
-            --file infra/compose/compose.yml \
-            --file infra/pilot/compose.yml \
-            --profile emdash \
-            config --format json > "$OUT/compose-config-cms.json"
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -e PYTHONPATH=/workspace \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/pilot_release/manifest.py create \
-            --root /workspace \
-            --release-id "leonaid-$VERSION-cms" \
-            --version "$VERSION" \
-            --git-commit "$REVISION" \
-            --deployment-mode production \
-            --schema-version 2 \
-            --compose-config /out/compose-config-cms.json \
-            --output /out/release-manifest-cms.json
-          (cd "$OUT" && sha256sum release-images.env release-manifest.json release-manifest-cms.json > SHA256SUMS)
+          if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
+          sh tools/release/release-files.sh "$VERSION" "$VERSION" "$@"
 
       - name: Show the dry-run release files
         if: env.DRY_RUN == 'true'

@@ -711,3 +711,59 @@ jobs:
           python3 tools/ci/gate.py --name "API contract gate"
           --selectable lint=checks
           --selectable integration-shards=integration
+
+  edge:
+    # The edge channel for staging (./leonaid upgrade --channel edge): after
+    # every push to main, each image's tag main points at the digest the
+    # Build job pushed, and the GitHub pre-release edge carries the release
+    # files of that commit, made by the same script as a release
+    # (tools/release/release-files.sh). A pre-release is never
+    # releases/latest. Outside the CI gate; a failure turns the run red.
+    name: Edge channel
+    needs: build
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      packages: write
+    env:
+      OUT: ${{ runner.temp }}/edge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Move the main tags and create the edge release files
+        run: |
+          REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/leonaid"
+          REVISION=$GITHUB_SHA
+          export REGISTRY REVISION
+          sh tools/release/release-files.sh "edge-$(printf '%.7s' "$GITHUB_SHA")" main --move
+      - name: Publish the edge pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ref="repos/$GITHUB_REPOSITORY/git/refs/tags/edge"
+          if gh api "$ref" >/dev/null 2>&1; then
+            gh api --method PATCH "$ref" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f ref=refs/tags/edge -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          notes="main at $GITHUB_SHA. Moves with every push to main; for staging only (./leonaid upgrade --channel edge)."
+          if gh release view edge >/dev/null 2>&1; then
+            gh release edit edge --prerelease --title "LeonAid edge" --notes "$notes"
+            # Not atomic: a reader during the upload sees a SHA256SUMS mismatch.
+            gh release upload edge --clobber \
+              "$OUT/release-images.env" "$OUT/release-manifest.json" \
+              "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS"
+          else
+            gh release create edge \
+              "$OUT/release-images.env" "$OUT/release-manifest.json" \
+              "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
+              --verify-tag --prerelease --latest=false --title "LeonAid edge" --notes "$notes"
+          fi

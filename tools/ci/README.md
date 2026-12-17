@@ -704,7 +704,16 @@ Build job itself pulls its pushed images back for the runtime checks
 `sha-<tag commit>` of every image first, refuses a version tag that names
 another digest, tags `<name>:<version>` with `docker buildx imagetools create`
 from the digest and reads every tag back. `gh workflow run release.yml --ref
-main -f dry-run=true` checks a commit without tagging anything.
+main -f dry-run=true` checks a commit without tagging anything. Both use
+`tools/release/release-files.sh` (promotion, `release-images.env`, both
+manifests, `SHA256SUMS`).
+
+Edge channel: after every push to `main`, the `ci.yml` job `edge` runs the
+same script with version `edge-<short sha>` and the moving image tag `main`
+(`--move`), moves the git tag `edge` to the commit and replaces the assets of
+the GitHub pre-release `edge` (same file names as a release; a pre-release is
+never `releases/latest`). Staging installs it with
+`./leonaid upgrade --channel edge`. It is outside the CI gate.
 
 Fork pull requests cannot push: their Build job and test jobs warm a job-local
 Buildx builder from the public registry cache (`bake.sh warm`, OCI export to

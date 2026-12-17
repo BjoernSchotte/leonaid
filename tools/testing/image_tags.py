@@ -498,11 +498,9 @@ def adopt(
         )
     for service, content in hashes.items():
         shared = f"{REPOSITORY}/{service}:{content}"
-        if (
-            (service in pulled or fresh(shared))
-            and docker("tag", shared, f"{project}-{service}", check=False).returncode
-            == 0
-        ):
+        if (service in pulled or fresh(shared)) and docker(
+            "tag", shared, f"{project}-{service}", check=False
+        ).returncode == 0:
             touch(service, content)
             print(f"image-tags: {service}: reusing {shared}", file=sys.stderr)
         else:

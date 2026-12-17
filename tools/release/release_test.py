@@ -376,6 +376,39 @@ class PromoteTest(unittest.TestCase):
         self.run_promote(registry)
         self.assertEqual(registry.created, [f"{REPOSITORY}/survey-validator:2026.11.1"])
 
+    def test_edge_moves_the_main_tag_and_pins_it(self) -> None:
+        registry = self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST})
+        environment = promote.promote(
+            self.images(),
+            registry,
+            commit=COMMIT,
+            version="edge-aaaaaaa",
+            tag="main",
+            move=True,
+            log=lambda _: None,
+        )
+        self.assertEqual(
+            registry.created, [f"{REPOSITORY}/{name}:main" for name in self.names]
+        )
+        self.assertEqual(environment["LEONAID_SERVICE_VERSION"], "edge-aaaaaaa")
+        self.assertEqual(
+            environment["LEONAID_CORE_IMAGE"], f"{REPOSITORY}/core:main@{SOURCE_DIGEST}"
+        )
+        # Without --move the moving tag is refused like a release tag.
+        with self.assertRaisesRegex(ReleaseAssetError, "never replaced"):
+            promote.promote(
+                self.images(),
+                self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST}),
+                commit=COMMIT,
+                version="edge-aaaaaaa",
+                tag="main",
+                log=lambda _: None,
+            )
+        with self.assertRaisesRegex(ReleaseAssetError, "not a version of commit"):
+            promote.promote(
+                self.images(), self.pushed(), commit=COMMIT, version="edge-bbbbbbb"
+            )
+
     def test_a_tag_that_reads_back_differently_fails(self) -> None:
         class Drifting(FakeRegistry):
             def tag(self, source: str, target: str) -> None:
@@ -388,8 +421,8 @@ class PromoteTest(unittest.TestCase):
 
     def test_rejects_malformed_version_or_commit(self) -> None:
         for version, commit, message in (
-            ("v2026.11.1", COMMIT, "not CalVer"),
-            ("2026.13.1", COMMIT, "not CalVer"),
+            ("v2026.11.1", COMMIT, "neither CalVer"),
+            ("2026.13.1", COMMIT, "neither CalVer"),
             ("2026.11.1", "abc", "40-character"),
         ):
             with self.subTest(message=message):

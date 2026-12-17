@@ -43,8 +43,8 @@ NO_EVIDENCE = {"select", "gate", "survey-gate", "golden-journey"}
 # matrix leg, and each summary cost a runner slot per run.
 REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
 # Not part of the CI gate: the gates themselves (survey-gate mirrors the
-# CI gate).
-OUTSIDE_GATE = {"gate", "api-gate", "survey-gate"}
+# CI gate) and the edge channel, which publishes after the Build job on main.
+OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "edge"}
 
 # Editor load race (PR #37) and Caddy body drain (PR #38) were only visible here.
 EMDASH_GROUPS = (

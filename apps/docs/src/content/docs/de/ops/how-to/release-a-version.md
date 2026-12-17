@@ -49,6 +49,14 @@ Um einen Commit vor dem Taggen zu prüfen, den Workflow von Hand mit
 Images des Commits auf, baut die Release-Dateien und zeigt sie in der
 Job-Zusammenfassung; er taggt und veröffentlicht nichts.
 
+## Edge-Kanal
+
+Jeder Push auf `main` veröffentlicht zusätzlich das GitHub-Pre-Release `edge`
+für Staging. Es hat dieselben vier Dateien wie ein Release, mit der Version
+`edge-<kurzer Commit>` und Images mit dem Tag `main`, per Digest gebunden. Es
+wandert mit jedem Push und ist nie das neueste Release. Produktion installiert
+nur CalVer-Releases.
+
 ## Fix-Release
 
 1. Den Fix zuerst per Pull Request auf `main` bringen.
