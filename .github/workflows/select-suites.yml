@@ -1,15 +1,14 @@
 name: Select CI suites
-# Reusable: pull requests get the fast tier (decision E-018), the full-ci
-# label the complete suite; a post-merge push to main gets the suites of the
-# paths changed since the last green run on main, minus what a green
-# pull-request run of exactly the same tree proved; schedule, dispatch and a
-# push without such a run get the complete suite.
+# Reusable: a pull request gets the suites of its changed paths (decision
+# E-072), the full-ci label the complete suite; a post-merge push to main
+# gets no test suite (its pull request ran them); schedule, dispatch and a
+# push without post-merge (pins.yml) get the complete suite.
 # Rules and tests: tools/ci/select_suites.py and select_suites_test.py.
 on:
   workflow_call:
     inputs:
       post-merge:
-        description: On a push to main, select by the diff since the last green run of the calling workflow
+        description: A push to main runs no test suite; its pull request ran them before the merge
         type: boolean
         default: false
     outputs:
@@ -39,12 +38,7 @@ on:
         value: ${{ jobs.select.outputs.tier }}
       checks:
         value: ${{ jobs.select.outputs.checks }}
-      proved:
-        value: ${{ jobs.select.outputs.proved }}
-# The caller caps these; actions: read is needed for the Actions API
-# (runs, caches), which only answers without it for a public repository.
 permissions:
-  actions: read
   contents: read
 jobs:
   select:
@@ -65,7 +59,6 @@ jobs:
       pins: ${{ steps.select.outputs.pins }}
       tier: ${{ steps.select.outputs.tier }}
       checks: ${{ steps.select.outputs.checks }}
-      proved: ${{ steps.select.outputs.proved }}
     steps:
       # The pull-request merge commit's first parent is the current base, so
       # HEAD^1..HEAD is exactly what this PR adds to main.
@@ -73,36 +66,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      # Post-merge: everything since the newest green run of this workflow on
-      # main (a cancelled or red run's changes stay in the next diff). The
-      # caller grants actions: read. Any lookup or fetch failure leaves the
-      # base empty, and the selector then runs the complete suite.
-      - id: base
-        if: inputs.post-merge && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-          SHA: ${{ github.sha }}
-        # tools/ci/post_merge.py base (tested in post_merge_test.py).
-        run: |
-          base=$(python3 tools/ci/post_merge.py base) || base=
-          if [ -n "$base" ] && git fetch --quiet --no-tags --depth=1 origin "$base"; then
-            echo "select-suites: post-merge diff since the last green run on main: $base"
-            echo "sha=$base" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning title=Post-merge selection::no green run of ${WORKFLOW_REF%%@*} on main found (or not fetchable); running the complete suite"
-          fi
-      # Post-merge: the suites a green pull-request run of the merged head
-      # proved for exactly this tree (the CI gate's ci-proof artifact). Any
-      # mismatch or failure proves nothing (tools/ci/post_merge.py proof).
-      - id: proof
-        if: inputs.post-merge && github.event_name == 'push' && github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WORKFLOW_REF: ${{ github.workflow_ref }}
-        run: |
-          proved=$(python3 tools/ci/post_merge.py proof) || proved=
-          echo "suites=$proved" >> "$GITHUB_OUTPUT"
       - id: select
         env:
           EVENT: ${{ github.event_name }}
@@ -111,16 +74,13 @@ jobs:
           # full-ci runs the complete suite before the merge.
           LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
           SCHEDULE: ${{ github.event.schedule }}
-          POST_MERGE_BASE: ${{ steps.base.outputs.sha }}
-          PROVED: ${{ steps.proof.outputs.suites }}
+          POST_MERGE: ${{ inputs.post-merge && github.ref == 'refs/heads/main' }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             python3 tools/ci/select_suites.py --event "$EVENT" --base HEAD^1 --head HEAD \
               --base-ref "$BASE_REF" --labels "$LABELS"
-          elif [ "$EVENT" = push ] && [ -n "$POST_MERGE_BASE" ]; then
-            python3 tools/ci/select_suites.py --event "$EVENT" --base "$POST_MERGE_BASE" --head HEAD \
-              --proved "$PROVED"
+          elif [ "$EVENT" = push ] && [ "$POST_MERGE" = true ]; then
+            python3 tools/ci/select_suites.py --event "$EVENT" --post-merge
           else
-            python3 tools/ci/select_suites.py --event "$EVENT" --schedule "$SCHEDULE" \
-              --proved "$PROVED"
+            python3 tools/ci/select_suites.py --event "$EVENT" --schedule "$SCHEDULE"
           fi

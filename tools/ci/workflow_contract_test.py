@@ -53,7 +53,7 @@ CI_MUTATIONS = (
     (
         "    with:\n      post-merge: true\n",
         "",
-        "ci.yml: the selector must diff a push since the last green run",
+        "ci.yml: a push to main must run no test suite",
     ),
     (
         '          FULL_CI_GATE: "true"\n',
@@ -136,11 +136,6 @@ CI_MUTATIONS = (
         "needs.select.outputs.checks == 'true' && needs.fixture.result",
         "needs.fixture.result",
         "security must run whenever the selector succeeded and selected the checks",
-    ),
-    (
-        "python3 tools/ci/post_merge.py record",
-        "python3 tools/ci/post_merge.py noop",
-        "the CI gate of a pull request must record its proof",
     ),
     (
         "          --selectable lint=checks\n          --selectable integration-shards",
@@ -293,12 +288,6 @@ OTHER_MUTATIONS = (
         "          BASE_REF: ${{ github.base_ref }}\n",
         "",
         "pins.yml: the gate must hand the draft context to gate.py",
-    ),
-    (
-        "select-suites.yml",
-        "  actions: read\n",
-        "",
-        "select-suites.yml: top-level permissions need actions: read",
     ),
     (
         "test-fixture.yml",

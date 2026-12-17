@@ -2,52 +2,90 @@
 
 ## Tiers
 
-Two tiers (decision E-018, 2026-11-08): the required gates of a pull request
-must be green within about five minutes of the push; the browser and
-acceptance suites run after the merge on `main`, on every push, and nightly.
-There is no merge queue: GitHub offers none for a repository owned by a
-personal account. GitHub-hosted standard runners only, at most 20 jobs at
-once across all workflows.
+One test tier before the merge (decision E-072, 2026-12-17; it replaces the
+fast and post-merge tiers of E-018/E-019): a pull request runs every suite its
+changed paths select, browser leaves included, in parallel legs; a push to
+`main` runs no test suite; the nightly run repeats everything. There is no
+merge queue: GitHub offers none for a repository owned by a personal
+account. GitHub-hosted standard runners only, at most 20 jobs at once across
+all workflows.
+
+Why (measured 2026-12-16): a pull request broke
+`tests/e2e/ui-system.spec.mjs`; the fast tier could not see it, the
+post-merge run found it 45 minutes after the merge, and the fix needed a
+second pull request plus another 35-minute post-merge run before a release:
+about two hours. The post-merge wall time was set by three recovery proofs
+(`test-pilot-install` 1635 s, `test-upgrade` 1251 s, `test-pilot-deployment`
+1054 s) that the merged pull requests did not need: main had been red for
+days, so the diff "since the last green run" had grown to include their
+inputs. Every other job took 4 to 6 minutes.
 
 | Event | What runs |
 |---|---|
-| `pull_request` into `main` (**fast tier**) | Always: Lint and types; Unit; Build; Security; Vulnerability gate; Documentation. API contract and pins when their path filters match (`API_PATHS`, `PINS_PATHS`). Integration shards and Contract only when a *specific* rule selects them (not shared infrastructure, an unmapped path or the import graph) and they are packed into legs of `FAST_LEG_SECONDS` (180 s of `INTEGRATION_SECONDS`); a longer unit gets a leg of its own, and above `MAX_BINS` legs in all they share the remaining legs. Nothing selected is dropped. Plus, in a leg of its own outside that budget, the security proofs of `FAST_REQUIRED` (E-019): Integration / `policy`, the authorization negative contract, for every change to `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` or to the inputs the proof reads (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`). While a pull request carries `full-ci`, the gate of any run below the full tier (for example a re-run of an older fast run) fails (`gate.py` `full_ci_pending`). Never: E2E leaves, the smoke leg, EmDash proofs, Golden Journey, survey shards; the select job summary lists them under "After the merge on main". |
-| `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included. The lead sets it on migrations, security changes and large rewrites. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green fast gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` (**post-merge tier**) | The suites of the paths changed since the newest green run of the same workflow on `main` (`select-suites.yml` `post-merge`): the mapping below, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths, except Integration / `seed-reset`, which runs only for its own inputs (`SEED_RESET_PATHS`: `tools/seed/**`, `tools/core/**`, `tests/fixtures/golden/**`; E-042) and nightly. Post-merge runs are never cancelled (E-019): the running one finishes, GitHub keeps only the newest pending run per group, and that one diffs since the last green run, so the dropped pending runs lose nothing; a red run's paths stay in the next diff. Base lookup: `tools/ci/post_merge.py base` (tested in `post_merge_test.py`). No green run found, or its commit not fetchable: the complete suite. **Proof reuse:** when the pushed merge commit has exactly the tree a green pull-request run of its head tested, the suites that run proved are left out, Lint and types, Unit, Security and the Vulnerability gate (`checks`) included; Build always runs (it pushes the commit's images, which a release promotes, and writes the layer cache on `main`). The CI gate of every green pull-request run uploads the proof (`ci-proof`: tree and suites, `tools/ci/post_merge.py record`); `post_merge.py proof` finds it for the merge commit's second parent and checks the tree. A squash merge, a moved `main`, a fork's run or any lookup failure proves nothing, and the run selects as before. The nightly run repeats everything. `nightly-watchdog.yml` opens an issue when the newest post-merge run is red. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate; Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
+| `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
+| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, and new advisories, right after the merge; what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
-| nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything, including every E2E leaf. The former 3-hourly runs on `main` are gone: the post-merge runs cover every change, and a schedule would take runners from pull requests. |
+| nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
 
-`nightly-watchdog.yml` runs after every completed scheduled and post-merge
-run (`workflow_run`) and daily. It opens one issue per watched entry when
+Expected pull-request wall time (run creation to the last required check,
+free runner pool, fixture cache hit): checks only (docs, unit tests) about
+5 minutes as before; module-local changes (one or two E2E legs) about 7
+minutes; shared or unmapped paths (6 Integration, up to 8 E2E, 3 EmDash, 2
+Golden, 4 survey legs) about 10 minutes, set by Golden installation and the
+EmDash order proof. A recovery proof adds its own time (pilot install about
+27 minutes) only when an operator input changed. A fixture cache miss (new
+migration or seed) adds about 5 to 7 minutes before the stack legs start.
+Before E-072 the same work ran after the merge: post-merge wall p50 10.4
+minutes (E-069), 35 to 45 minutes with the recovery proofs.
+
+`nightly-watchdog.yml` runs after every completed scheduled and push run
+(`workflow_run`) and daily. It opens one issue per watched entry when
 its latest run on `main` is red (or a schedule is overdue), and closes it on
-green. The post-merge entry (`ci.yml:push`) ignores
-cancelled runs (a run cancelled by hand is not judged; its commits are in
-the next post-merge run's diff, or the nightly run) and have no age limit
+green. The push entry (`ci.yml:push`) ignores
+cancelled runs and has no age limit
 (`tools/ci/post_merge.py latest`). The nightly run keeps
 its own entry (30 hours, matched by run name: `LeonAid CI nightly (every
 E2E leaf)`). The contract
-requires a post-merge entry for every post-merge workflow and a scheduled
+requires a push entry for every post-merge workflow and a scheduled
 entry for every scheduled workflow. The nightly run on `main` is never
 cancelled.
 
-**Cost of the split** (E-018): `main` can be red between a merge and the end
-of its post-merge run (about 20 minutes, longer when merges queue: E-019 lets
-every post-merge run finish), and a failure then affects every open pull
-request until it is fixed. Pilot proofs (backup, deployment, install,
-import, release) run nightly (`ci.yml` `backup-recovery`, 8 runners
-of up to two hours); after a merge and with `full-ci` a command runs when a
-directory its proof script reads changed (`RECOVERY_OWNERS`, E-069): a change
-to `tools/pilot_deployment/` runs `test-pilot-deployment`. The operator tools
-only the CLI and their own proofs use (`tools/pilot_import`, `pilot_backup`,
-`upgrade`, `mail_relay`, `pilot_alerting`) select nothing else. Shared
-infrastructure leaves them to the nightly run. The Contract job (pilot plan,
-decisions, readiness) runs when its inputs changed. A red post-merge run opens the watchdog
-issue; fixing it has priority. To revert, select the heavy suites in
-`fast_tier()` again (`select_suites.py`).
+**Recovery proofs** (`ci.yml` `backup-recovery`, one `./leonaid` command
+each, up to two hours): every command nightly and on dispatch; on a pull
+request (and with `full-ci`) a command runs when an operator input it
+exercises changed (`RECOVERY_OWNERS`, E-069, E-072):
 
-The **smoke leg** (`tools/ci/e2e.sh smoke`, always alone in its leg, post-merge
-only) runs three existing tests on the prepared fixture: the real login flow
+| Command | Operator inputs |
+|---|---|
+| `test-backup` | `tools/backup/**`, `infra/backup/**` |
+| `test-upgrade` | `tools/upgrade/**`, `infra/upgrade/**`, `infra/locks/images.env`, `infra/locks/external-systems.lock` (the old external images it upgrades from and the pinned ones it upgrades to), `tools/backup/**`, `tools/pilot_release/**` |
+| `test-pilot-backup` | `tools/pilot_backup/**`, `tools/backup/**` |
+| `test-pilot-deployment` | `infra/compose/compose.yml` (the base of the production overlay), `infra/pilot/**`, `infra/upgrade/**`, `tools/backup/**`, `infra/backup/**`, `tools/pilot_release/**`, `tools/pilot_deployment/**`, `tools/pilot_decisions/**`, `specs/leonaid-pilot/DECISIONS.md`; operator functions of `leonaid` |
+| `test-pilot-install` | the same, plus `tools/pilot_install/**`, `tools/pilot_alerting/**`, `infra/observability/pilot/**`, `tools/proxy/caddyfiles.py` |
+| `test-pilot-import` | `tools/pilot_import/**` |
+| `test-pilot-release` | `tools/pilot_release/**`, `tools/upgrade/**` |
+| `test-mail-relay` | `tools/mail_relay/**` |
+
+The `leonaid` CLI is shared infrastructure; it adds the two pilot proofs only
+when the diff touches an operator function or command arm (`pilot_*`,
+`pilot-*`, `upgrade_release`/`upgrade`, `crm_admin`/`crm-admin`, `backup`,
+`restore`; `select_suites.changed_cli_units` maps the `git diff -U0` hunks to
+the enclosing shell function, brace or subshell body, or top-level `case`
+arm). Shared helpers that operator functions call (`require_docker`,
+`run_python`, ...) do not select the pilot proofs; the stack suites and the
+nightly run cover them. A diff the selector cannot read (for example
+`--paths-file`) counts as an operator change. Not
+inputs: application code, Dockerfiles, migrations and the test harness. Every
+proof builds the images from HEAD and none upgrades the application from an
+older release, so the stack suites of the same pull request prove those;
+the nightly run repeats every proof. The Contract job (pilot plan,
+decisions, readiness) runs when its inputs changed. A red nightly run opens
+the watchdog issue; fixing it has priority.
+
+The **smoke leg** (`tools/ci/e2e.sh smoke`, always alone in its leg, pull
+requests with shared or unmapped paths) runs three existing tests on the prepared fixture: the real login flow
 (`sessions.spec.mjs` "login, normal work, fresh login, admin action and
 logout"), one list view (`modules-tasks.spec.mjs` "admin: S1 compact rows,
 status undo and concurrent conflict") and one public order
@@ -71,15 +109,14 @@ A module with no owner selects every leaf too, unless it is in the reviewed
 a reason). `select_suites_test.py` enumerates every `src/leonaid` module, so
 a new one cannot fall to the smoke leg silently.
 
-A stack (for example `md/stage2a` → `md/stage2b` → …) is tested in full only
-after its way to `main`: its pull request into `main` runs the fast tier on
-the combined diff, and the post-merge run covers the rest. Intermediate
-pushes of the stack only pay for what their own module paths need. The gate
-stays fail-closed: a missing `heavy` output counts as selected.
+A stack (for example `md/stage2a` → `md/stage2b` → …) runs the selection of
+its own diff on every pull request; the pull request into `main` runs the
+selection of the combined diff. The gate stays fail-closed: a missing output
+counts as selected.
 
 `tools/ci/select_suites.py` decides the selection; the reusable
 `.github/workflows/select-suites.yml` runs it once per workflow and exposes the
-result as job outputs (plus `tier`: `fast`, `full`, `post-merge`
+result as job outputs (plus `tier`: `pr`, `full`, `post-merge`
 or `complete`). Matrices read their legs from it, so
 `INTEGRATION_SHARDS`, `E2E_SHARDS` and `EMDASH_GROUPS` in that file are the
 single source of shard names. A new shard goes there, into
@@ -134,11 +171,10 @@ Each gated workflow ends in one aggregate job: `CI gate`, `Survey gate`,
 `toJSON(needs)` and fails unless the selector succeeded, every selected job
 succeeded, every unselected job was skipped (not failed or cancelled) and every
 other job succeeded. A skipped job therefore never hides an upstream failure.
-In the fast tier the always-on jobs (lint, unit, build, security,
+On a pull request the always-on jobs (lint, unit, build, security,
 vulnerability gate; docs and the API contract by their filters) carry the
-gate, so a gate never passes on an empty run: `Survey gate` then requires
-the selector and the shard inventory, and its shards run post-merge or with
-`full-ci`.
+gate, so a gate never passes on an empty run; `Survey gate` mirrors the CI
+gate.
 These gates plus `Bilingual site artifact` (Documentation) are the required checks.
 `.github/workflows/pin-drift.yml` dispatches exactly these workflows on its
 re-pin branch, because its `GITHUB_TOKEN` PR starts none by itself; the
@@ -153,8 +189,8 @@ Dry-run the selector on any diff:
 ```sh
 git diff --name-only --no-renames origin/main... > /tmp/paths
 python3 tools/ci/select_suites.py --event pull_request --paths-file /tmp/paths --explain
-# what the post-merge run of the same paths would select:
-python3 tools/ci/select_suites.py --event push --base origin/main --paths-file /tmp/paths --explain
+# with the leonaid CLI hunks (operator functions select the pilot proofs):
+python3 tools/ci/select_suites.py --event pull_request --base origin/main --head HEAD --explain
 ```
 
 ### Infrastructure retries
@@ -178,13 +214,13 @@ follow-up retry.
 ### Nightly run
 
 `ci.yml` runs completely every night at 03:07 UTC, survey recovery shards
-and backup proofs included. It also runs after every push to `main`
-(post-merge tier). A red run opens the watchdog issue; reruns are visible
-in the Actions run history.
+and backup proofs included. A push to `main` runs Build and the stack-free
+checks only (E-072). A red
+run opens the watchdog issue; reruns are visible in the Actions run history.
 
 ### Nightly watchdog
 
-A red scheduled or post-merge run has no pull request that shows it.
+A red scheduled or push run on `main` has no pull request that shows it.
 `nightly-watchdog.yml` runs after every scheduled and post-merge run of
 `ci.yml`, `pins.yml` and `pin-drift.yml`
 on `main`, and once a day on its own schedule. For each entry it reads the
@@ -210,8 +246,9 @@ post-merge workflow is not watched.
 
 The workflow side is above; the repository ruleset 26444840 (required gates,
 no "require branch up to date") is applied by a maintainer. There is no merge
-queue (personal-account repository); merges use merge commits, and the
-post-merge and nightly runs on `main` test the merged result.
+queue (personal-account repository); merges use merge commits. Each pull
+request tests its merge with the `main` of its last push; the nightly run on
+`main` tests the merged result (E-072).
 
 ## Job layout and runner budget
 
@@ -289,7 +326,7 @@ recovery shards (`recovery`, `exports-recovery`, `restic`, `pilot`, each in a
 leg of its own, schedule and dispatch only) bring their own stacks. Every
 shard runs after a failure; the exit status names the failed ones.
 
-Fast tier measured on PR #140 (wall time from the runs' creation to the last
+Checks-only pull requests (formerly the fast tier, E-018) measured on PR #140 (wall time from the runs' creation to the last
 of the five required checks; queue at most 3 s per job):
 
 | Run | Commit | Wall | Longest job |
@@ -309,8 +346,8 @@ balanced solver shards (`tests/unit/test_survey_disclosure_solver.weights.json`;
 the slowest of six modulo shards took 182 s), the vulnerability gate as its
 own job with parallel Trivy lanes (5.4 min inside Security before), the
 Twenty prefetch in the API contract job. The budget holds only while the
-runner pool is free: a post-merge run of a shared change takes up to about
-14 runners for 15-20 minutes, and pull requests pushed meanwhile queue.
+runner pool is free: a pull request with a shared change takes up to about
+22 runners for 10 minutes (E-072), and pull requests pushed meanwhile queue.
 
 Measured on PR #103 (run 42368175283, complete selection, busy runner pool):
 19 jobs, 132 runner minutes, 112 queue minutes, longest job 12.8 min, legs of
@@ -375,12 +412,12 @@ Survey checks without a stack run under their own names: the `survey-core`,
 `survey-validation-candidate` and `survey-dependencies` lanes of
 `tools/ci/unit.sh`, and the restore receipts in `tools/ci/security.sh`.
 The stack checks run in the shards of `./leonaid test-surveys` (`./leonaid
-help` lists them): nine after the merge and with `full-ci`, four more
+help` lists them): nine on pull requests that select them and with `full-ci`, four more
 (recovery, exports-recovery, restic, pilot) nightly and on dispatch, beside
 the backup proofs (job `backup-recovery`: test-backup, test-upgrade,
 test-pilot-backup, test-pilot-deployment, test-pilot-install,
-test-pilot-import, test-pilot-release, test-mail-relay; all nightly, the
-owned ones after the merge).
+test-pilot-import, test-pilot-release, test-mail-relay; all nightly, on a
+pull request the ones whose operator inputs changed).
 
 The CI gate requires every selected survey shard. `Survey gate` is still a
 required check of the ruleset; ci.yml's job `survey-gate` mirrors the CI
@@ -414,8 +451,8 @@ in them: an EmDash editor load race (PR #37) and a Caddy body-drain regression
 | `static` | stack-free `dependencies`, `krapfentaxi-source`, `authorization-inventory`, `release-manifest-compatibility`, `release-legacy-boundary`, `release-image-identity`, `closed-runtime`; plus `proxy-routing` (Caddy, public and CMS only, no database) |
 
 The jobs need no prepared fixture: every case builds its own isolated stack and
-seeds synthetic data. The nightly run always runs them; a post-merge run (or
-a `full-ci` pull request) starts them for EmDash inputs and for every shared
+seeds synthetic data. The nightly run always runs them; a pull request
+starts them for EmDash inputs and for every shared
 Core, proxy or public change (see "Tiers" above); there is no workflow path
 filter. Each case runs exactly once. Neither the script nor the
 workflow retries a failed case, so an intermittent failure stays red and must
@@ -825,6 +862,6 @@ cleanup/reporting and 30s reserve. It is a target, not a timeout that hides fail
 A new template build and GitHub queue time are included when reporting complete
 workflow time, and must be measured separately from a warm template hit. Increasing
 parallel groups requires corresponding runner capacity. Cold installation and
-migration checks remain enabled. Since E-018 the heavy suites run after the
-merge instead of before it (see "Tiers"); the `full-ci` label restores the
-complete pre-merge run for a single pull request.
+migration checks remain enabled. Since E-072 the selected heavy suites run
+before the merge again (see "Tiers"); the `full-ci` label runs the complete
+suite for a single pull request.

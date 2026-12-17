@@ -4,17 +4,15 @@ name: LeonAid CI
 run-name: ${{ github.event.schedule == '7 3 * * *' && 'LeonAid CI nightly (every E2E leaf)' || github.event_name == 'push' && github.ref == 'refs/heads/main' && 'LeonAid CI post-merge' || github.event.pull_request.title || github.workflow }}
 
 on:
-  # Fast tier (decision E-018): the required gate in about five minutes;
-  # browser and acceptance suites run after the merge.
+  # Every suite the changed paths select, E2E leaves included, runs before
+  # the merge (decision E-072).
   pull_request:
     # Only events that change what is tested; a title, label or draft
     # change starts no run (the gate of the last run stays). A draft runs
     # nothing and its gate fails; ready_for_review starts CI.
     types: [opened, reopened, synchronize, ready_for_review]
-  # Post-merge tier: every push to main runs the suites of the paths changed
-  # since the last green run there; every post-merge run finishes (E-019),
-  # GitHub keeps only the newest pending one;
-  # nightly-watchdog.yml opens an issue when one is red.
+  # A push to main runs Build (it writes the shared layer cache) and the
+  # stack-free checks; the pull request ran its stack suites. nightly-watchdog.yml reports a red run.
   push:
     branches:
       - main
@@ -28,20 +26,14 @@ permissions:
 
 concurrency:
   group: leonaid-ci-${{ github.event_name }}-${{ github.ref }}-${{ github.event.schedule }}
-  # A new push supersedes a pull request's run. Post-merge runs on main are
-  # never cancelled (E-019): the running one finishes, GitHub keeps the
-  # newest pending one, and that one diffs since the last green run, so the
-  # dropped pending runs lose nothing. The nightly run is never cancelled.
+  # A new push supersedes a pull request's run. Runs on main are never
+  # cancelled (E-019); the nightly run is never cancelled.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   select:
     if: github.event.pull_request.draft != true
     uses: ./.github/workflows/select-suites.yml
-    # actions: read finds the last green run on main for the post-merge diff.
-    permissions:
-      actions: read
-      contents: read
     with:
       post-merge: true
 
@@ -51,15 +43,15 @@ jobs:
     # Docker Hub credentials for the fixture build, when configured.
     secrets: inherit
     # A called workflow may not request more than its caller grants
-    # (select-suites.yml and test-fixture.yml read the Actions API).
+    # (test-fixture.yml reads the Actions API).
     permissions:
       actions: read
       contents: read
 
   lint:
     # Stack-free: three parallel lanes inside tools/ci/lint-types.sh. Like
-    # Unit, Security and the Vulnerability gate it runs on every event; only
-    # a pull-request proof of the same tree leaves it out after the merge.
+    # Unit, Security and the Vulnerability gate it runs on every event, a
+    # push to main included (merge conflicts, new advisories; E-072).
     needs: select
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' }}
     name: Lint and types
@@ -498,7 +490,7 @@ jobs:
 
   surveys:
     # Legs of survey shards, the same leonaid command as locally (decision
-    # E-027). Selected after the merge, with full-ci and nightly
+    # E-027). Selected by the changed paths, with full-ci and nightly
     # (tools/ci/select_suites.py, flag surveys); the survey-stack shards of a
     # leg share one stack, packed by SURVEY_SECONDS (E-069); the recovery
     # shards run only nightly and on dispatch, each in its own leg.
@@ -555,8 +547,8 @@ jobs:
   backup-recovery:
     # Full restore, upgrade rollback, the backup target, the first install,
     # the pilot paths and the SMTP relay modes: every command nightly and on
-    # dispatch; after the merge and with full-ci the commands whose own
-    # paths changed (tools/ci/select_suites.py RECOVERY_OWNERS, E-069).
+    # dispatch; on pull requests the commands whose inputs changed
+    # (tools/ci/select_suites.py RECOVERY_OWNERS, E-072).
     needs: select
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.recovery != '[]' }}
     name: Nightly backup / ${{ matrix.command }}
@@ -646,27 +638,6 @@ jobs:
             --selectable surveys=surveys \
             --selectable backup-recovery=recovery
           python3 tools/ci/gate.py "$@"
-      # A green pull-request run leaves its proof: the tree it tested and the
-      # suites it ran. The post-merge run of exactly this tree leaves those
-      # out (select-suites.yml, tools/ci/post_merge.py proof).
-      - name: Record the proved suites for the post-merge run
-        if: github.event_name == 'pull_request'
-        env:
-          PROVED: ${{ needs.select.outputs.proved }}
-        run: |
-          mkdir -p .artifacts/ci/proof
-          python3 tools/ci/post_merge.py record --tree "$(git rev-parse 'HEAD^{tree}')" \
-            --suites "$PROVED" > .artifacts/ci/proof/proof.json
-          cat .artifacts/ci/proof/proof.json
-      - name: Publish the proof
-        if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: ci-proof
-          path: .artifacts/ci/proof/proof.json
-          if-no-files-found: error
-          overwrite: true
-          retention-days: 14
 
   survey-gate:
     # Required check of the repository ruleset since before decision E-027;

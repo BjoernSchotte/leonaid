@@ -27,11 +27,6 @@ jobs:
   select:
     if: github.event.pull_request.draft != true
     uses: ./.github/workflows/select-suites.yml
-    # A called workflow may not request more than its caller grants
-    # (select-suites.yml and test-fixture.yml read the Actions API).
-    permissions:
-      actions: read
-      contents: read
 
   policy:
     name: Reject dependency drift
