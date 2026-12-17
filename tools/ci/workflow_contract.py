@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Check the stable, branch-protectable GitHub Actions job contract.
 
-Two tiers (decision E-018): pull requests run the fast tier
-tools/ci/select_suites.py selects (drafts nothing, stacks module-local
-suites only, the full-ci label everything); every push to main runs the
-post-merge tier (the heavy suites of the changed paths), the nightly run and
-dispatch run everything. One aggregate gate per workflow is the required
-check.
+Pull requests run every suite tools/ci/select_suites.py selects for their
+changed paths (decision E-072; drafts nothing, the full-ci label
+everything); a push to main runs Build and the stack-free checks, the
+nightly run and dispatch
+run everything. One aggregate gate per workflow is the required check.
 """
 
 from __future__ import annotations
@@ -68,14 +67,13 @@ E2E_SHARDS = (
 
 # Always-on jobs of ci.yml; the CI gate requires each. Build runs whenever
 # the selector succeeded (on main it writes the shared layer cache); the
-# checks run unless a pull-request proof of the same tree covers them
-# (select_suites.CHECKS, tools/ci/post_merge.py proof).
+# checks run on every event (select_suites.CHECKS).
 HEAVY_JOBS = ("build",)
 CHECK_JOBS = ("lint", "unit", "security", "vulnerability")
-# Workflows with a post-merge tier: every push to main runs the suites of the
-# paths changed since the last green run there (select-suites.yml
-# post-merge), a newer push cancels an older run, the watchdog reports a red
-# one, and adding the full-ci label runs the complete suite before the merge.
+# Workflows whose push to main runs no test suite (select-suites.yml
+# post-merge: the pull request ran them, E-072): runs on main are never
+# cancelled, the watchdog reports a red one, and the full-ci label runs the
+# complete suite before the merge.
 POST_MERGE = ("ci.yml",)
 # The ruleset still requires "Survey gate" (decision E-027): ci.yml's job
 # survey-gate mirrors the CI gate, which requires the survey shards.
@@ -189,9 +187,7 @@ def check(path: Path) -> list[str]:
             problems.append(f"Job missing: {job}")
     # Summaries have no test output; their matrix legs publish evidence.
     evidence_jobs = len(REQUIRED_JOBS - NO_EVIDENCE)
-    # The CI gate's ci-proof upload is no test evidence.
-    uploads = text.count("actions/upload-artifact@") - text.count("name: ci-proof")
-    if uploads < evidence_jobs:
+    if text.count("actions/upload-artifact@") < evidence_jobs:
         problems.append("Not every job publishes evidence artifacts.")
     if text.count("if: always()") < evidence_jobs:
         problems.append("Not every artifact upload also runs after failures.")
@@ -311,15 +307,6 @@ def check(path: Path) -> list[str]:
                 f"{job} must run whenever the selector succeeded and selected "
                 "the checks, and the CI gate must require it as selectable."
             )
-    if (
-        "python3 tools/ci/post_merge.py record" not in gate
-        or "name: ci-proof" not in gate
-        or "needs.select.outputs.proved" not in gate
-    ):
-        problems.append(
-            "ci.yml: the CI gate of a pull request must record its proof "
-            "(tools/ci/post_merge.py record, artifact ci-proof)."
-        )
     build = job_block(text, "build")
     if (
         "write: ${{ github.ref == 'refs/heads/main' && github.event_name != "
@@ -584,19 +571,21 @@ def check_nightly(text: str) -> list[str]:
         problems.append("ci.yml: nightly complete run (schedule) missing.")
     if len(re.findall(r"(?m)^    - cron: ", on)) != 1:
         problems.append(
-            "ci.yml: the nightly run is the only schedule; main is proven by the "
-            "post-merge runs."
+            "ci.yml: the nightly run is the only schedule; pull requests prove "
+            "their changes before the merge."
         )
     return problems
 
 
 def check_post_merge(text: str, name: str) -> list[str]:
-    """Every push to main runs the post-merge tier; a newer push cancels it."""
+    """Every push to main runs (Build, selector); only PR runs are cancelled."""
     problems: list[str] = []
     on = triggers(text)
     push = re.search(r"\n  push:\n    branches:\n((?:      - .*\n)+)", on + "\n")
     if not push or not re.search(r"(?m)^      - main$", push.group(1)):
-        problems.append(f"{name}: every push to main must run the post-merge tier.")
+        problems.append(
+            f"{name}: every push to main must run (Build writes the cache)."
+        )
     cancel = re.search(r"(?m)^  cancel-in-progress: (.*)$", text)
     if not cancel or cancel.group(1) != "${{ github.event_name == 'pull_request' }}":
         problems.append(
@@ -606,19 +595,18 @@ def check_post_merge(text: str, name: str) -> list[str]:
     select = job_block(text, "select")
     if (
         "post-merge: true" not in select
-        or "actions: read" not in select
         or "uses: ./.github/workflows/select-suites.yml" not in select
     ):
         problems.append(
-            f"{name}: the selector must diff a push since the last green run "
-            "(select-suites.yml post-merge: true, actions: read)."
+            f"{name}: a push to main must run no test suite "
+            "(select-suites.yml post-merge: true)."
         )
     return problems
 
 
 # Reusable workflows that call the Actions API: a called workflow's own
 # top-level permissions cap what its caller grants.
-ACTIONS_READ = ("select-suites.yml", "test-fixture.yml")
+ACTIONS_READ = ("test-fixture.yml",)
 
 
 def check_actions_read(root: Path) -> list[str]:

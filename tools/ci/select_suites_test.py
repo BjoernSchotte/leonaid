@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prove the suite selection (fast, post-merge, full) against real paths."""
+"""Prove the suite selection (pull request, post-merge, full, nightly) against real paths."""
 
 from __future__ import annotations
 
@@ -28,19 +28,22 @@ def expect(condition: bool, message: str) -> None:
 
 
 def pr(*paths: str) -> s.Selection:
+    """A pull request: every suite its changed paths select (E-072)."""
     return s.select("pull_request", list(paths))
 
 
-def post(*paths: str) -> s.Selection:
-    """The post-merge run on main: what the paths select since the last green."""
-    return s.select("push", list(paths))
+def post_merge() -> s.Selection:
+    """The push to main after a merge (ci.yml select-suites post-merge)."""
+    return s.select("push", [], post_merge=True)
 
 
 def broad(selection: s.Selection, *owners: str, seed: bool = False) -> bool:
-    """Post-merge, shared: non-E2E suites (E-042 seed-reset), smoke, leaves."""
+    """Shared paths: non-E2E suites (E-042 seed-reset), smoke, mapped leaves;
+    recovery proofs come on top by their own paths."""
     base = s.everything_but_e2e() - (set() if seed else {"integration:seed-reset"})
     smoke = set() if set(owners) >= set(s.E2E_SHARDS) else {s.SMOKE}
-    return not selection.full and selection.suites == base | smoke | s.e2e(*owners)
+    stack = {x for x in selection.suites if not x.startswith("recovery:")}
+    return not selection.full and stack == base | smoke | s.e2e(*owners)
 
 
 def full(selection: s.Selection) -> bool:
@@ -55,7 +58,7 @@ def flat(selection: s.Selection) -> dict[str, Any]:
     raw = {
         k: json.loads(v)
         for k, v in selection.outputs().items()
-        if k not in ("reason", "tier", "proved")
+        if k not in ("reason", "tier")
     }
     for key in BINNED:
         raw[key] = [shard for leg in raw[key] for shard in leg["shards"].split()]
@@ -63,12 +66,7 @@ def flat(selection: s.Selection) -> dict[str, Any]:
 
 
 def outputs(*paths: str) -> dict[str, Any]:
-    """Post-merge outputs: the mapping of the paths, before the tier split."""
-    return flat(post(*paths))
-
-
-def fast(*paths: str) -> dict[str, Any]:
-    """Pull-request (fast tier) outputs."""
+    """Pull-request outputs of the paths."""
     return flat(pr(*paths))
 
 
@@ -160,39 +158,44 @@ def case_labels(script: Path) -> set[str]:
     return labels
 
 
-def fast_of(selection: s.Selection) -> bool:
-    """A fast-tier selection: no browser, acceptance or unmapped stack suite."""
-    return selection.tier == "fast" and not any(
-        s.is_heavy(suite) for suite in selection.suites
-    )
-
-
 def main() -> int:
-    # Schedules, dispatch and a push without a diff run everything.
+    # Schedules, dispatch and a push without post-merge (pins.yml) run
+    # everything.
     for event in ("push", "schedule", "workflow_dispatch"):
         selection = s.select(event, [])
         expect(full(selection), f"{event} without a diff must select everything")
     for event in ("schedule", "workflow_dispatch"):
         expect(full(s.select(event, ["README.md"])), f"{event} ignores paths")
+    # E-072: the push to main after a merge runs no test suite; its pull
+    # request ran them. Build and the stack-free checks still run.
+    merged = post_merge()
+    merged_out = merged.outputs()
+    expect(
+        merged.suites == frozenset()
+        and not merged.full
+        and merged.tier == "post-merge"
+        and merged_out["checks"] == "true"
+        and json.loads(merged_out["recovery"]) == []
+        and json.loads(merged_out["survey_legs"]) == []
+        and all(json.loads(merged_out[k]) == [] for k in BINNED)
+        and not any(json.loads(merged_out[flag]) for flag in s.FLAGS),
+        f"the push after a merge runs no suite: {merged_out}",
+    )
+    expect(
+        s.select("push", ["brand-new/thing.py"], post_merge=True).suites == frozenset(),
+        "the post-merge push ignores paths",
+    )
     # No readable diff is never an excuse to skip.
     expect(full(pr()), "an empty PR diff must select everything")
-    # Post-merge: unknown paths select every non-E2E suite plus smoke.
+    expect(pr("README.md").outputs()["checks"] == "true", "a PR always runs checks")
+    # Unknown paths select every non-E2E suite plus smoke, before the merge.
     for path in (
         "brand-new/thing.py",
         "tools/new_module/test.sh",
         "apps/web/src/app.tsx",
     ):
-        expect(broad(post(path)), f"unmapped {path}: all non-E2E suites plus smoke")
-        quick = pr(path)
-        expect(
-            fast_of(quick)
-            and set(quick.integration_units()) <= {"api-contract"}
-            and quick.deferred
-            >= s.everything_but_e2e()
-            - {"api", "pins", "integration:api-contract", "integration:seed-reset"},
-            f"unmapped {path}: the PR runs the fast tier only, "
-            f"the rest after the merge: {sorted(quick.suites)}",
-        )
+        expect(broad(pr(path)), f"unmapped {path}: all non-E2E suites plus smoke")
+        expect(pr(path).tier == "pr", f"unmapped {path}: pull-request tier")
     # Shared infrastructure: every non-E2E suite plus smoke, E2E only mapped.
     for path in (
         ".github/workflows/ci.yml",
@@ -223,10 +226,9 @@ def main() -> int:
     ):
         owners = s.e2e_owners(path, ROOT) or set()
         expect(
-            broad(post(path), *owners, seed=s.matches(path, s.SEED_RESET_PATHS)),
+            broad(pr(path), *owners, seed=s.matches(path, s.SEED_RESET_PATHS)),
             f"shared {path}: all non-E2E suites, smoke, mapped leaves {owners}",
         )
-        expect(fast_of(pr(path)), f"shared {path}: fast tier only before the merge")
     # Documentation-only PRs run no stack suite at all.
     docs_paths = (
         "apps/docs/src/content/docs/en/user/how-to/plan-tasks.md",
@@ -235,39 +237,41 @@ def main() -> int:
         "tools/delivery/README.md",
         "README.md",
     )
-    for docs in (outputs(*docs_paths), fast(*docs_paths)):
-        expect(
-            docs["integration"] == []
-            and docs["e2e"] == []
-            and docs["emdash"] == []
-            and not any(docs[flag] for flag in s.FLAGS),
-            f"docs-only change selected stack suites: {docs}",
-        )
+    docs = outputs(*docs_paths)
+    expect(
+        docs["integration"] == []
+        and docs["e2e"] == []
+        and docs["emdash"] == []
+        and docs["recovery"] == []
+        and not any(docs[flag] for flag in s.FLAGS),
+        f"docs-only change selected stack suites: {docs}",
+    )
     # Module-local changes stay local.
     tasks = outputs(
         "src/leonaid/modules/tasks/api.py", "tests/e2e/tasks-views.spec.mjs"
     )
+    # E-072: the PR runs its E2E leaf before the merge.
     expect(tasks["e2e"] == ["tasks"], f"tasks module: {tasks}")
     expect(
-        tasks["integration"] == ["schema", "api-contract"] and tasks["emdash"] == [],
-        f"tasks module: its server contracts run in schema: {tasks}",
-    )
-    expect(tasks["api"] is True and tasks["surveys"] is False, f"tasks module: {tasks}")
-    quick_tasks = fast(
-        "src/leonaid/modules/tasks/api.py", "tests/e2e/tasks-views.spec.mjs"
+        sorted(tasks["integration"]) == ["api-contract", "policy", "schema"]
+        and tasks["emdash"] == [],
+        f"tasks module: schema contracts, the API and policy contracts: {tasks}",
     )
     expect(
-        quick_tasks["e2e"] == [] and quick_tasks["api"] is True,
-        f"tasks module, fast tier: API contract yes, E2E after the merge: {quick_tasks}",
+        tasks["api"] is True and tasks["surveys"] is False and tasks["recovery"] == [],
+        f"tasks module: {tasks}",
     )
     delivery = outputs("tools/delivery/foundation.py")
     expect(
         delivery["integration"] == ["delivery"] and delivery["e2e"] == [],
         f"delivery: {delivery}",
     )
+    # The regression of 2026-12-15: a Leitsystem spec change runs its leaf
+    # on the pull request, not only after the merge.
+    leitsystem = outputs("tests/e2e/ui-system.spec.mjs")
     expect(
-        fast("tools/delivery/foundation.py")["integration"] == ["delivery"],
-        "a specifically mapped short Integration shard runs before the merge",
+        leitsystem["e2e"] == ["leitsystem-ui"] and leitsystem["integration"] == [],
+        f"ui-system spec: the leitsystem-ui leaf before the merge: {leitsystem}",
     )
     # The delivery UI and its component tests select the invoices leaf, plus
     # the API contract its path filter (API_PATHS) always adds.
@@ -283,7 +287,7 @@ def main() -> int:
             ui["e2e"] == ["invoices"]
             and ui["integration"] == ["api-contract"]
             and ui["emdash"] == []
-            and not post(path).full,
+            and not pr(path).full,
             f"delivery UI {path}: the invoices leaf only: {ui}",
         )
     # "Meine Tour" and the offline queue also select the offline journey.
@@ -293,7 +297,7 @@ def main() -> int:
     ):
         tour = outputs(path)
         expect(
-            sorted(tour["e2e"]) == ["invoices", "pwa-offline"] and not post(path).full,
+            sorted(tour["e2e"]) == ["invoices", "pwa-offline"] and not pr(path).full,
             f"Meine Tour {path}: invoices and pwa-offline: {tour}",
         )
     for path in (
@@ -304,7 +308,7 @@ def main() -> int:
         offline = outputs(path)
         expect(
             sorted(offline["e2e"]) == ["pwa-offline", "pwa-offline-webkit"]
-            and not post(path).full,
+            and not pr(path).full,
             f"offline UI {path}: the offline leaves: {offline}",
         )
     # The PWA shell, service worker and offline page: the PWA leaves.
@@ -316,7 +320,7 @@ def main() -> int:
     ):
         pwa = outputs(path)
         expect(
-            sorted(pwa["e2e"]) == sorted(s.PWA) and not post(path).full,
+            sorted(pwa["e2e"]) == sorted(s.PWA) and not pr(path).full,
             f"PWA app {path}: the PWA leaves: {pwa}",
         )
     flags = outputs("packages/features/src/feature-flags/openfeature-provider.tsx")
@@ -329,7 +333,7 @@ def main() -> int:
         sorted(public["e2e"])
         == ["identity", "membership", "public-catalog", "public-orders"]
         and public["emdash"] == []
-        and not post("apps/public/src/components/PublicOrder.astro").full,
+        and not pr("apps/public/src/components/PublicOrder.astro").full,
         f"public site: its leaves, no EmDash: {public}",
     )
     intro = outputs("apps/public/src/components/KrapfentaxiIntro.astro")
@@ -361,18 +365,10 @@ def main() -> int:
         and campaign["api"] is False,
         f"campaign site must not start Core suites: {campaign}",
     )
-    expect(
-        fast("apps/campaign-site/emdash-editor-patch.mjs")["emdash"] == [],
-        "EmDash proofs run after the merge",
-    )
     surveys = outputs(
         "packages/surveys/src/index.ts", "tests/e2e/surveys-editor.spec.mjs"
     )
     expect(surveys["surveys"] is True and surveys["e2e"] == [], f"surveys: {surveys}")
-    expect(
-        fast("packages/surveys/src/index.ts")["surveys"] is False,
-        "survey shards run after the merge",
-    )
     # Cross-suite helpers select every suite that imports them.
     orders = outputs("tools/public_orders/contract.py")
     expect(
@@ -386,60 +382,35 @@ def main() -> int:
         f"identity: {identity}",
     )
     # Formerly path-filtered workflows keep their historical filters.
-    for view in (outputs, fast):
-        expect(
-            view("infra/security/vulnerability-allowlist.json")["pins"] is True,
-            "pins filter",
-        )
-        expect(view("tools/openapi/generate.py")["api"] is True, "API filter")
-        expect(
-            view("tests/unit/test_x.py")["api"] is True, "API filter keeps tests/unit"
-        )
-        expect(view("tests/unit/test_x.py")["e2e"] == [], "unit tests run no stack")
-    # The post-merge run on main ignores the base branch; no diff: complete.
     expect(
-        broad(s.select("push", ["brand-new/thing.py"], "md/stage2c"))
-        and s.select("push", [], "x").full
-        and s.select("push", ["README.md"]).tier == "post-merge",
-        "push diffs since the last green run",
+        outputs("infra/security/vulnerability-allowlist.json")["pins"] is True,
+        "pins filter",
     )
+    expect(outputs("tools/openapi/generate.py")["api"] is True, "API filter")
+    expect(
+        outputs("tests/unit/test_x.py")["api"] is True, "API filter keeps tests/unit"
+    )
+    expect(outputs("tests/unit/test_x.py")["e2e"] == [], "unit tests run no stack")
     # A pull request into another branch runs like one into main.
     expect(
         s.select("pull_request", ["tools/delivery/x.py"], "md/stage2c").suites
         == s.select("pull_request", ["tools/delivery/x.py"], "main").suites,
         "no stacked tier",
     )
-    # Fast Integration legs: a selected unit is never dropped for the budget;
-    # a long one gets a leg of its own.
-    for shard in s.INTEGRATION_SECONDS:
-        legs = s.fast_pack([shard], s.INTEGRATION_SECONDS)
-        expect(legs == [[shard]], f"fast leg for {shard}")
-    every = [*s.INTEGRATION_SHARDS, "contract"]
-    legs = s.fast_pack(every, s.INTEGRATION_SECONDS)
-    expect(
-        all(
-            len(leg) == 1
-            or sum(s.INTEGRATION_SECONDS[x] for x in leg) <= s.FAST_LEG_SECONDS
-            for leg in legs
-        )
-        and sorted(x for leg in legs for x in leg) == sorted(every),
-        f"fast legs keep the budget and lose nothing: {legs}",
-    )
     core = pr("tools/core/smoke.py")
     expect(
-        core.integration_units() == ["seed-reset"]
-        and "integration:seed-reset" not in core.deferred,
-        f"a long shard still runs before the merge: {core.integration_bins()}",
+        core.integration_units() == ["seed-reset"],
+        f"a long shard runs before the merge: {core.integration_bins()}",
     )
     # Every Integration unit selected (tools/ci/integration.sh): nothing is
-    # dropped, and the fast legs stay within MAX_BINS (runner budget).
+    # dropped, and the legs stay within MAX_BINS (runner budget).
     wide = pr("tools/ci/integration.sh")
     wide_bins = wide.integration_bins()
     expect(
         len(wide_bins) <= s.MAX_BINS["integration"]
         and sorted(x for leg in wide_bins for x in leg)
         == sorted(wide.integration_units()),
-        f"fast legs are capped and lose nothing: {wide_bins}",
+        f"legs are capped and lose nothing: {wide_bins}",
     )
     # The API contract rides in an Integration leg whenever its filter matches.
     api = pr("tools/openapi/generate.py")
@@ -447,8 +418,8 @@ def main() -> int:
         "api-contract" in api.integration_units(),
         f"the API filter runs the contract leg: {api.integration_bins()}",
     )
-    # E-019: the authorization negative contract stays before the merge for
-    # every change that reaches what it guards, in a leg of its own.
+    # E-019: the authorization negative contract runs before the merge for
+    # every change that reaches what it guards.
     for path in (
         "tools/policy/contract.py",
         "tools/sessions/test.sh",
@@ -466,16 +437,13 @@ def main() -> int:
     ):
         guarded = pr(path)
         expect(
-            guarded.integration_bins()[:1] == [["policy"]]
-            and "integration:policy" not in guarded.deferred,
-            f"{path}: Integration / policy must run before the merge, alone: "
+            "policy" in guarded.integration_units(),
+            f"{path}: Integration / policy must run before the merge: "
             f"{guarded.integration_bins()}",
         )
     for path in (
-        "apps/web/src/app.tsx",
         "tools/storage/test.sh",
         "README.md",
-        ".github/workflows/ci.yml",
         "packages/features/src/tasks/x.tsx",
     ):
         expect(
@@ -490,14 +458,14 @@ def main() -> int:
         "src/leonaid/application/legal_configuration.py",
     ):
         expect(
-            ["privacy"] in pr(path).integration_bins(),
+            "privacy" in pr(path).integration_units(),
             f"{path}: Integration / privacy must run before the merge: "
             f"{pr(path).integration_bins()}",
         )
-    combined = pr("src/leonaid/domain/sessions.py", "tools/delivery/foundation.py")
+    combined = pr("tools/sessions/test.sh", "tools/delivery/foundation.py")
     expect(
-        combined.integration_bins() == [["policy"], ["api-contract", "delivery"]],
-        f"the required leg comes on top of the fast legs: {combined.integration_bins()}",
+        {"policy", "delivery"} <= set(combined.integration_units()),
+        f"a required proof comes on top of the mapped shards: {combined.integration_bins()}",
     )
     openapi = pr("tools/openapi/generate.py")
     expect(
@@ -581,24 +549,20 @@ def main() -> int:
             bool(mapped) or neutral,
             f"{relative} maps to no E2E leaf and is not in E2E_NEUTRAL",
         )
-    # A graph hit adds exactly its leaves after the merge; the smoke leg
+    # A graph hit adds exactly its leaves on the pull request; the smoke leg
     # runs alone.
-    invoice_push = s.select(
-        "push", ["src/leonaid/application/invoices.py"], "main", root=ROOT
+    invoice_pr = s.select(
+        "pull_request", ["src/leonaid/application/invoices.py"], "main", root=ROOT
     )
-    legs = json.loads(invoice_push.outputs()["e2e"])
+    legs = json.loads(invoice_pr.outputs()["e2e"])
     expect(legs[-1]["shards"] == s.SMOKE, f"smoke leg last and alone: {legs}")
     expect(
         all(s.SMOKE not in leg["shards"].split() for leg in legs[:-1]),
         f"the smoke leg is never packed with leaves: {legs}",
     )
-    invoice_pr = s.select(
-        "pull_request", ["src/leonaid/application/invoices.py"], "main", root=ROOT
-    )
     expect(
-        json.loads(invoice_pr.outputs()["e2e"]) == []
-        and {"e2e:invoices", s.SMOKE} <= invoice_pr.deferred,
-        f"a pull request defers its E2E leaves: {sorted(invoice_pr.deferred)}",
+        {"e2e:invoices", s.SMOKE} <= invoice_pr.suites,
+        f"a pull request runs its E2E leaves and smoke: {sorted(invoice_pr.suites)}",
     )
     # The full-ci label runs the complete suite before the
     # merge: every leaf, no smoke leg, every heavy suite.
@@ -618,8 +582,8 @@ def main() -> int:
     for labels, want_tier in (
         ("full-ci", "full"),
         ("x,full-ci", "full"),
-        ("full-e2e", "fast"),
-        ("x", "fast"),
+        ("full-e2e", "pr"),
+        ("x", "pr"),
     ):
         expect(
             label_tier(labels) == want_tier,
@@ -637,7 +601,7 @@ def main() -> int:
             "a complete run needs no smoke leg",
         )
     # Docs-only changes still start no stack suite, not even smoke.
-    for selection in (pr("README.md"), post("README.md")):
+    for selection in (pr("README.md"), post_merge()):
         expect(
             json.loads(selection.outputs()["e2e"]) == [],
             "docs-only change runs no smoke leg",
@@ -727,14 +691,14 @@ def main() -> int:
     # run 42569824316 ran 27 jobs at once without queueing.
     expect(total <= 17, f"a complete run must stay at 17 stack legs or fewer: {total}")
     # A small PR packs into one leg; packing is deterministic.
-    small = post("tools/inbox/test.sh", "tools/tasks/test.sh")
+    small = pr("tools/inbox/test.sh", "tools/tasks/test.sh")
     legs = json.loads(small.outputs()["e2e"])
     expect(
         len(legs) == 1 and set(legs[0]["shards"].split()) == {"inbox", "tasks"},
         f"two small leaves must share one leg: {legs}",
     )
     expect(
-        small.outputs() == post("tools/tasks/test.sh", "tools/inbox/test.sh").outputs(),
+        small.outputs() == pr("tools/tasks/test.sh", "tools/inbox/test.sh").outputs(),
         "packing must not depend on path order",
     )
     expect(s.pack([], s.E2E_SECONDS, 4) == [], "nothing selected packs to no leg")
@@ -818,9 +782,9 @@ def main() -> int:
         "full-ci runs the survey legs without the nightly shards",
     )
     expect(
-        json.loads(pr("src/leonaid/modules/surveys/x.py").outputs()["survey_legs"])
-        == [],
-        "the fast tier runs no survey leg",
+        len(json.loads(pr("src/leonaid/modules/surveys/x.py").outputs()["survey_legs"]))
+        == s.MAX_BINS["surveys"],
+        "a survey change runs the survey legs before the merge",
     )
     cli = (ROOT / "leonaid").read_text(encoding="utf-8")
     body = cli.split("test_surveys() {\n")[1].split("\n}\n")[0]
@@ -833,8 +797,8 @@ def main() -> int:
             f"./leonaid test-surveys does not know the shard {shard}",
         )
 
-    # Recovery proofs: nightly every command; after the merge and with
-    # full-ci the commands whose own paths changed; never in the fast tier.
+    # Recovery proofs: nightly every command; on a pull request and with
+    # full-ci the commands whose operator inputs changed (E-072).
     def commands(selection: s.Selection) -> list[str]:
         result: list[str] = json.loads(selection.outputs()["recovery"])
         return result
@@ -845,20 +809,20 @@ def main() -> int:
             f"{event} runs every recovery command",
         )
     expect(commands(s.select("push", [])) == [], "a complete push leaves them nightly")
-    narrow = post("tools/pilot_import/importer.py")
+    narrow = pr("tools/pilot_import/importer.py")
     expect(
         commands(narrow) == ["test-pilot-import"]
         and stack_suites(flat(narrow)) == {key: [] for key in BINNED},
         f"an operator tool runs only its own proof: {sorted(narrow.suites)}",
     )
-    broad_tool = post("tools/pilot_deployment/doctor.py")
+    broad_tool = pr("tools/pilot_deployment/doctor.py")
     expect(
-        commands(broad_tool) == ["test-pilot-deployment"]
+        commands(broad_tool) == ["test-pilot-deployment", "test-pilot-install"]
         and "surveys" in broad_tool.suites,
-        "a shared pilot tool keeps the broad selection and adds its proof",
+        "a shared pilot tool keeps the broad selection and adds its proofs",
     )
     expect(
-        commands(post("tools/backup/test.sh"))
+        commands(pr("tools/backup/test.sh"))
         == [
             "test-backup",
             "test-upgrade",
@@ -869,15 +833,55 @@ def main() -> int:
         "every proof that reads tools/backup runs",
     )
     expect(
-        commands(pr("tools/upgrade/upgrade.sh")) == []
-        and "recovery:test-upgrade" in pr("tools/upgrade/upgrade.sh").deferred,
-        "the fast tier defers the recovery proofs",
+        commands(pr("tools/upgrade/upgrade.sh"))
+        == ["test-upgrade", "test-pilot-release"],
+        "a pull request runs the recovery proofs of its paths before the merge",
     )
     expect(
         commands(s.select("pull_request", ["tools/upgrade/upgrade.sh"], full_ci=True))
         == ["test-upgrade", "test-pilot-release"],
         "full-ci runs the recovery proofs of the changed paths",
     )
+    # The operator path set, derived from what each proof script runs.
+    for path, proofs in (
+        ("infra/compose/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
+        ("infra/pilot/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
+        (
+            "infra/upgrade/maintenance.sh",
+            ["test-upgrade", "test-pilot-deployment", "test-pilot-install"],
+        ),
+        ("infra/locks/images.env", ["test-upgrade"]),
+        ("infra/locks/external-systems.lock", ["test-upgrade"]),
+        (
+            "infra/backup/cms-operators.yml",
+            ["test-backup", "test-pilot-deployment", "test-pilot-install"],
+        ),
+        (
+            "specs/leonaid-pilot/DECISIONS.md",
+            ["test-pilot-deployment", "test-pilot-install"],
+        ),
+        ("infra/observability/pilot/rules.yml", ["test-pilot-install"]),
+        ("tools/proxy/caddyfiles.py", ["test-pilot-install"]),
+        ("tools/mail_relay/contract.py", ["test-mail-relay"]),
+    ):
+        expect(
+            commands(pr(path)) == proofs, f"{path}: {commands(pr(path))} != {proofs}"
+        )
+    # What the stack suites of the same pull request prove (every proof
+    # builds the images from HEAD), and the dev Compose files, start none.
+    for path in (
+        "migrations/versions/0052_x.py",
+        "src/leonaid/platform/http.py",
+        "apps/web/src/app.tsx",
+        "infra/compose/Dockerfile.core",
+        "infra/compose/start-api.sh",
+        "infra/locks/browser-artifacts.lock",
+        "infra/restic/image/Dockerfile",
+        "tools/testing/shared_stack.py",
+        ".github/workflows/ci.yml",
+        "package.json",
+    ):
+        expect(commands(pr(path)) == [], f"{path} must not start a recovery proof")
     expect(
         set(s.RECOVERY_OWNERS) == set(s.RECOVERY_COMMANDS),
         "RECOVERY_OWNERS must name every recovery command",
@@ -889,53 +893,126 @@ def main() -> int:
         )
         for pattern in patterns:
             expect(
-                (ROOT / pattern.removesuffix("/**")).is_dir(),
+                (ROOT / pattern.removesuffix("/**")).exists(),
                 f"RECOVERY_OWNERS[{command!r}]: {pattern} matches nothing",
             )
+    for command in s.CLI_PROOFS:
+        expect(command in s.RECOVERY_COMMANDS, f"CLI_PROOFS: unknown {command}")
 
-    # Proof reuse: a push whose tree a green pull-request run tested leaves
-    # out what that run proved, the always-on checks included.
-    fast_run = pr("src/leonaid/modules/tasks/service.py")
-    proved = frozenset(fast_run.outputs()["proved"].split(","))
-    expect(
-        s.CHECKS in proved and fast_run.outputs()["checks"] == "true",
-        "a pull-request run always runs and proves the checks",
-    )
-    reused = s.select("push", ["src/leonaid/modules/tasks/service.py"], proved=proved)
-    expect(
-        reused.suites == post("src/leonaid/modules/tasks/service.py").suites - proved
-        and reused.outputs()["checks"] == "false"
-        and reused.tier == "post-merge",
-        f"post-merge leaves out what the fast tier proved: {sorted(reused.suites)}",
-    )
-    complete_pr = frozenset(
-        s.select("pull_request", ["x.py"], full_ci=True).outputs()["proved"].split(",")
-    )
-    for paths in ([], ["brand-new/thing.py"], ["src/leonaid/platform/x.py"]):
-        nothing = s.select("push", paths, proved=complete_pr)
-        expect(
-            nothing.suites == frozenset()
-            and not nothing.full
-            and nothing.outputs()["checks"] == "false"
-            and all(json.loads(nothing.outputs()[k]) == [] for k in BINNED),
-            f"a full-ci proof of the same tree leaves nothing for {paths}: "
-            f"{sorted(nothing.suites)}",
+    # The leonaid CLI: only a change in an operator function or command arm
+    # starts the proofs that drive those commands.
+    old = "\n".join(
+        (
+            "#!/bin/sh",  # 1
+            "compose() {",  # 2
+            "  docker compose",  # 3
+            "}",  # 4
+            "pilot_deploy() {",  # 5
+            "  compose up",  # 6
+            "}",  # 7
+            'case "$1" in',  # 8
+            "  check)",  # 9
+            "    check_all",  # 10
+            "    ;;",  # 11
+            "  pilot-install|pilot-x)",  # 12
+            "    pilot_install",  # 13
+            "    ;;",  # 14
+            "esac",  # 15
+            "pilot_release_migrate() (",  # 16
+            "  set -eu",  # 17
+            ")",  # 18
+            "usage() {",  # 19
+            "  echo usage",  # 20
+            "}",  # 21
         )
-    leaves_only = frozenset(s.e2e(*s.E2E_SHARDS))
-    expect(
-        s.SMOKE
-        not in s.select("push", ["brand-new/thing.py"], proved=leaves_only).suites,
-        "proved E2E leaves make the smoke leg redundant",
     )
-    for event in ("pull_request", "schedule", "workflow_dispatch"):
-        ignored = s.select(event, ["src/leonaid/x.py"], proved=complete_pr)
-        expect(
-            not ignored.proved and ignored.outputs()["checks"] == "true",
-            f"{event}: a proof never shrinks the run",
+    units = s.shell_units(old)
+    expect(
+        units[3] == "compose"
+        and units[6] == "pilot_deploy"
+        and units[8] == ""
+        and units[10] == "check"
+        and units[13] == "pilot-install|pilot-x"
+        and units[17] == "pilot_release_migrate"
+        and units[18] == "pilot_release_migrate"
+        and units[20] == "usage",
+        f"shell units by line: {units}",
+    )
+    for diff, touched in (
+        ("@@ -3 +3 @@\n-  docker compose\n+  docker compose -p x\n", {"compose"}),
+        ("@@ -6,0 +7 @@\n+  echo deploy\n", {"pilot_deploy"}),
+        ("@@ -10 +9,0 @@\n-    check_all\n", {"check"}),
+        ("@@ -13 +13 @@\n", {"pilot-install|pilot-x"}),
+        ("@@ -17 +17 @@\n", {"pilot_release_migrate"}),
+    ):
+        new = (
+            old
+            if "+7 " not in diff
+            else old.replace("  compose up\n", "  compose up\n  echo deploy\n")
         )
-    with contextlib.redirect_stdout(io.StringIO()):
-        status = s.main(["--event", "push", "--proved", "checks,golden"])
-    expect(status == 0, "the CLI accepts --proved")
+        units_got = set(s.changed_units(old, new, diff))
+        expect(
+            units_got == touched, f"changed units of {diff!r}: {units_got} != {touched}"
+        )
+    # The real CLI: every line inside a top-level function definition (brace
+    # or subshell body) belongs to that function.
+    cli_lines = cli.splitlines()
+    cli_units_by_line = s.shell_units(cli)
+    opener = re.compile(r"^([A-Za-z_]\w*)\(\)\s*([({])")
+    functions = 0
+    for number, line in enumerate(cli_lines, start=1):
+        found = opener.match(line)
+        if not found:
+            continue
+        functions += 1
+        closer = "}" if found.group(2) == "{" else ")"
+        end = next(
+            i for i in range(number, len(cli_lines) + 1) if cli_lines[i - 1] == closer
+        )
+        function_units = set(cli_units_by_line[number : end + 1])
+        expect(
+            function_units == {found.group(1)},
+            f"leonaid {found.group(1)}() lines {number}-{end}: units {function_units}",
+        )
+    expect(functions >= 100, f"leonaid: only {functions} functions found")
+    expect(
+        cli_units_by_line[cli_lines.index("pilot_release_migrate() (") + 2]
+        == "pilot_release_migrate",
+        "a subshell-bodied operator function is its own unit",
+    )
+    for unit, ops in (
+        ("pilot_deploy", True),
+        ("pilot-install|pilot-x", True),
+        ("upgrade_release", True),
+        ("upgrade", True),
+        ("crm-admin", True),
+        ("backup", True),
+        ("restore", True),
+        ("compose", False),
+        ("check", False),
+        ("test-pilot-install", False),
+        ("test-backup", False),
+        ("repair_crm_match_keys", False),
+        ("", False),
+    ):
+        expect(s.ops_unit(unit) == ops, f"ops_unit({unit!r}) must be {ops}")
+    dev_cli = s.select("pull_request", ["leonaid"], cli_units=frozenset({"check"}))
+    expect(
+        commands(dev_cli) == [] and broad(dev_cli),
+        f"a dev CLI change is shared infrastructure without operator proofs: "
+        f"{commands(dev_cli)}",
+    )
+    ops_cli = s.select(
+        "pull_request", ["leonaid"], cli_units=frozenset({"check", "pilot_deploy"})
+    )
+    expect(
+        commands(ops_cli) == list(s.CLI_PROOFS),
+        f"an operator CLI change runs the pilot proofs: {commands(ops_cli)}",
+    )
+    expect(
+        commands(pr("leonaid")) == list(s.CLI_PROOFS),
+        "an unknown CLI diff (paths only) runs the pilot proofs",
+    )
 
     if FAILURES:
         for failure in FAILURES:

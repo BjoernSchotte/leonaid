@@ -1,33 +1,26 @@
 #!/usr/bin/env python3
 """Select the expensive CI suites a run has to execute.
 
-Two tiers (decision E-018; there is no merge queue: GitHub offers none for a
-personal-account repository):
+One test tier before the merge (decision E-072, replacing the fast and
+post-merge tiers of E-018/E-019; there is no merge queue: GitHub offers none
+for a personal-account repository):
 
-* ``pull_request`` into main, the **fast tier** (the required gates, about
-  five minutes): the always-on jobs (lint/types, unit, build, security,
-  vulnerability gate, docs) plus the API contract and pins workflows when
-  their path filters match, plus the Integration shards and the Contract
-  job that a *specific* rule maps, packed into legs of ``FAST_LEG_SECONDS``
-  (a longer unit gets a leg of its own; nothing selected is dropped). E2E leaves, the smoke leg, EmDash proofs, the
-  Golden Journey and the survey shards never run here (``deferred``).
+* ``pull_request`` into main: the always-on checks (lint/types, unit, build,
+  security, vulnerability gate, docs) plus every suite the changed paths
+  select: stack suites by their inputs, E2E leaves by module paths, specs and
+  the reverse import graph (``e2e_owners``), for shared infrastructure and
+  unmapped paths every non-E2E suite plus the short ``smoke`` leg (login, one
+  list view, one public order), the security proofs of ``REQUIRED_PROOFS``
+  (E-019) and the backup, upgrade and pilot proofs whose inputs changed
+  (``RECOVERY_OWNERS``). Shards are bin-packed into parallel legs.
 * ``pull_request`` with the ``full-ci`` label: the complete suite, every
-  E2E leaf included, before the merge (migrations, security, large rewrites).
-* ``push`` to main, the **post-merge tier**: the suites the changed paths
-  select since the last green run on main (``--base``), as the pull request
-  tier selected them before E-018: stack suites by their inputs, E2E leaves
-  by module paths, specs and the reverse import graph (``e2e_owners``), and
-  for shared infrastructure and unmapped paths every non-E2E suite plus the
-  short ``smoke`` leg (login, one list view, one public order). Without a
-  readable diff: the complete suite.
-* nightly ``schedule``, ``workflow_dispatch``, ``push`` without a diff
-  (probe branch): everything, including every E2E leaf.
-
-Proof reuse (``--proved``): a push to main whose tree is exactly the tree a
-green pull-request run tested leaves out the suites that run already proved
-(``tools/ci/post_merge.py proof``), the always-on checks (``CHECKS``)
-included. Identical files are identical inputs; the nightly complete run
-still repeats everything. Without a matching proof nothing is left out.
+  E2E leaf included, plus the recovery proofs of the changed paths.
+* ``push`` to main: no stack suite. The pull request proved its selection
+  before the merge; Build (it writes the shared layer cache) and the
+  stack-free checks (lint/types, unit, security, vulnerability gate) run.
+* nightly ``schedule`` and ``workflow_dispatch``: everything, every E2E leaf,
+  the nightly survey shards and every recovery proof. The nightly run also
+  catches what two pull requests merged against an older main break together.
 
 Each changed path is matched against ``RULES``; the first matching rule wins.
 A path that no rule matches selects every non-E2E suite, so a new directory
@@ -95,8 +88,8 @@ E2E_SHARDS = (
     "operations",
     "invoice-flows",
 )
-# Survey shards (./leonaid test-surveys): the flag ``surveys`` selects them,
-# after the merge, with full-ci and nightly. The survey-stack shards of a leg
+# Survey shards (./leonaid test-surveys): the flag ``surveys`` selects them
+# on pull requests by their paths, with full-ci and nightly. The survey-stack shards of a leg
 # share one stack; the nightly recovery shards run only on schedule and
 # dispatch, each in a leg of its own.
 SURVEY_SHARDS = (
@@ -124,10 +117,13 @@ EMDASH_GROUPS = (
     "static",
 )
 # Backup, recovery and pilot proofs (ci.yml job backup-recovery, one
-# ./leonaid command each). Every one runs nightly and on dispatch; after the
-# merge and with full-ci a command runs when a path it owns changed
-# (RECOVERY_OWNERS, E-069). They are not part of everything(): shared
-# infrastructure leaves them to the nightly run.
+# ./leonaid command each; the three longest take 17-27 minutes). Every one
+# runs nightly and on dispatch; a pull request (and full-ci) runs a command
+# only when one of its operator inputs changed (RECOVERY_OWNERS, E-069,
+# E-072). They are not part of everything(): application code, Dockerfiles,
+# migrations and the test harness are proven by the stack suites of the same
+# pull request (every proof builds the images from HEAD; none upgrades the
+# application from an older release), and the nightly run repeats them all.
 RECOVERY_COMMANDS = (
     "test-backup",
     "test-upgrade",
@@ -138,35 +134,53 @@ RECOVERY_COMMANDS = (
     "test-pilot-release",
     "test-mail-relay",
 )
-# The directories each command's proof script reads beyond the shared
-# infrastructure (tools/<name>/test.sh).
+# The operator inputs each proof script exercises beyond the application
+# images (tools/<name>/test.sh and the leonaid functions it calls).
+_PILOT = (
+    # The production overlay extends the base Compose file.
+    "infra/compose/compose.yml",
+    "infra/pilot/**",
+    # upgrade: maintenance.sh and twenty-queue-store.sh.
+    "infra/upgrade/**",
+    "tools/backup/**",
+    "infra/backup/**",
+    "tools/pilot_release/**",
+    "tools/pilot_deployment/**",
+    # The decision gate of pilot-deploy and pilot-install.
+    "tools/pilot_decisions/**",
+    "specs/leonaid-pilot/DECISIONS.md",
+)
 RECOVERY_OWNERS: dict[str, tuple[str, ...]] = {
     "test-backup": ("tools/backup/**", "infra/backup/**"),
+    # Old external images (infra/upgrade/compose.source.yml) to the pinned
+    # ones: a pin bump is exactly what this proof upgrades.
     "test-upgrade": (
         "tools/upgrade/**",
         "infra/upgrade/**",
+        "infra/locks/images.env",
+        "infra/locks/external-systems.lock",
         "tools/backup/**",
         "tools/pilot_release/**",
     ),
     "test-pilot-backup": ("tools/pilot_backup/**", "tools/backup/**"),
-    "test-pilot-deployment": (
-        "tools/pilot_deployment/**",
-        "infra/pilot/**",
-        "tools/backup/**",
-        "tools/pilot_release/**",
-    ),
+    "test-pilot-deployment": _PILOT,
     "test-pilot-install": (
+        *_PILOT,
         "tools/pilot_install/**",
         "tools/pilot_alerting/**",
-        "infra/pilot/**",
-        "infra/upgrade/**",
-        "tools/backup/**",
-        "tools/pilot_release/**",
+        "infra/observability/pilot/**",
+        "tools/proxy/caddyfiles.py",
     ),
     "test-pilot-import": ("tools/pilot_import/**",),
     "test-pilot-release": ("tools/pilot_release/**", "tools/upgrade/**"),
     "test-mail-relay": ("tools/mail_relay/**",),
 }
+# The leonaid CLI is shared infrastructure. Only a change inside an operator
+# function or command arm (ops_unit) also selects the proofs that drive the
+# operator commands through the CLI; the other proofs run their scripts
+# directly.
+CLI = "leonaid"
+CLI_PROOFS = ("test-pilot-deployment", "test-pilot-install")
 # Whole-workflow or whole-job suites.
 FLAGS = ("contract", "golden", "surveys", "api", "pins")
 
@@ -274,21 +288,15 @@ MAX_BINS = {"integration": 6, "e2e": 8, "surveys": 4}
 # and 39 s inside the first leaf of two legs (acquisition-contracts, privacy).
 TWENTY_FREE = frozenset({"delivery", "schema-outbox", "schema", "outbox"})
 
-# Fast tier (pull requests): Integration shards and Contract that a specific
-# rule selects run before the merge, packed into legs of FAST_LEG_SECONDS of
-# INTEGRATION_SECONDS (a leg also pays about two minutes of preparation);
-# a longer unit gets a leg of its own. Browser and acceptance suites run
-# after the merge on main (post-merge tier).
-FAST_LEG_SECONDS = 180
-# Security proofs that never move after the merge (decision E-019): a pull
-# request into main runs each, in a leg of its own outside the fast budget,
+# Security proofs a pull request always runs when it reaches what they guard
+# (decision E-019): a pull request into main selects each one
 # whenever a changed path matches its patterns, also for shared and unmapped
 # paths. Integration / policy is the authorization negative contract
 # (sessions and foreign-action access against real PostgreSQL and Twenty),
 # including the inputs it reads: the Golden fixtures, the seed and Twenty
 # provisioning, the Compose stack and proxy it starts, and the Golden PDF
 # renderer its seed calls.
-FAST_REQUIRED: dict[str, tuple[str, ...]] = {
+REQUIRED_PROOFS: dict[str, tuple[str, ...]] = {
     "policy": (
         "src/leonaid/**",
         "migrations/**",
@@ -329,12 +337,11 @@ FAST_REQUIRED: dict[str, tuple[str, ...]] = {
         "src/leonaid/application/campaign_renderer.py",
     ),
 }
-# Never in the fast tier: browser suites and multi-minute acceptance runs.
-HEAVY_FLAGS = frozenset({"golden", "surveys"})
-
 ALL = "*"
 # Lint and types, Unit, Security and the Vulnerability gate: they run on
-# every event and are left out only by a pull-request proof of the same tree.
+# every event, a push to main included: semantic conflicts between pull
+# requests green against an older main, and new advisories, show up right
+# after the merge (E-072).
 # Build always runs: on main it writes the shared layer cache.
 CHECKS = "checks"
 # ci.yml's only schedule: the nightly run executes every E2E leaf.
@@ -945,7 +952,7 @@ def everything_but_e2e() -> frozenset[str]:
     return everything() - e2e(*E2E_SHARDS)
 
 
-# After the merge seed-reset (about 265 s) runs only for its own inputs;
+# On pull requests seed-reset (about 265 s) runs only for its own inputs;
 # complete runs (nightly, full-ci) keep it (E-042).
 SEED_RESET_PATHS = ("tools/seed/**", "tools/core/**", "tests/fixtures/golden/**")
 
@@ -1171,6 +1178,71 @@ def e2e_owners(path: str, root: Path | None = None) -> set[str] | None:
     return owners if (owners or neutral) else set(E2E_SHARDS)
 
 
+# A top-level function, with a brace or a subshell body: name() { or name() (
+_FUNCTION = re.compile(r"^([A-Za-z_]\w*)\(\)\s*([({])")
+_ARM = re.compile(r"^  ([a-z0-9|*-]+)\)")
+_HUNK = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
+_OPS_UNIT = re.compile(
+    r"^pilot[_-]|^(?:upgrade_release|crm_admin|upgrade|backup|restore|crm-admin)$"
+)
+
+
+def shell_units(text: str) -> list[str]:
+    """Unit of every line of a shell script (index = line number, 1-based):
+    its function, else the top-level ``case`` arm above it, else ""."""
+    units = [""]
+    current, closer = "", ""
+    for line in text.splitlines():
+        if not closer and (found := _FUNCTION.match(line)):
+            # The body ends at the first bare closer at column zero.
+            current, closer = found.group(1), "}" if found.group(2) == "{" else ")"
+        elif not closer and (found := _ARM.match(line)):
+            current = found.group(1)
+        units.append(current)
+        if closer and line == closer:
+            current, closer = "", ""
+    return units
+
+
+def changed_units(old: str, new: str, diff: str) -> frozenset[str]:
+    """Functions and case arms a ``git diff -U0`` of one file touches, on
+    both sides (removed lines in ``old``, added lines in ``new``)."""
+    before, after = shell_units(old), shell_units(new)
+    touched: set[str] = set()
+    for hunk in _HUNK.finditer(diff):
+        for start, count, units in (
+            (hunk.group(1), hunk.group(2), before),
+            (hunk.group(3), hunk.group(4), after),
+        ):
+            first = int(start)
+            for line in range(first, first + (1 if count is None else int(count))):
+                if 0 < line < len(units):
+                    touched.add(units[line])
+    return frozenset(touched)
+
+
+def ops_unit(unit: str) -> bool:
+    """An operator function or command arm of the leonaid CLI."""
+    return any(_OPS_UNIT.search(label) for label in unit.split("|"))
+
+
+def changed_cli_units(base: str, head: str) -> frozenset[str] | None:
+    """Units of the leonaid CLI the diff touches; None when git cannot say."""
+    try:
+        diff = git("diff", "-U0", "--no-renames", base, head, "--", CLI)
+        old = git("show", f"{base}:{CLI}")
+        new = git("show", f"{head}:{CLI}")
+    except subprocess.CalledProcessError:
+        return None
+    return changed_units(old, new, diff)
+
+
+def git(*arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], check=True, capture_output=True, text=True
+    ).stdout
+
+
 def classify(path: str) -> tuple[frozenset[str], str]:
     for rule in RULES:
         if matches(path, rule.patterns):
@@ -1203,29 +1275,6 @@ def pack(
     return [bins[i] for i in order]
 
 
-def fast_pack(names: Sequence[str], seconds: Mapping[str, int]) -> list[list[str]]:
-    """Fast-tier legs: first-fit decreasing, deterministic.
-
-    Legs of at most FAST_LEG_SECONDS each; a unit longer than that gets a leg
-    of its own. A selected unit is never dropped for the budget. Returns the
-    legs, longest first.
-    """
-    bins: list[list[str]] = []
-    loads: list[int] = []
-    for name in sorted(names, key=lambda name: (-seconds[name], name)):
-        cost = seconds[name]
-        for index, load in enumerate(loads):
-            if load + cost <= FAST_LEG_SECONDS:
-                bins[index].append(name)
-                loads[index] += cost
-                break
-        else:
-            bins.append([name])
-            loads.append(cost)
-    order = sorted(range(len(bins)), key=lambda i: (-loads[i], i))
-    return [bins[i] for i in order]
-
-
 def integration_unit(suite: str) -> str | None:
     """The Integration leg unit of a suite key (a shard or Contract)."""
     if suite == "contract":
@@ -1233,15 +1282,6 @@ def integration_unit(suite: str) -> str | None:
     if suite.startswith("integration:"):
         return suite.split(":", 1)[1]
     return None
-
-
-def is_heavy(suite: str) -> bool:
-    """Suites the fast tier never runs (browser and acceptance suites)."""
-    return (
-        suite.startswith(("e2e:", "recovery:"))
-        or suite in (SMOKE, "emdash")
-        or suite in HEAVY_FLAGS
-    )
 
 
 def matrix(
@@ -1279,13 +1319,11 @@ class Selection:
     reason: str
     suites: frozenset[str]
     explanation: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
-    # "fast" (pull request), "full" (full-ci label), "post-merge"
-    # (push to main) or "complete" (schedule, dispatch, push without a diff).
+    # "pr" (pull request), "full" (full-ci label), "post-merge" (push to
+    # main) or "complete" (schedule, dispatch, a PR without a readable diff).
     tier: str = "complete"
-    # What the change selects but the fast tier leaves to the post-merge run.
-    deferred: frozenset[str] = frozenset()
-    # What a pull-request run of the same tree already proved (push only).
-    proved: frozenset[str] = frozenset()
+    # Lint and types, Unit, Security and the Vulnerability gate (CHECKS).
+    checks: bool = True
     # Schedule and dispatch: the nightly survey shards and every recovery
     # command run too.
     nightly: bool = False
@@ -1298,18 +1336,6 @@ class Selection:
         return units + (["contract"] if "contract" in self.suites else [])
 
     def integration_bins(self) -> list[list[str]]:
-        if self.tier == "fast":
-            # Required security proofs get a leg each; the rest is packed
-            # into fast legs, capped at MAX_BINS legs in all (runner budget,
-            # E-029): above the cap the rest shares the remaining legs.
-            units = self.integration_units()
-            solo = [[unit] for unit in units if unit in FAST_REQUIRED]
-            rest = [unit for unit in units if unit not in FAST_REQUIRED]
-            legs = fast_pack(rest, INTEGRATION_SECONDS)
-            cap = MAX_BINS["integration"]
-            if len(solo) + len(legs) > cap:
-                legs = pack(rest, INTEGRATION_SECONDS, max(1, cap - len(solo)))
-            return solo + legs
         return pack(
             self.integration_units(), INTEGRATION_SECONDS, MAX_BINS["integration"]
         )
@@ -1349,10 +1375,7 @@ class Selection:
             "survey_legs": json.dumps(matrix(self.survey_bins(), survey_targets)),
             "recovery": json.dumps(self.recovery_commands()),
             "tier": self.tier,
-            "checks": json.dumps(CHECKS not in self.proved),
-            # What this run proves when its gate passes (the CI gate records
-            # it for the post-merge run of the same tree).
-            "proved": ",".join(sorted(self.suites | {CHECKS})),
+            CHECKS: json.dumps(self.checks),
         }
         for flag in FLAGS:
             result[flag] = json.dumps(flag in self.suites)
@@ -1361,19 +1384,22 @@ class Selection:
 
 @dataclass(frozen=True)
 class Mapped:
-    """What the changed paths select, before the tier decides when it runs."""
+    """What the changed paths select."""
 
     suites: frozenset[str]
-    # Suites selected by a specific rule (not shared infrastructure, an
-    # unmapped path or the import graph): candidates for the fast tier.
-    specific: frozenset[str]
     explanation: tuple[tuple[str, str, tuple[str, ...]], ...]
 
 
-def map_paths(changed: Sequence[str], root: Path | None) -> Mapped:
-    """Suites per changed path (``RULES``, import graph, API/pins filters)."""
+def map_paths(
+    changed: Sequence[str],
+    root: Path | None,
+    cli_units: frozenset[str] | None = None,
+) -> Mapped:
+    """Suites per changed path (``RULES``, import graph, API/pins filters,
+    required security proofs, recovery owners). ``cli_units``: the leonaid
+    functions and command arms the diff touches; None (unknown) counts as an
+    operator change."""
     suites: set[str] = set()
-    specific: set[str] = set()
     explanation = []
     for path in changed:
         selected, reason = classify(path)
@@ -1388,67 +1414,32 @@ def map_paths(changed: Sequence[str], root: Path | None) -> Mapped:
                 reason = (
                     f"{reason}; import graph: {', '.join(sorted(owners)) or 'no leaf'}"
                 )
-        else:
-            specific |= selected
         if matches(path, API_PATHS) and not matches(path, API_EXCLUDED):
             # The live API contract rides in an Integration leg.
             selected = selected | {"api", "integration:api-contract"}
         if matches(path, PINS_PATHS):
             selected = selected | {"pins"}
+        selected = selected | integration(
+            *(
+                unit
+                for unit, guarded in REQUIRED_PROOFS.items()
+                if matches(path, guarded)
+            )
+        )
         selected = selected | recovery(
             *(c for c, owned in RECOVERY_OWNERS.items() if matches(path, owned))
         )
+        if path == CLI:
+            ops = sorted(u for u in cli_units or () if ops_unit(u))
+            if cli_units is None or ops:
+                selected = selected | recovery(*CLI_PROOFS)
+                reason += f"; operator commands: {', '.join(ops) or 'unknown diff'}"
         suites |= selected
         explanation.append((path, reason, tuple(sorted(selected))))
     if e2e(*E2E_SHARDS) <= suites:
         # Every leaf runs; the smoke leg would only repeat three of them.
         suites.discard(SMOKE)
-    return Mapped(frozenset(suites), frozenset(specific), tuple(explanation))
-
-
-def required_security(changed: Sequence[str]) -> list[str]:
-    """FAST_REQUIRED proofs the changed paths reach (decision E-019)."""
-    return [
-        unit
-        for unit, patterns in FAST_REQUIRED.items()
-        if any(matches(path, patterns) for path in changed)
-    ]
-
-
-def fast_tier(
-    mapped: Mapped, required: Sequence[str] = ()
-) -> tuple[frozenset[str], frozenset[str]]:
-    """(suites, deferred): what a pull request runs before the merge.
-
-    Browser and acceptance suites never run here. The ``required`` security
-    proofs always run (a leg each). Other Integration shards and Contract run
-    when a specific rule selected them (never dropped for the budget); the
-    rest of the selection runs after the merge.
-    """
-    kept = {
-        suite
-        for suite in mapped.suites
-        if not is_heavy(suite) and integration_unit(suite) is None
-    }
-    kept |= {f"integration:{unit}" for unit in required}
-    candidates = [
-        unit
-        for suite in sorted(mapped.suites & mapped.specific)
-        if (unit := integration_unit(suite)) is not None and unit not in required
-    ]
-    bins = fast_pack(candidates, INTEGRATION_SECONDS)
-    for unit in (unit for leg in bins for unit in leg):
-        kept.add("contract" if unit == "contract" else f"integration:{unit}")
-    suites = frozenset(kept)
-    return suites, mapped.suites - suites
-
-
-def without_proved(suites: frozenset[str], proved: frozenset[str]) -> frozenset[str]:
-    """Suites a pull-request run of the same tree has not proved yet."""
-    if e2e(*E2E_SHARDS) <= proved:
-        # The smoke leg repeats three tests of the proved leaves.
-        proved = proved | {SMOKE}
-    return suites - proved
+    return Mapped(frozenset(suites), tuple(explanation))
 
 
 def select(
@@ -1458,46 +1449,25 @@ def select(
     schedule: str = "",
     full_ci: bool = False,
     root: Path | None = None,
-    proved: frozenset[str] = frozenset(),
+    post_merge: bool = False,
+    cli_units: frozenset[str] | None = None,
 ) -> Selection:
     """Suites for an event (see the module docstring for the tiers).
 
     ``base_ref`` is accepted for the workflow's call and ignored: a pull
     request into another branch runs like one into main.
 
-    ``push`` with ``paths`` is the post-merge run on main: the paths changed
-    since the last green run there. ``push`` without paths (no green run
-    found, the probe branch) runs the complete suite. On a push, ``proved``
-    (a green pull-request run of the same tree) is left out.
+    ``push`` with ``post_merge`` (ci.yml on main) runs no test suite: its
+    pull request ran them before the merge (E-072). A ``push`` without it
+    (pins.yml) runs the complete suite.
     """
-    changed = sorted({p.strip() for p in paths if p.strip()})
-    proved = proved if event == "push" else frozenset()
-    if event == "push" and changed:
-        mapped = map_paths(changed, root)
-        suites = without_proved(mapped.suites, proved)
-        full = suites >= everything()
-        reason = (
-            "post-merge: complete suite"
-            if full
-            else "post-merge: suites of the paths changed since the last green run"
-        )
-        if proved:
-            reason += "; a pull-request run of the same tree proved the rest"
-        return Selection(
-            full,
-            reason,
-            suites,
-            mapped.explanation,
-            tier="post-merge",
-            proved=proved,
-        )
-    if event == "push" and proved:
-        suites = without_proved(everything(), proved)
+    if event == "push" and post_merge:
         return Selection(
             False,
-            "push: complete suite; a pull-request run of the same tree proved the rest",
-            suites,
-            proved=proved,
+            "push to main: the pull request ran its suites before the merge; "
+            "Build and the stack-free checks only (the nightly run repeats everything)",
+            NONE,
+            tier="post-merge",
         )
     if event != "pull_request":
         return Selection(
@@ -1506,11 +1476,12 @@ def select(
             everything(),
             nightly=event in ("schedule", "workflow_dispatch"),
         )
+    changed = sorted({p.strip() for p in paths if p.strip()})
     if not changed:
         return Selection(
             True, "pull_request without a readable diff: complete suite", everything()
         )
-    mapped = map_paths(changed, root)
+    mapped = map_paths(changed, root, cli_units)
     if full_ci:
         return Selection(
             True,
@@ -1519,31 +1490,19 @@ def select(
             mapped.explanation,
             tier="full",
         )
-    required = required_security(changed)
-    if "integration:api-contract" in mapped.suites:
-        # The API contract gate is required: its unit always runs.
-        required.append("api-contract")
-    suites, deferred = fast_tier(mapped, required)
     return Selection(
-        False,
-        "pull_request: fast tier; the rest runs after the merge on main",
-        suites,
+        mapped.suites >= everything(),
+        "pull_request: the suites of the changed paths",
+        mapped.suites,
         mapped.explanation,
-        tier="fast",
-        deferred=deferred,
+        tier="pr",
     )
 
 
 def changed_paths(base: str, head: str) -> list[str]:
     # --no-renames reports both sides of a rename: a moved proof still
     # selects the suite that owned its old location.
-    output = subprocess.run(
-        ["git", "diff", "--name-only", "--no-renames", base, head],
-        check=True,
-        capture_output=True,
-        text=True,
-    ).stdout
-    return output.splitlines()
+    return git("diff", "--name-only", "--no-renames", base, head).splitlines()
 
 
 def leg_estimate(kind: str, names: Sequence[str], seconds: Mapping[str, int]) -> int:
@@ -1602,19 +1561,6 @@ def summary(selection: Selection) -> str:
         lines.append(f"| {key} | `{outputs[key]}` |")
     lines.append(f"| {CHECKS} | `{outputs[CHECKS]}` |")
     lines.append(f"| recovery | `{outputs['recovery']}` |")
-    if selection.proved:
-        lines += [
-            "",
-            "**Proved by a pull-request run of the same tree:** "
-            + ", ".join(f"`{suite}`" for suite in sorted(selection.proved)),
-        ]
-    if selection.deferred:
-        lines += [
-            "",
-            "**After the merge on main** (or now with the "
-            f"`{FULL_CI_LABEL}` label): "
-            + ", ".join(f"`{suite}`" for suite in sorted(selection.deferred)),
-        ]
     if selection.explanation and not selection.full:
         lines += ["", "| Changed path | Rule | Suites |", "|---|---|---|"]
         for path, reason, suites in selection.explanation[:200]:
@@ -1650,10 +1596,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--paths-file", help="newline-separated changed paths instead of git diff"
     )
     parser.add_argument(
-        "--proved",
-        default="",
-        help="push only: comma-separated suites a green pull-request run of the "
-        "same tree proved (tools/ci/post_merge.py proof)",
+        "--post-merge",
+        action="store_true",
+        help="push only: the push to main after a merge; runs no test suite (E-072)",
     )
     parser.add_argument("--explain", action="store_true", help="print per-path rules")
     args = parser.parse_args(argv)
@@ -1669,9 +1614,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--event is required")
 
     paths: list[str] = []
-    # A push diffs only when the workflow found the last green run on main
-    # (--base); otherwise it runs the complete suite.
-    if args.event == "pull_request" or (args.event == "push" and args.base):
+    cli_units: frozenset[str] | None = None
+    # Only a pull request selects by its diff.
+    if args.event == "pull_request":
         if args.paths_file:
             paths = Path(args.paths_file).read_text(encoding="utf-8").splitlines()
         elif args.base:
@@ -1683,6 +1628,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 paths = []
+            if CLI in paths:
+                cli_units = changed_cli_units(args.base, args.head)
     labels = {label.strip() for label in args.labels.split(",") if label.strip()}
     selection = select(
         args.event,
@@ -1690,7 +1637,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.base_ref,
         schedule=args.schedule,
         full_ci=FULL_CI_LABEL in labels,
-        proved=frozenset(s.strip() for s in args.proved.split(",") if s.strip()),
+        post_merge=args.post_merge,
+        cli_units=cli_units,
     )
     outputs = selection.outputs()
     for warning in load_warnings(selection):
