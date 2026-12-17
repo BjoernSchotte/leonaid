@@ -396,7 +396,7 @@ services:
   # startup and its worker on every retention sweep. It runs before every api/worker start, is idempotent
   # and has no network and only the capabilities chown needs.
   core-volume-init:
-    image: docker.io/library/alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+    image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     logging: *default-logging
     restart: "no"
     user: "0:0"
@@ -417,7 +417,7 @@ services:
       - survey-erasure-archive:/recovery/survey-erasure
 
   core-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
+    image: docker.io/library/postgres:16.16-alpine3.25@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -624,7 +624,7 @@ services:
       retries: 200
 
   twenty-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
+    image: docker.io/library/postgres:16.16-alpine3.25@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -653,7 +653,7 @@ services:
   # service by this name. Valkey cannot read Redis 7.4 RDB files (format 12);
   # infra/upgrade/twenty-queue-store.sh drains and resets an old volume.
   twenty-redis:
-    image: docker.io/valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff
+    image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -807,7 +807,7 @@ services:
       retries: 20
 
   mail-contract-blackhole:
-    image: docker.io/library/alpine:3.24.3@sha256:be2656061b536c1883c4034790e21d0a09c5aaaf51968b89368a3c0371ea2c9a
+    image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
     logging: *default-logging
     profiles: ["mail-contract"]
     mem_limit: 32m
@@ -853,7 +853,7 @@ services:
       retries: 30
 
   listmonk-postgres:
-    image: docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3
+    image: docker.io/library/postgres:16.16-alpine3.25@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     logging: *default-logging
     profiles: ["mailing"]
     restart: unless-stopped
