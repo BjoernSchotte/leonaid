@@ -16,7 +16,10 @@ keeps its image lines and `upgrade` rewrites them from `release-images.env`
 (old file kept 0600 next to the assets). A second `--env-file` would have to
 reach every reader of the env file (doctor, backup timer, maintenance, CMS
 migration, restore, systemd units); one file keeps all of them correct. The
-staging pull model is `infra/pilot/systemd/leonaid-auto-upgrade.timer`.
+staging pull model is `infra/pilot/systemd/leonaid-auto-upgrade.timer`:
+`upgrade --channel edge` every five minutes follows the `edge` pre-release
+(build of the newest `main` commit) and is a no-op while that commit is
+installed.
 
 ## 1. Context and terms
 

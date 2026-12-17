@@ -239,12 +239,13 @@ Commands:
                     database, media bucket, editor setup grant, campaign
                     schema; repeatable, resumes where it stopped (exit 75:
                     the System Admin completes the setup, then run again)
-  upgrade VERSION|--latest [--config FILE] [--full]
+  upgrade VERSION|--latest|--channel edge [--config FILE] [--full]
                     Upgrade to a GitHub release in one command: download and
-                    verify its assets, check out its tag, write its image
+                    verify its assets, check out its commit, write its image
                     pins into the env file, then the upgrade below; paths
-                    come from /etc/leonaid/upgrade.env; --latest takes the
-                    newest release and does nothing when it is installed
+                    come from /etc/leonaid/upgrade.env; --latest (newest
+                    release) and --channel edge (main's edge build, staging)
+                    do nothing when that build is installed already
   upgrade --env-file FILE --backup-manifest FILE --release-manifest FILE
           --password-file FILE [--credentials-file FILE]
           [--twenty-bootstrap-file FILE] [--full]
@@ -3926,12 +3927,14 @@ upgrade_release() {
   echo "upgrade: OK: $project runs the release; recovery point: $recovery_manifest"
 }
 
-# One-command upgrade: ./leonaid upgrade VERSION or ./leonaid upgrade --latest
+# One-command upgrade: ./leonaid upgrade VERSION, --latest (newest release)
+# or --channel edge (the "edge" pre-release that follows main; staging)
 # (specs/release-updates, operator docs "Upgrade and roll back").
 #   1. download the release's assets from GitHub (curl, public release) and
-#      verify SHA256SUMS, the pins and the manifests (upgrade.py);
-#   2. check out the release tag after git fetch --tags; the tag must be the
-#      commit that release-images.env names. Then re-execute the release's
+#      verify SHA256SUMS, the pins and the manifests (upgrade.py); --latest
+#      and --channel edge stop here when that release is installed already;
+#   2. check out the release commit after git fetch: a tag must be that
+#      commit, an edge build must be on main. Then re-execute the release's
 #      own leonaid, so the target release's upgrade logic runs;
 #   3. write the release pins into the operator env file (backup next to the
 #      assets), choose the manifest (CMS or not) and run upgrade_release.
@@ -3961,44 +3964,48 @@ upgrade_latest_tag() {
   printf '%s\n' "$latest_tag"
 }
 
-# Download into a private temporary directory, verify, then replace
-# RELEASES/VERSION. Prints the release commit.
+UPGRADE_RELEASE_FILES="release-images.env release-manifest.json release-manifest-cms.json SHA256SUMS"
+
+# Download the four release files of TAG (vX or edge) into a new private
+# directory below RELEASES and print its path.
 upgrade_download_release() {
-  download_version=$1
+  download_tag=$1
   download_repository=$2
   download_releases=$3
   download_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$download_repository/releases/download}
-  download_directory=$(mktemp -d "$download_releases/.download-$download_version.XXXXXX") || return
-  for download_name in release-images.env release-manifest.json release-manifest-cms.json SHA256SUMS; do
+  download_directory=$(mktemp -d "$download_releases/.download-$download_tag.XXXXXX") || return
+  for download_name in $UPGRADE_RELEASE_FILES; do
     upgrade_curl --output "$download_directory/$download_name" \
-      "$download_base/$download_version/$download_name" || {
-      echo "upgrade: BLOCKED: cannot download $download_name of $download_version" >&2
+      "$download_base/$download_tag/$download_name" || {
+      echo "upgrade: BLOCKED: cannot download $download_name of $download_tag" >&2
       rm -rf "$download_directory"
       return 1
     }
   done
-  download_commit=$(upgrade_verify_release "$download_directory" "$download_version") || {
-    rm -rf "$download_directory"
-    return 1
-  }
-  # Replace only the four release files; an earlier attempt's
-  # operator.env.before (the previous release's env) stays.
-  mkdir -p "$download_releases/$download_version"
-  chmod 700 "$download_releases/$download_version"
-  for download_name in release-images.env release-manifest.json release-manifest-cms.json SHA256SUMS; do
-    mv -f "$download_directory/$download_name" "$download_releases/$download_version/$download_name"
-  done
-  rmdir "$download_directory"
-  echo "upgrade: downloaded and verified $download_version into $download_releases/$download_version" >&2
-  printf '%s\n' "$download_commit"
+  printf '%s\n' "$download_directory"
 }
 
+# Move a verified download to RELEASES/VERSION. Only the four release files
+# are replaced; an earlier attempt's operator.env.before (the previous
+# release's env) stays.
+upgrade_install_download() {
+  mkdir -p "$3/$2"
+  chmod 700 "$3/$2"
+  for install_name in $UPGRADE_RELEASE_FILES; do
+    mv -f "$1/$install_name" "$3/$2/$install_name"
+  done
+  rmdir "$1"
+  echo "upgrade: downloaded and verified $2 into $3/$2"
+}
+
+# Prints "VERSION COMMIT" of a verified release directory; RELEASE is a tag,
+# "edge" or one edge build (edge-<shortsha>).
 upgrade_verify_release() {
   docker run --rm --network none --user "$host_user" \
     --volume "$root/tools/pilot_release/upgrade.py:/upgrade/upgrade.py:ro" \
     --volume "$1:/release:ro" \
     "$PYTHON_IMAGE" \
-    python -I /upgrade/upgrade.py verify-assets --directory /release --tag "$2"
+    python -I /upgrade/upgrade.py verify-assets --directory /release --release "$2"
 }
 
 # Write the release pins into the operator env file. Every other line stays;
@@ -4048,6 +4055,15 @@ upgrade_to_release() {
   require_docker
   target=$1
   shift
+  channel=
+  if [ "$target" = --channel ]; then
+    [ "$#" -ge 1 ] || {
+      echo "upgrade: ERROR: --channel needs a value" >&2
+      exit 64
+    }
+    channel=$1
+    shift
+  fi
   config=${LEONAID_UPGRADE_CONFIG:-/etc/leonaid/upgrade.env}
   config_given=false
   cli_env_file=
@@ -4126,31 +4142,69 @@ upgrade_to_release() {
   }
   releases=$(CDPATH='' cd -- "$releases" && pwd)
 
-  if [ "$target" = --latest ]; then
-    upgrade_phase find-latest
-    version=$(upgrade_latest_tag "$repository")
-    if [ "$(cat "$releases/installed-release" 2>/dev/null || true)" = "$version" ]; then
-      echo "upgrade: OK: $version is the newest release and installed already; nothing to do"
-      return 0
-    fi
-    echo "upgrade: the newest release is $version"
-  else
-    version=$target
-  fi
-  printf '%s\n' "$version" | grep -Eq "$UPGRADE_TAG_PATTERN" || {
-    echo "upgrade: ERROR: '$version' is not a release tag vYYYY.M.N[.P]" >&2
-    exit 64
-  }
+  # The release to install: a tag (vX), or an edge build (edge-<shortsha>)
+  # only when the previous leonaid hands it over after its checkout.
+  installed=$(cat "$releases/installed-release" 2>/dev/null || true)
+  case "$target" in
+    --latest)
+      upgrade_phase find-latest
+      release=$(upgrade_latest_tag "$repository")
+      if [ "${installed%% *}" = "$release" ]; then
+        echo "upgrade: OK: $release is the newest release and installed already; nothing to do"
+        return 0
+      fi
+      echo "upgrade: the newest release is $release"
+      ;;
+    --channel)
+      [ "$channel" = edge ] || {
+        echo "upgrade: ERROR: --channel takes 'edge'" >&2
+        exit 64
+      }
+      release=edge
+      ;;
+    edge-*)
+      [ "${LEONAID_UPGRADE_REEXEC:-}" = "$target" ] || {
+        echo "upgrade: ERROR: install edge builds with --channel edge" >&2
+        exit 64
+      }
+      release=$target
+      ;;
+    *)
+      release=$target
+      printf '%s\n' "$release" | grep -Eq "$UPGRADE_TAG_PATTERN" || {
+        echo "upgrade: ERROR: '$release' is not a release tag vYYYY.M.N[.P]" >&2
+        exit 64
+      }
+      ;;
+  esac
 
-  release_directory="$releases/$version"
-  if [ "${LEONAID_UPGRADE_REEXEC:-}" = "$version" ]; then
+  if [ "${LEONAID_UPGRADE_REEXEC:-}" = "$release" ]; then
     # The previous leonaid downloaded the release and checked it out.
     upgrade_phase verify
-    commit=$(upgrade_verify_release "$release_directory" "$version")
+    release_directory="$releases/$release"
+    verified=$(upgrade_verify_release "$release_directory" "$release")
   else
     upgrade_phase download
-    commit=$(upgrade_download_release "$version" "$repository" "$releases")
+    download=$(upgrade_download_release "$release" "$repository" "$releases")
+    if [ "$release" = edge ]; then
+      # Every few minutes on staging: an unchanged edge build costs four
+      # small downloads and nothing else.
+      edge_commit=$(pilot_environment_value LEONAID_RELEASE_COMMIT "$download/release-images.env")
+      if [ -n "$edge_commit" ] && [ "${installed#* }" = "$edge_commit" ]; then
+        rm -rf "$download"
+        echo "upgrade: OK: edge build $edge_commit is installed already; nothing to do"
+        return 0
+      fi
+    fi
+    verified=$(upgrade_verify_release "$download" "$release") || {
+      rm -rf "$download"
+      exit 1
+    }
+    upgrade_install_download "$download" "${verified% *}" "$releases"
+    release_directory="$releases/${verified% *}"
   fi
+  version=${verified% *}
+  commit=${verified#* }
 
   head=$(git -C "$root" rev-parse HEAD)
   if [ "$head" != "$commit" ]; then
@@ -4163,15 +4217,31 @@ upgrade_to_release() {
       echo "upgrade: BLOCKED: $root has local changes; commit or discard them first (git status)" >&2
       exit 1
     }
-    git -C "$root" fetch --quiet --tags origin
-    tag_commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
-      echo "upgrade: BLOCKED: the tag $version is not in the repository" >&2
-      exit 1
-    }
-    [ "$tag_commit" = "$commit" ] || {
-      echo "upgrade: BLOCKED: the tag $version is $tag_commit, but the release names $commit" >&2
-      exit 1
-    }
+    case "$version" in
+      edge-*)
+        # An edge build is a commit on main, not a tag.
+        git -C "$root" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+        git -C "$root" cat-file -e "$commit^{commit}" 2>/dev/null || {
+          echo "upgrade: BLOCKED: the edge commit $commit is not in the repository" >&2
+          exit 1
+        }
+        git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main || {
+          echo "upgrade: BLOCKED: the edge commit $commit is not on main" >&2
+          exit 1
+        }
+        ;;
+      *)
+        git -C "$root" fetch --quiet --tags origin
+        tag_commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
+          echo "upgrade: BLOCKED: the tag $version is not in the repository" >&2
+          exit 1
+        }
+        [ "$tag_commit" = "$commit" ] || {
+          echo "upgrade: BLOCKED: the tag $version is $tag_commit, but the release names $commit" >&2
+          exit 1
+        }
+        ;;
+    esac
     git -C "$root" checkout --quiet --detach "$commit"
     echo "upgrade: checked out $version (was $head); continuing with the release's leonaid"
     upgrade_phase_end
@@ -4182,6 +4252,7 @@ upgrade_to_release() {
     [ -z "$twenty_bootstrap_file" ] || set -- "$@" --twenty-bootstrap-file "$twenty_bootstrap_file"
     [ -z "$full_option" ] || set -- "$@" "$full_option"
     # The new script replaced this file; exec its own upgrade from the start.
+    # Every setting is on the command line now, so it reads no configuration.
     exec env LEONAID_UPGRADE_REEXEC="$version" LEONAID_UPGRADE_PHASES="$upgrade_phases" \
       LEONAID_UPGRADE_CONFIG=/nonexistent "$root/leonaid" "$@"
   fi
@@ -4203,7 +4274,16 @@ upgrade_to_release() {
   [ -z "$twenty_bootstrap_file" ] || set -- "$@" --twenty-bootstrap-file "$twenty_bootstrap_file"
   [ -z "$full_option" ] || set -- "$@" "$full_option"
   upgrade_release "$@"
-  printf '%s\n' "$version" >"$releases/installed-release"
+  printf '%s %s\n' "$version" "$commit" >"$releases/installed-release"
+  case "$version" in
+    edge-*)
+      # Keep only the running edge build (its operator.env.before is the
+      # previous build's env).
+      for edge_directory in "$releases"/edge-*; do
+        [ "$edge_directory" = "$releases/$version" ] || rm -rf "$edge_directory"
+      done
+      ;;
+  esac
 }
 
 pilot_restore() {
@@ -5563,7 +5643,7 @@ case "$command" in
   upgrade)
     shift
     case "${1:-}" in
-      v[0-9]*|--latest) upgrade_to_release "$@" ;;
+      v[0-9]*|edge-*|--latest|--channel) upgrade_to_release "$@" ;;
       *) upgrade_release "$@" ;;
     esac
     ;;

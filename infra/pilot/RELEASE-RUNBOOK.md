@@ -88,6 +88,11 @@ operator types one command; the paths come from `/etc/leonaid/upgrade.env`
 cd /opt/leonaid && ./leonaid upgrade v2026.12.5
 ```
 
+`--latest` takes the newest release; `--channel edge` takes the build of the
+newest `main` commit (pre-release `edge`, version `edge-<shortsha>`, staging
+only; `infra/pilot/systemd/leonaid-auto-upgrade.timer` runs it every five
+minutes). Both do nothing when that build is installed already.
+
 It downloads the release's `release-images.env`, manifests and `SHA256SUMS`
 into `/var/lib/leonaid/releases/<version>/` and verifies them, checks out the
 tag (which must be the release commit), continues with that tag's own

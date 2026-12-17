@@ -66,7 +66,7 @@ def write_sums(directory: Path, names: tuple[str, ...] | None = None) -> None:
 
 def test_verify_assets_returns_the_release_commit(tmp_path: Path) -> None:
     write_release(tmp_path)
-    assert verify_assets(tmp_path, TAG) == COMMIT
+    assert verify_assets(tmp_path, TAG) == (TAG, COMMIT)
 
 
 def test_verify_assets_refuses_a_changed_file(tmp_path: Path) -> None:
@@ -197,3 +197,43 @@ def test_plan_without_a_component_has_nothing_to_migrate() -> None:
 def test_parse_states_refuses_malformed_lines() -> None:
     with pytest.raises(UpgradeError):
         parse_states("api sha256:a\n")
+
+
+def edge_pins(version: str = "edge-aaaaaaa") -> dict[str, str]:
+    values = pins(version)
+    for key in PIN_KEYS[2:]:
+        values[key] = values[key].replace(":2026.12.5@", ":edge@")
+    return values
+
+
+def write_edge(directory: Path, version: str = "edge-aaaaaaa") -> None:
+    write_release(directory, images=edge_pins(version))
+    for name in ("release-manifest.json", "release-manifest-cms.json"):
+        (directory / name).write_text(
+            json.dumps({"version": version, "gitCommit": COMMIT}), encoding="utf-8"
+        )
+    write_sums(directory)
+
+
+def test_verify_assets_accepts_the_edge_channel_and_one_edge_build(
+    tmp_path: Path,
+) -> None:
+    write_edge(tmp_path)
+    assert verify_assets(tmp_path, "edge") == ("edge-aaaaaaa", COMMIT)
+    assert verify_assets(tmp_path, "edge-aaaaaaa") == ("edge-aaaaaaa", COMMIT)
+    with pytest.raises(UpgradeError, match="not edge-aaaaaab"):
+        verify_assets(tmp_path, "edge-aaaaaab")
+
+
+def test_verify_assets_refuses_an_edge_version_of_another_commit(
+    tmp_path: Path,
+) -> None:
+    write_edge(tmp_path, "edge-bbbbbbb")
+    with pytest.raises(UpgradeError, match="not edge-<shortsha>"):
+        verify_assets(tmp_path, "edge")
+
+
+def test_verify_assets_refuses_an_edge_build_for_a_tag(tmp_path: Path) -> None:
+    write_edge(tmp_path)
+    with pytest.raises(UpgradeError, match="not 2026.12.5"):
+        verify_assets(tmp_path, TAG)

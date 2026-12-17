@@ -36,6 +36,7 @@ ALLOWED = {
             "IOSchedulingClass",
             "IOSchedulingPriority",
             "TimeoutStartSec",
+            "ExecCondition",
             "ExecStart",
         },
     },
@@ -273,7 +274,7 @@ def check_crm_repair(root: Path) -> None:
 
 
 def check_auto_upgrade(root: Path) -> None:
-    """Staging auto-upgrade: the operator's upgrade --latest, daily, no catch-up."""
+    """Staging auto-upgrade: upgrade --channel edge every few minutes."""
     directory = root / "infra/pilot/systemd"
     environment = read_env(directory / "upgrade.env.example")
     backup_environment = read_env(directory / "backup.env.example")
@@ -299,11 +300,16 @@ def check_auto_upgrade(root: Path) -> None:
     if exec_words(settings, name) != [
         "./leonaid",
         "upgrade",
-        "--latest",
+        "--channel",
+        "edge",
         "--config",
         "/etc/leonaid/upgrade.env",
     ]:
-        raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --latest")
+        raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --channel edge")
+    if settings.get("ExecCondition") != (
+        "/bin/sh -c '! systemctl is-active --quiet leonaid-backup.service'"
+    ):
+        raise UnitError(f"{name} must skip while leonaid-backup.service runs")
     timer = parse_unit(directory / "leonaid-auto-upgrade.timer", "timer")
     schedule = timer.get("Timer", {})
     if schedule.get("Unit") != name:
@@ -313,8 +319,9 @@ def check_auto_upgrade(root: Path) -> None:
         raise UnitError(
             "leonaid-auto-upgrade.timer must not catch up (Persistent=false)"
         )
-    if not re.fullmatch(r"\*-\*-\* \d{2}:\d{2}:\d{2}", schedule.get("OnCalendar", "")):
-        raise UnitError("leonaid-auto-upgrade.timer must run once per day")
+    match = re.fullmatch(r"\*-\*-\* \*:00/(\d+):00", schedule.get("OnCalendar", ""))
+    if not match or not 1 <= int(match.group(1)) <= 15:
+        raise UnitError("leonaid-auto-upgrade.timer must run every 1 to 15 minutes")
     if timer.get("Install", {}).get("WantedBy") != "timers.target":
         raise UnitError("leonaid-auto-upgrade.timer must be wanted by timers.target")
 
@@ -532,13 +539,23 @@ def main() -> None:
         ),
         "auto-upgrade to a fixed version": (
             "leonaid-auto-upgrade.service",
-            "upgrade --latest",
-            "upgrade v2026.12.4",
+            "exec ./leonaid upgrade --channel edge",
+            "exec ./leonaid upgrade v2026.12.4",
         ),
         "auto-upgrade catch-up after boot": (
             "leonaid-auto-upgrade.timer",
             "\nPersistent=false\n",
             "\nPersistent=true\n",
+        ),
+        "auto-upgrade during the backup": (
+            "leonaid-auto-upgrade.service",
+            "ExecCondition=/bin/sh -c '! systemctl is-active --quiet leonaid-backup.service'\n",
+            "",
+        ),
+        "hourly auto-upgrade": (
+            "leonaid-auto-upgrade.timer",
+            "*:00/5:00",
+            "*:00/60:00",
         ),
         "auto-upgrade as root": (
             "leonaid-auto-upgrade.service",
@@ -556,7 +573,7 @@ def main() -> None:
     print(
         "pilot-systemd-test: OK: backup units match pilot-backup and the 26-hour "
         "window; CRM repair units match pilot-repair-crm-match-keys and cover "
-        "every gap; the staging auto-upgrade runs upgrade --latest; "
+        "every gap; the staging auto-upgrade follows the edge channel; "
         f"{len(mutations)} unsafe mutations rejected"
     )
 

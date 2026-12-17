@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Pure helpers of `./leonaid upgrade VERSION` (stdlib only).
 
-verify-assets  Check a downloaded GitHub release: SHA256SUMS covers exactly
-               the three release files, every hash matches, release-images.env
-               holds exactly the nine pin lines of this version, and both
-               manifests name the same version and commit. Prints the commit.
+verify-assets  Check a downloaded GitHub release (a tag vYYYY.M.N[.P], the
+               edge channel "edge", or one edge build "edge-<shortsha>"):
+               SHA256SUMS covers exactly the three release files, every hash
+               matches, release-images.env holds exactly the nine pin lines,
+               and both manifests name the same version and commit. Prints
+               "VERSION COMMIT".
 merge-pins     Print the operator env file with the release pin lines
                replaced (missing ones appended). Every other line stays.
 targets        Print "service image" for the services whose change decides a
@@ -29,6 +31,8 @@ RELEASE_FILES = (
     "release-manifest-cms.json",
 )
 TAG = re.compile(r"^v[0-9]{4}\.(1[0-2]|[1-9])\.[1-9][0-9]*(\.[1-9][0-9]*)?$")
+# The edge pre-release follows main: version edge-<shortsha> of its commit.
+EDGE_VERSION = re.compile(r"^edge-([0-9a-f]{7,40})$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 # Tag and digest; no shell or dotenv metacharacters can pass.
@@ -83,13 +87,18 @@ def parse_pins(text: str) -> dict[str, str]:
     return values
 
 
-def verify_assets(directory: Path, tag: str) -> str:
-    """Verify a downloaded release; return its commit."""
+def verify_assets(directory: Path, release: str) -> tuple[str, str]:
+    """Verify a downloaded release; return its name (tag or edge build) and commit.
 
+    release is a tag (vYYYY.M.N[.P]), "edge" (any edge build) or one edge
+    build (edge-<shortsha>).
+    """
+
+    edge = release == "edge" or EDGE_VERSION.fullmatch(release) is not None
     _require(
-        TAG.fullmatch(tag) is not None, f"{tag!r} is not a release tag vYYYY.M.N[.P]"
+        edge or TAG.fullmatch(release) is not None,
+        f"{release!r} is not a release tag vYYYY.M.N[.P] or the edge channel",
     )
-    version = tag[1:]
     sums: dict[str, str] = {}
     for line in (directory / "SHA256SUMS").read_text(encoding="utf-8").splitlines():
         if not line.strip():
@@ -113,14 +122,26 @@ def verify_assets(directory: Path, tag: str) -> str:
         )
 
     pins = parse_pins((directory / "release-images.env").read_text(encoding="utf-8"))
-    _require(
-        pins["LEONAID_SERVICE_VERSION"] == version,
-        f"release-images.env is for {pins['LEONAID_SERVICE_VERSION']!r}, not {version}",
-    )
+    version = pins["LEONAID_SERVICE_VERSION"]
     commit = pins["LEONAID_RELEASE_COMMIT"]
     _require(
         COMMIT.fullmatch(commit) is not None, "LEONAID_RELEASE_COMMIT is not a full SHA"
     )
+    if edge:
+        match = EDGE_VERSION.fullmatch(version)
+        _require(
+            match is not None and commit.startswith(match.group(1)),
+            f"release-images.env version {version!r} is not edge-<shortsha> of {commit}",
+        )
+        _require(
+            release in ("edge", version),
+            f"release-images.env is for {version!r}, not {release}",
+        )
+    else:
+        _require(
+            version == release[1:],
+            f"release-images.env is for {version!r}, not {release[1:]}",
+        )
     for key in IMAGE_KEYS:
         _require(
             PINNED_IMAGE.fullmatch(pins[key]) is not None,
@@ -134,7 +155,8 @@ def verify_assets(directory: Path, tag: str) -> str:
         _require(isinstance(manifest, dict), f"{name}: not a JSON object")
         _require(manifest.get("version") == version, f"{name}: other version")
         _require(manifest.get("gitCommit") == commit, f"{name}: other commit")
-    return commit
+    # The name of the release: its tag, or the edge build's version.
+    return (version if edge else release), commit
 
 
 def merge_pins(env_text: str, pins: dict[str, str]) -> str:
@@ -204,7 +226,7 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     verify = commands.add_parser("verify-assets")
     verify.add_argument("--directory", type=Path, required=True)
-    verify.add_argument("--tag", required=True)
+    verify.add_argument("--release", required=True)
     merge = commands.add_parser("merge-pins")
     merge.add_argument("--env-file", type=Path, required=True)
     merge.add_argument("--images", type=Path, required=True)
@@ -218,7 +240,7 @@ def main() -> int:
     arguments = _parser().parse_args()
     try:
         if arguments.command == "verify-assets":
-            print(verify_assets(arguments.directory, arguments.tag))
+            print(*verify_assets(arguments.directory, arguments.release))
         elif arguments.command == "merge-pins":
             pins = parse_pins(arguments.images.read_text(encoding="utf-8"))
             sys.stdout.write(

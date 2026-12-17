@@ -133,7 +133,10 @@ Every phase starts with a time stamp (`[14:02:31] upgrade: phase: backup`),
 and the end lists how long each phase took.
 
 `./leonaid upgrade --latest` takes the newest published version and does
-nothing when it is installed already. The long form with
+nothing when it is installed already. `./leonaid upgrade --channel edge`
+takes the build of the newest `main` commit (the `edge` pre-release; its
+version is `edge-<shortsha>`) and checks out that commit, which must be on
+`main`; it is meant for staging. Production stays on explicit versions. The long form with
 `--release-manifest` still works for a checkout that you switched yourself:
 then copy the pin lines of `release-images.env` into the environment file
 first.
@@ -157,9 +160,12 @@ the register.
 
 ## Staging: upgrade automatically
 
-A staging host can install every new version by itself, as an image updater
-does: `leonaid-auto-upgrade.timer` runs `./leonaid upgrade --latest` daily at
-06:00, after the nightly backup. When nothing is new, it does nothing. A
+A staging host can follow `main` by itself, as an image updater does:
+`leonaid-auto-upgrade.timer` runs `./leonaid upgrade --channel edge` every
+five minutes. When the newest edge build is installed already, it only
+downloads four small files and stops. While the nightly backup runs, the run
+is skipped. To follow released versions only, change the unit's command to
+`upgrade --latest`. A
 failure leaves maintenance mode on, like a failed upgrade by hand; the
 journal (`journalctl -u leonaid-auto-upgrade`) names the restore command.
 Never enable the timer on a production host.

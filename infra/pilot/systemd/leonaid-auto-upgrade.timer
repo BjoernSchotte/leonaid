@@ -1,14 +1,13 @@
-# Daily staging upgrade to the newest release, after the nightly backup
-# (02:30 plus up to 45 minutes) has finished. No catch-up after downtime
-# (Persistent=false): on boot it would race the backup's own catch-up run;
-# a missed upgrade simply runs the next morning.
+# Staging follows main: every five minutes. systemd starts no second run
+# while one is active, and the service skips while the nightly backup runs.
+# No catch-up after downtime (Persistent=false); the next tick comes soon.
 [Unit]
-Description=Daily LeonAid staging upgrade to the newest release
+Description=LeonAid staging upgrade to main's edge build every five minutes
 
 [Timer]
-OnCalendar=*-*-* 06:00:00
-RandomizedDelaySec=15min
-AccuracySec=1min
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=30s
+AccuracySec=30s
 Persistent=false
 Unit=leonaid-auto-upgrade.service
 

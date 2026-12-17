@@ -118,6 +118,7 @@ class UpgradeCommandTests(unittest.TestCase):
             "--quiet",
             "origin",
             "HEAD:refs/heads/base",
+            "HEAD:refs/heads/main",
             f"refs/tags/{TAG}",
             cwd=self.checkout,
         )
@@ -148,13 +149,18 @@ class UpgradeCommandTests(unittest.TestCase):
             f"LEONAID_RELEASES_DIRECTORY={self.releases}\n"
         )
 
-    def publish(self, values: dict[str, str], *, tamper: bool = False) -> None:
-        directory = self.published / TAG
+    def publish(
+        self, values: dict[str, str], *, tamper: bool = False, tag: str = TAG
+    ) -> None:
+        directory = self.published / tag
         directory.mkdir(parents=True, exist_ok=True)
         (directory / "release-images.env").write_text(
             "".join(f"{key}={value}\n" for key, value in values.items())
         )
-        manifest = {"version": VERSION, "gitCommit": values["LEONAID_RELEASE_COMMIT"]}
+        manifest = {
+            "version": values["LEONAID_SERVICE_VERSION"],
+            "gitCommit": values["LEONAID_RELEASE_COMMIT"],
+        }
         for name in ("release-manifest.json", "release-manifest-cms.json"):
             (directory / name).write_text(json.dumps(manifest))
         names = (
@@ -254,12 +260,60 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertIn("has local changes", result.stdout + result.stderr)
         self.assertEqual(self.head(), self.installed)
 
+    def publish_edge(self, commit: str) -> str:
+        version = f"edge-{commit[:7]}"
+        self.publish(pins(version, commit), tag="edge")
+        return version
+
+    def test_edge_channel_checks_out_the_main_commit(self) -> None:
+        version = self.publish_edge(self.release_commit)
+        result = self.upgrade("--channel", "edge")
+        output = result.stdout + result.stderr
+        self.assertNotEqual(result.returncode, 0, output)
+        for expected in (
+            f"downloaded and verified {version}",
+            f"upgrade: checked out {version}",
+            "upgrade: phase: verify",
+            "upgrade: wrote the release pins",
+            "upgrade: phase: pre-checks",
+        ):
+            self.assertIn(expected, output)
+        self.assertEqual(self.head(), self.release_commit)
+        self.assertIn(f"LEONAID_SERVICE_VERSION={version}\n", self.env_file.read_text())
+        before = self.releases / version / "operator.env.before"
+        self.assertEqual(before.read_text(), self.original_env)
+
+    def test_edge_channel_does_nothing_when_installed(self) -> None:
+        version = self.publish_edge(self.release_commit)
+        self.releases.mkdir()
+        (self.releases / "installed-release").write_text(
+            f"{version} {self.release_commit}\n"
+        )
+        result = self.upgrade("--channel", "edge")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("is installed already; nothing to do", result.stdout)
+        self.assertEqual(self.head(), self.installed)
+        self.assertEqual(self.env_file.read_text(), self.original_env)
+
+    def test_edge_channel_refuses_an_unknown_commit(self) -> None:
+        self.publish_edge("f" * 40)
+        result = self.upgrade("--channel", "edge")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is not in the repository", result.stdout + result.stderr)
+        self.assertEqual(self.head(), self.installed)
+        self.assertEqual(self.env_file.read_text(), self.original_env)
+
+    def test_an_edge_build_is_not_a_version_argument(self) -> None:
+        result = self.upgrade("edge-abcdef1")
+        self.assertEqual(result.returncode, 64)
+        self.assertIn("--channel edge", result.stderr)
+
     def test_latest_does_nothing_when_installed(self) -> None:
         (self.tmp / "latest.json").write_text(
             json.dumps({"tag_name": TAG, "name": "x"})
         )
         self.releases.mkdir()
-        (self.releases / "installed-release").write_text(f"{TAG}\n")
+        (self.releases / "installed-release").write_text(f"{TAG} {'a' * 40}\n")
         result = self.upgrade("--latest")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("installed already; nothing to do", result.stdout)

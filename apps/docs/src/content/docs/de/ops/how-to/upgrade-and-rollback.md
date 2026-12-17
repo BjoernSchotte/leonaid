@@ -141,7 +141,10 @@ Jede Phase beginnt mit einem Zeitstempel (`[14:02:31] upgrade: phase:
 backup`), und am Ende steht, wie lange jede Phase gedauert hat.
 
 `./leonaid upgrade --latest` nimmt die neueste veröffentlichte Version und tut
-nichts, wenn sie schon installiert ist. Die Langform mit `--release-manifest`
+nichts, wenn sie schon installiert ist. `./leonaid upgrade --channel edge`
+nimmt den Build des neuesten `main`-Commits (das Pre-Release `edge`, Version
+`edge-<shortsha>`) und checkt diesen Commit aus, der auf `main` liegen muss;
+das ist für Staging gedacht. Produktion bleibt bei expliziten Versionen. Die Langform mit `--release-manifest`
 funktioniert weiter für einen Checkout, den du selbst umgeschaltet hast:
 Übernimm dann zuerst die Pin-Zeilen aus `release-images.env` in die
 Umgebungsdatei.
@@ -165,10 +168,12 @@ Staging-Installation wartet auf keine Entscheidung im Register.
 
 ## Staging: automatisch aktualisieren
 
-Ein Staging-Host kann jede neue Version selbst installieren, wie ein
-Image-Updater: `leonaid-auto-upgrade.timer` führt täglich um 06:00 Uhr, nach
-dem nächtlichen Backup, `./leonaid upgrade --latest` aus. Gibt es nichts
-Neues, tut er nichts. Ein Fehler lässt den Wartungsmodus an, wie ein
+Ein Staging-Host kann `main` selbst folgen, wie ein Image-Updater:
+`leonaid-auto-upgrade.timer` führt alle fünf Minuten
+`./leonaid upgrade --channel edge` aus. Ist der neueste Edge-Build schon
+installiert, lädt er nur vier kleine Dateien und hört auf. Während das
+nächtliche Backup läuft, entfällt der Lauf. Um nur veröffentlichten Versionen
+zu folgen, ändere den Befehl der Unit auf `upgrade --latest`. Ein Fehler lässt den Wartungsmodus an, wie ein
 gescheitertes Upgrade von Hand; das Journal
 (`journalctl -u leonaid-auto-upgrade`) nennt den Restore-Befehl. Aktiviere den
 Timer nie auf einem Produktionshost.
