@@ -937,7 +937,11 @@ upgrade_operator() {
       --backup-manifest "$backup_manifest" \
       --release-manifest "$release_manifest" \
       --password-file "$restic_password_file" \
-      --credentials-file "$backup_credentials_file"
+      --credentials-file "$backup_credentials_file" "$@"
+}
+upgrade_durations() {
+  printf '%s\n' "$1" | sed -n '/upgrade: durations (seconds):/,/^upgrade:   total /p' |
+    sed "s/^/pilot-deployment-test: $2: /"
 }
 # A schema the release does not know (an installation newer than the release,
 # or a skipped release) stops the upgrade before the backup and the downtime.
@@ -986,6 +990,40 @@ cmp -s "$recovery_manifest" "$backup_manifest" || {
   echo "pilot-deployment-test: ERROR: the kept recovery point differs from the upgrade backup" >&2
   exit 1
 }
+# The release brings the same Twenty and RustFS images: the change plan
+# leaves both running and unmigrated; Core migrates and every phase is timed.
+for expected in \
+  "upgrade: plan: twenty=unchanged rustfs=unchanged cms=absent" \
+  "upgrade: Twenty runs the release's images already: not stopped, not migrated" \
+  "maintenance: OK: writes blocked; stopped: worker" \
+  "upgrade: phase: pull" \
+  "upgrade:   total "; do
+  printf '%s\n' "$upgrade_output" | grep -Fq "$expected" || {
+    printf '%s\n' "$upgrade_output" | tail -n 40 >&2
+    echo "pilot-deployment-test: ERROR: the planned upgrade lacks: $expected" >&2
+    exit 1
+  }
+done
+upgrade_durations "$upgrade_output" planned
+# --full takes every step of the old path (Twenty stopped, started and
+# migrated, RustFS recreated) on the same installation.
+full_upgrade_output=$(upgrade_operator --full 2>&1) || {
+  printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: the full-path upgrade failed" >&2
+  exit 1
+}
+for expected in \
+  "upgrade: --full: every component is stopped, migrated and recreated" \
+  "upgrade: plan: twenty=changed rustfs=changed cms=absent" \
+  "maintenance: OK: writes blocked; stopped: worker twenty-worker twenty-server" \
+  "upgrade: OK: RustFS (changed), Twenty (changed) and Core are at the manifest target"; do
+  printf '%s\n' "$full_upgrade_output" | grep -Fq "$expected" || {
+    printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
+    echo "pilot-deployment-test: ERROR: the full-path upgrade lacks: $expected" >&2
+    exit 1
+  }
+done
+upgrade_durations "$full_upgrade_output" full
 cp "$backup_manifest" "$manifest_proof_directory/manifest.json"
 docker run --rm \
   --env "EXPECTED_PROJECT=$project" \
