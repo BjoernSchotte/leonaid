@@ -18,3 +18,8 @@ RUN go build -mod=readonly -trimpath \
     && /out/restic version | grep -q 'restic 0.20.0 compiled with go1.27.5'
 FROM docker.io/restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
 COPY --from=build /out/restic /usr/bin/restic
+# Security update the upstream image does not have yet: busybox 1.37.0-r35
+# (CVE-2026-38753, CVE-2026-38754). The minimum version fails the build if
+# the repository lacks it. Drop once the upstream image ships it.
+RUN apk add --no-cache --upgrade \
+      'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35'

@@ -63,10 +63,10 @@
       "id": "twenty-queue-store",
       "sourceVersion": "redis-7.4.12",
       "sourceImage": "docker.io/library/redis:7.4.12-alpine3.21@sha256:c5d34a98396a4775e223c74e929162c35c5a2182901ba26b50ade939941ce14b",
-      "targetVersion": "valkey-9.1.4",
-      "targetImage": "docker.io/valkey/valkey:9.1.4-alpine3.24@sha256:b5ad35cc4be7a7a7188cbcc76dbd319dfa1b1d65b7bca00dbf67b1b6ca31aeff",
+      "targetVersion": "valkey-9.1.5",
+      "targetImage": "docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee",
       "releaseNotes": [
-        "https://github.com/valkey-io/valkey/releases/tag/9.1.4",
+        "https://github.com/valkey-io/valkey/releases/tag/9.1.5",
         "https://valkey.io/topics/migration/",
         "https://docs.bullmq.io/guide/connections"
       ],
@@ -86,12 +86,12 @@
       "id": "postgres",
       "sourceVersion": "16.9-alpine3.21",
       "sourceImage": "docker.io/library/postgres:16.9-alpine3.21@sha256:36e8aabaa6fa6037537cff64011fa45a200fe2ba202141b9aca48cff3df7ad42",
-      "targetVersion": "16.16-alpine3.24",
-      "targetImage": "docker.io/library/postgres:16.16-alpine3.24@sha256:39c81b2e7ff2cfdfbe6397eb75bffe03963fe596e17cfe73c0836fc6a8a79ca3",
+      "targetVersion": "16.16-alpine3.25",
+      "targetImage": "docker.io/library/postgres:16.16-alpine3.25@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
       "releaseNotes": [
         "https://www.postgresql.org/docs/release/16.16/",
         "https://www.postgresql.org/support/versioning/",
-        "https://alpinelinux.org/posts/Alpine-3.24.0-released.html"
+        "https://alpinelinux.org/posts/Alpine-3.25.0-released.html"
       ],
       "migration": {
         "owner": "PostgreSQL minor release within major version 16",
