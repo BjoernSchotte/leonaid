@@ -22,7 +22,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable, Protocol
+from typing import Any, Callable, Protocol
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -73,7 +73,7 @@ class DockerRegistry:
             raise ReleaseAssetError(
                 f"cannot inspect {reference}: {result.stderr.strip()}"
             )
-        digest = json.loads(result.stdout).get("digest", "")
+        digest = str(json.loads(result.stdout).get("digest", ""))
         if not DIGEST.fullmatch(digest):
             raise ReleaseAssetError(f"{reference}: invalid digest {digest!r}")
         return digest
@@ -83,12 +83,10 @@ class DockerRegistry:
             ["docker", "buildx", "imagetools", "create", "--tag", target, source]
         )
         if result.returncode != 0:
-            raise ReleaseAssetError(
-                f"cannot tag {target}: {result.stderr.strip()}"
-            )
+            raise ReleaseAssetError(f"cannot tag {target}: {result.stderr.strip()}")
 
 
-def release_images(bake: dict) -> dict[str, str]:
+def release_images(bake: dict[str, Any]) -> dict[str, str]:
     """{image name: repository} in the order of the bake file's default group."""
     groups = bake.get("group", {})
     targets = bake.get("target", {})

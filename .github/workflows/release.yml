@@ -140,18 +140,15 @@ jobs:
             --output /out/release-manifest-cms.json
           (cd "$OUT" && sha256sum release-images.env release-manifest.json release-manifest-cms.json > SHA256SUMS)
 
-      - name: Keep the dry-run release files
+      - name: Show the dry-run release files
         if: env.DRY_RUN == 'true'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: release-dry-run
-          path: |
-            ${{ runner.temp }}/release/release-images.env
-            ${{ runner.temp }}/release/release-manifest.json
-            ${{ runner.temp }}/release/release-manifest-cms.json
-            ${{ runner.temp }}/release/SHA256SUMS
-          if-no-files-found: error
-          retention-days: 14
+        run: |
+          {
+            echo "### Release dry run of $REVISION (nothing tagged or published)"
+            echo '```'
+            cat "$OUT/release-images.env" "$OUT/SHA256SUMS"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the GitHub release
         if: env.DRY_RUN != 'true'

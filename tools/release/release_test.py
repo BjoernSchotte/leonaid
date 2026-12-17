@@ -334,9 +334,7 @@ class PromoteTest(unittest.TestCase):
         for name in names:
             with self.subTest(name=name):
                 self.assertRegex(template, rf"(?m)^{promote.variable(name)}=")
-        self.assertEqual(
-            list(promote.release_images(bake_print(tuple(names)))), names
-        )
+        self.assertEqual(list(promote.release_images(bake_print(tuple(names)))), names)
 
     def test_promotes_every_image_by_digest_and_pins_it(self) -> None:
         registry = self.pushed()
@@ -401,9 +399,7 @@ class PromoteTest(unittest.TestCase):
                     )
 
     def test_docker_registry_tells_missing_from_broken(self) -> None:
-        def runner(
-            stdout: str, stderr: str, code: int
-        ) -> promote.Runner:
+        def runner(stdout: str, stderr: str, code: int) -> promote.Runner:
             return lambda arguments: subprocess.CompletedProcess(
                 arguments, code, stdout, stderr
             )
@@ -424,8 +420,14 @@ class PromoteTest(unittest.TestCase):
             bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
             output = Path(directory) / "release-images.env"
             arguments = [
-                "--bake", str(bake), "--commit", COMMIT, "--version", "2026.11.1",
-                "--output", str(output),
+                "--bake",
+                str(bake),
+                "--commit",
+                COMMIT,
+                "--version",
+                "2026.11.1",
+                "--output",
+                str(output),
             ]
             self.assertEqual(promote.main(arguments, self.pushed()), 0)
             self.assertIn(

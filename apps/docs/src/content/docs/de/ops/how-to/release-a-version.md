@@ -26,15 +26,28 @@ wiederverwendet.
 3. `./leonaid release` ausführen. Es prüft einen sauberen Arbeitsbaum,
    `HEAD` gleich `origin/main`, grüne CI und eine `gh`-Anmeldung und pusht
    dann den Tag.
-4. Der Tag startet den Workflow `Release`. Er baut die sechs LeonAid-Images,
-   pusht sie nach `ghcr.io/<owner>/leonaid/<name>:<version>` und
-   veröffentlicht das GitHub-Release mit drei Dateien:
-   - `release-images.env`: Version, Commit und die sechs Image-Referenzen mit
+4. Der Tag startet den Workflow `Release`. Er baut nichts. Der Build-Job der
+   CI hat die sieben LeonAid-Images des getaggten Commits als
+   `ghcr.io/<owner>/leonaid/<name>:sha-<commit>` gepusht, und die CI hat genau
+   diese getestet. Der Workflow taggt jedes als `<name>:<version>` mit
+   demselben Digest, liest jeden Tag zurück und veröffentlicht das
+   GitHub-Release mit vier Dateien:
+   - `release-images.env`: Version, Commit und die sieben Image-Referenzen mit
      Tag und Digest;
    - `release-manifest.json`: das Release-Manifest für Produktion;
-   - `SHA256SUMS` für beide Dateien.
+   - `release-manifest-cms.json`: das Manifest für Installationen mit
+     Kampagnenseiten;
+   - `SHA256SUMS` für diese drei Dateien.
 
-Der Workflow überschreibt niemals Images, die es für eine Version schon gibt.
+Fehlt ein Image des Commits, hält der Workflow an, bevor er etwas taggt
+("main's Build job has not pushed images for <commit>"): auf den CI-Lauf des
+Commits warten oder ihn erneut starten. Einen Versions-Tag setzt er nie auf
+einen anderen Digest um.
+
+Um einen Commit vor dem Taggen zu prüfen, den Workflow von Hand mit
+`gh workflow run release.yml --ref main -f dry-run=true` starten. Er löst die
+Images des Commits auf, baut die Release-Dateien und zeigt sie in der
+Job-Zusammenfassung; er taggt und veröffentlicht nichts.
 
 ## Fix-Release
 
@@ -42,7 +55,10 @@ Der Workflow überschreibt niemals Images, die es für eine Version schon gibt.
 2. Den Release-Branch einmalig vom Tag anlegen:
    `git switch -c release/2026.11.1 v2026.11.1`.
 3. Den Fix mit `git cherry-pick -x <commit>` übernehmen und den Branch pushen.
-4. `./leonaid release` auf dem Branch ausführen. Das Ergebnis ist
+4. Die CI für den Branch mit `gh workflow run ci.yml --ref
+   release/2026.11.1` starten und warten, bis sie grün ist. Ihr Build-Job
+   pusht die Images, die das Release übernimmt.
+5. `./leonaid release` auf dem Branch ausführen. Das Ergebnis ist
    `v2026.11.1.1`. Fix-Releases werden nicht als neuestes GitHub-Release
    markiert.
 
@@ -50,7 +66,8 @@ Der Workflow überschreibt niemals Images, die es für eine Version schon gibt.
 
 Gibt es den Tag, aber kein GitHub-Release, `./leonaid release` erneut auf dem
 getaggten Commit ausführen. Es pusht den Tag erneut und startet den Workflow
-dafür. Einen zweiten Tag legt es nie an.
+dafür. Einen zweiten Tag legt es nie an. Images, die der abgebrochene Lauf
+schon übernommen hat, behalten ihren Digest und werden nicht erneut getaggt.
 
 ## Release deployen
 

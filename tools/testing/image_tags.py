@@ -425,9 +425,7 @@ def prebuilt() -> dict[str, str]:
     return dict(word.split("=", 1) for word in words if "=" in word)
 
 
-def pull_prebuilt(
-    root: Path, builds: dict[str, dict], wanted: dict[str, str]
-) -> None:
+def pull_prebuilt(root: Path, builds: dict[str, dict], wanted: dict[str, str]) -> None:
     """Pull the prebuilt image of each {service: content hash} whose build
     section is the base compose.yml one, and tag it as the shared tag."""
     references = prebuilt()
