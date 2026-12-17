@@ -4196,10 +4196,18 @@ upgrade_to_release() {
         return 0
       fi
     fi
-    verified=$(upgrade_verify_release "$download" "$release") || {
+    if ! verified=$(upgrade_verify_release "$download" "$release"); then
+      # GitHub replaces the files of a release one by one (the edge build on
+      # every main push); a download in between does not match. Try once more.
       rm -rf "$download"
-      exit 1
-    }
+      echo "upgrade: the release files do not match; downloading them again in ${LEONAID_UPGRADE_RETRY_SECONDS:-60} s" >&2
+      sleep "${LEONAID_UPGRADE_RETRY_SECONDS:-60}"
+      download=$(upgrade_download_release "$release" "$repository" "$releases")
+      verified=$(upgrade_verify_release "$download" "$release") || {
+        rm -rf "$download"
+        exit 1
+      }
+    fi
     upgrade_install_download "$download" "${verified% *}" "$releases"
     release_directory="$releases/${verified% *}"
   fi

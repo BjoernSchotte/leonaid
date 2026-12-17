@@ -186,6 +186,7 @@ class UpgradeCommandTests(unittest.TestCase):
         }
         environment["LEONAID_RELEASE_DOWNLOAD_URL"] = f"file://{self.published}"
         environment["LEONAID_RELEASE_API_URL"] = f"file://{self.tmp / 'latest.json'}"
+        environment["LEONAID_UPGRADE_RETRY_SECONDS"] = "0"
         return subprocess.run(
             [
                 str(self.checkout / "leonaid"),
@@ -240,6 +241,7 @@ class UpgradeCommandTests(unittest.TestCase):
         output = result.stdout + result.stderr
         self.assertNotEqual(result.returncode, 0, output)
         self.assertIn("SHA-256 mismatch", output)
+        self.assertIn("downloading them again", output)
         self.assertEqual(self.head(), self.installed)
         self.assertEqual(self.env_file.read_text(), self.original_env)
         self.assertFalse((self.releases / TAG).exists())
