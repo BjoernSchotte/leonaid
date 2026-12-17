@@ -1,0 +1,46 @@
+name: GHCR cleanup
+
+# Deletes CI image versions of the LeonAid images (tools/release/docker-bake.hcl)
+# that were not used for 30 days and that only CI tags name (tree-*, sha-*).
+# A version that a release (<version>) or the edge channel (main) also tags is
+# kept, and so are untagged versions (attestations, buildcache).
+on:
+  schedule:
+    - cron: "41 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghcr-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Delete old CI image versions
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Delete CI-only versions older than 30 days
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cutoff=$(date -u -d '30 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          names=$(docker buildx bake --file tools/release/docker-bake.hcl --print | jq -r '.target | keys[]')
+          for name in $names; do
+            versions="users/$GITHUB_REPOSITORY_OWNER/packages/container/leonaid%2F$name/versions"
+            gh api --paginate "$versions" --jq ".[] | select(.updated_at < \"$cutoff\")
+              | select((.metadata.container.tags | length) > 0)
+              | select(all(.metadata.container.tags[]; test(\"^(tree|sha)-\"))) | .id" |
+              while read -r id; do
+                echo "ghcr-cleanup: deleting $name version $id"
+                gh api --method DELETE "$versions/$id"
+              done
+          done
