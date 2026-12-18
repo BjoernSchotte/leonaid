@@ -4,8 +4,8 @@ description: Cut a CalVer release that publishes digest-pinned images and a rele
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
+contentRevision: 4
+reviewedRevision: 4
 verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -26,12 +26,17 @@ and are never moved, deleted or reused.
    open `security-remediation` issue and a `gh` login, then pushes the tag.
 4. The tag starts the `Release` workflow. It builds nothing. CI's Build job
    pushed each of the seven LeonAid images as
-   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>`, and CI tested exactly
-   these. The hash covers only the committed files that image's build reads
-   (its Dockerfile, the sources it copies, the lockfiles, the bake file), so
-   an image that a commit does not touch keeps its tag and its digest, and an
-   upgrade leaves its service running. An input tag never changes once
-   pushed.
+   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>` on `main`, and CI tested
+   these on `main`. The hash covers only the committed files that image's
+   build reads (its Dockerfile, the sources it copies, the lockfiles) and the
+   build procedure (bake file, build scripts, CI Build job), so an image that
+   a commit does not touch keeps its tag and its digest, and an upgrade
+   leaves its service running. An input tag never changes once pushed. Only
+   builds on `main` push `inputs-<hash>`; a pull
+   request pushes `branch-inputs-<hash>` for its own tests, so code that is
+   not merged can never place an image that a release promotes. The price:
+   `main` builds the images a merge changed once more (from the layer
+   cache).
    The workflow first requires the successful `CI gate` of the tagged commit
    again. Then the full vulnerability gate must have passed on exactly these
    digests: the workflow reuses the scan record of the `edge` pre-release

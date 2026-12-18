@@ -4,8 +4,10 @@
 The key of an image covers exactly what its build reads, as committed at a
 git revision:
 
-- the bake file tools/release/docker-bake.hcl (platform, attestations,
-  labels; a change rebuilds every image),
+- the build procedure (PROCEDURE: the bake file with platform,
+  attestations and labels, the builder scripts, the build-cache action and
+  the Build job of ci.yml; a change rebuilds every image, so no image built
+  by another procedure is reused under the same key),
 - the image's build context and Dockerfile path,
 - the Dockerfile text (base images are pinned by digest in it, OS package
   minimums too),
@@ -21,7 +23,7 @@ digest, ADD of a URL, a variable in a source, a bind mount, a source that is
 not committed) is an error: the image would otherwise keep an old key while
 its content changes.
 
-A change to docs, CI or another image's sources keeps the key, so
+A change to docs, other CI or another image's sources keeps the key, so
 tools/release/build_images.py reuses the image and the release pins the same
 digest; Compose then leaves the service running. Stdlib and git only.
 
@@ -51,6 +53,23 @@ from tools.testing.image_tags import (  # noqa: E402
 )
 
 BAKE_FILE = "tools/release/docker-bake.hcl"
+# Everything that decides how an image is built besides its own inputs. Each
+# is part of every key. ci.yml is hashed as its Build job only (CI_BUILD_JOB),
+# so other CI changes keep the keys.
+PROCEDURE = (
+    BAKE_FILE,
+    ".github/actions/build-cache/action.yml",
+    "tools/ci/bake.sh",
+    "tools/ci/bootstrap-prefetch.sh",
+    "tools/ci/free-runner-disk.sh",
+    "tools/release/build_images.py",
+    "tools/release/image_inputs.py",
+    "tools/release/promote.py",
+    "tools/release/release_assets.py",
+    "tools/testing/image_tags.py",
+)
+CI_WORKFLOW = ".github/workflows/ci.yml"
+CI_BUILD_JOB = "build"
 PREFIX = "inputs-"
 # Bump to rebuild every image once (a change of the key's definition).
 VERSION = "image-inputs-v1"
@@ -140,6 +159,38 @@ def copied_files(
     return result
 
 
+def job_block(workflow: str, job: str) -> str:
+    """The lines of one job of a workflow file: from `  <job>:` under `jobs:`
+    to the next job (two-space key) or top-level key."""
+    lines = workflow.splitlines()
+    try:
+        start = lines.index(f"  {job}:", lines.index("jobs:"))
+    except ValueError:
+        raise Unsupported(f"{CI_WORKFLOW} has no job {job}") from None
+    block = [lines[start]]
+    for line in lines[start + 1 :]:
+        # The job's own lines are indented by four or more spaces.
+        if line.strip() and not line.startswith("    "):
+            break
+        block.append(line)
+    return "\n".join(block).rstrip("\n") + "\n"
+
+
+def procedure(tree: Tree) -> str:
+    """The build procedure as one text: every PROCEDURE file and the Build job."""
+    parts = []
+    for path in PROCEDURE:
+        text = tree.text(path)
+        if text is None:
+            raise Unsupported(f"{path} is not committed")
+        parts.append(f"{path}\0{text}")
+    workflow = tree.text(CI_WORKFLOW)
+    if workflow is None:
+        raise Unsupported(f"{CI_WORKFLOW} is not committed")
+    parts.append(f"{CI_WORKFLOW}#{CI_BUILD_JOB}\0{job_block(workflow, CI_BUILD_JOB)}")
+    return "\0".join(parts)
+
+
 def input_key(tree: Tree, target: dict[str, Any]) -> str:
     """inputs-<hash> of one bake target at the tree's revision."""
     context = _normalize(str(target.get("context", ".")))
@@ -152,9 +203,7 @@ def input_key(tree: Tree, target: dict[str, Any]) -> str:
         raise Unsupported("per-Dockerfile .dockerignore")
     ignore_path = ".dockerignore" if context == "." else f"{context}/.dockerignore"
     ignore_text = tree.text(ignore_path) or ""
-    bake = tree.text(BAKE_FILE)
-    if bake is None:
-        raise Unsupported(f"{BAKE_FILE} is not committed")
+    build_procedure = procedure(tree)
     patterns = parse_ignore(ignore_text)
     files = tree.below(context)
     entries: dict[str, tuple[str, str]] = {}
@@ -166,7 +215,7 @@ def input_key(tree: Tree, target: dict[str, Any]) -> str:
                 raise Unsupported(f"{path} is a submodule")
             entries[path] = value
     digest = hashlib.sha256()
-    for part in (VERSION, bake, context, dockerfile, text, ignore_text):
+    for part in (VERSION, build_procedure, context, dockerfile, text, ignore_text):
         digest.update(part.encode() + b"\0")
     for path in sorted(entries):
         mode, oid = entries[path]

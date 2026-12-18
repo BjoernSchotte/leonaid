@@ -11,9 +11,17 @@ replaced. Only missing images are built, pushed by digest and then tagged.
 If a concurrent run tagged one first, its digest wins. Prints
 `<name>=<repository>@<digest>` words, the images of this run.
 
+Only trusted builds (main; tools/ci/bake.sh decides) push
+inputs-<hash>, the tags main reuses and the release promotes. Every other
+build (pull requests, other branches) passes --untrusted: it reuses main's
+inputs-<hash> image of the same key if there is one (read only), else
+pushes branch-inputs-<hash>, which only pull request test jobs use. A pull
+request that changes the build procedure can never place an image under a
+key that main or a release resolves.
+
   docker buildx bake --file tools/release/docker-bake.hcl --print > bake.json
   build_images.py --file tools/release/docker-bake.hcl --bake bake.json
-                  [--revision HEAD] --metadata metadata.json
+                  [--revision HEAD] [--untrusted] --metadata metadata.json
 
 Stdlib only; runs on the runner's Python beside the Docker CLI.
 """
@@ -39,6 +47,9 @@ from tools.release.promote import (  # noqa: E402
 )
 from tools.release.release_assets import DIGEST, ReleaseAssetError  # noqa: E402
 
+# Tag prefix of builds that main and the release never resolve.
+UNTRUSTED_PREFIX = "branch-"
+
 # Builds and pushes the named images by digest; returns {name: digest}.
 Builder = Callable[[list[str]], dict[str, str]]
 
@@ -49,21 +60,31 @@ def ensure(
     tags: dict[str, str],
     build: Builder,
     log: Callable[[str], None] = print,
+    trusted: dict[str, str] | None = None,
 ) -> dict[str, str]:
-    """{name: digest} of every <repository>:<tags[name]>, building only missing tags."""
+    """{name: digest} of every <repository>:<tags[name]>, building only missing tags.
+
+    trusted: tags that main pushed, only read (an untrusted build reuses
+    main's image of the same key but never writes main's tags)."""
     digests: dict[str, str] = {}
     missing = []
     names = list(images)
+
+    def lookup(name: str) -> tuple[str, str | None]:
+        for tag in ([trusted[name]] if trusted else []) + [tags[name]]:
+            digest = registry.digest(f"{images[name]}:{tag}")
+            if digest is not None:
+                return tag, digest
+        return tags[name], None
+
     # One registry round trip per image, all at once (about 1 s each).
-    existing = parallel(
-        lambda name: registry.digest(f"{images[name]}:{tags[name]}"), names
-    )
-    for name, digest in zip(names, existing):
+    existing = parallel(lookup, names)
+    for name, (tag, digest) in zip(names, existing):
         repository = images[name]
         if digest is None:
             missing.append(name)
         else:
-            log(f"build-images: {name}: reusing {repository}:{tags[name]}")
+            log(f"build-images: {name}: reusing {repository}:{tag}")
             digests[name] = digest
     if not missing:
         return digests
@@ -126,6 +147,11 @@ def main(
     parser.add_argument("--bake", type=Path, required=True, help="bake --print JSON")
     parser.add_argument("--revision", default="HEAD", help="the built commit")
     parser.add_argument(
+        "--untrusted",
+        action="store_true",
+        help="pull request or other branch: push branch-inputs-<hash>",
+    )
+    parser.add_argument(
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
     parser.add_argument("--metadata", type=Path, required=True)
@@ -133,13 +159,18 @@ def main(
     try:
         bake = json.loads(arguments.bake.read_text(encoding="utf-8"))
         images = release_images(bake)
-        tags = keys(arguments.root, arguments.revision, bake)
+        main_tags = keys(arguments.root, arguments.revision, bake)
+        tags = {
+            name: (UNTRUSTED_PREFIX if arguments.untrusted else "") + key
+            for name, key in main_tags.items()
+        }
         digests = ensure(
             images,
             registry or DockerRegistry(),
             tags,
             build or bake_builder(arguments.file, images, arguments.metadata),
             log=lambda line: print(line, file=sys.stderr),
+            trusted=main_tags if arguments.untrusted else None,
         )
     except (
         OSError,

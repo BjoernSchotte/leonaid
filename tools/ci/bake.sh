@@ -2,7 +2,8 @@
 # Build the LeonAid images of tools/release/docker-bake.hcl in CI.
 #
 # bake.sh push   Make sure every image exists as <registry>/<name>:inputs-<hash
-#                of the files its build reads at HEAD>, building only missing
+#                of the files its build reads at HEAD> (branch-inputs-<hash>
+#                outside main), building only missing
 #                ones (tools/release/build_images.py,
 #                tools/release/image_inputs.py; the Build job; CACHE_WRITE=true
 #                on main also exports the registry layer cache). Writes
@@ -30,18 +31,33 @@ case $mode in
     # input tag never moves.
     REVISION=$GITHUB_SHA
     export REVISION
+    # Only reviewed code builds the inputs-<hash> images that main reuses and
+    # the release promotes: pushes, the nightly run and dispatches on main
+    # (the same rule as the layer cache write in ci.yml). A pull request or
+    # any other branch pushes
+    # branch-inputs-<hash> for its own test jobs (build_images.py
+    # --untrusted), so a changed build procedure there can never stand in for
+    # a main image under the same key. main then builds the images of a merge
+    # itself (layer cache from main), once per key.
+    trust=--untrusted
+    if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
+      case "${GITHUB_REF:-}" in
+        refs/heads/main) trust= ;;
+      esac
+    fi
     bake="$root/tools/release/docker-bake.hcl"
     docker buildx bake --file "$bake" --print >"$RUNNER_TEMP/bake.json"
+    # shellcheck disable=SC2086 # empty or one flag
     images=$(python3 "$root/tools/release/build_images.py" --file "$bake" \
-      --bake "$RUNNER_TEMP/bake.json" --revision HEAD \
+      --bake "$RUNNER_TEMP/bake.json" --revision HEAD $trust \
       --metadata "$RUNNER_TEMP/bake-metadata.json")
     echo "images=$images" >>"$GITHUB_OUTPUT"
     echo "LEONAID_PREBUILT_IMAGES=$images" >>"$GITHUB_ENV"
     printf '%s\n' $images
-    # A push to main mostly reuses the images its pull request built, so it
-    # builds and exports nothing and the layer cache would go stale. The
-    # nightly run (CACHE_REFRESH=true) re-exports it: a cache-only bake from
-    # the current cache; nothing is pushed or tagged.
+    # A push to main builds only the images the merge changed and exports
+    # their cache; the layer cache of the others would go stale. The nightly
+    # run (CACHE_REFRESH=true) re-exports it: a cache-only bake from the
+    # current cache; nothing is pushed or tagged.
     if [ "${CACHE_REFRESH:-false}" = true ] && [ "${CACHE_WRITE:-false}" = true ]; then
       docker buildx bake --file "$bake" --provenance=false --sbom=false \
         --set '*.output=type=cacheonly' >&2

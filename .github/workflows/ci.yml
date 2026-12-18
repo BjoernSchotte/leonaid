@@ -376,10 +376,13 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Pushes each image (tools/release/docker-bake.hcl) once per input key as
-    # inputs-<hash>; every test job below uses exactly these, and
-    # release.yml promotes them by digest. Fork pull requests cannot push:
-    # their test jobs build from the registry layer cache instead.
+    # Pushes each image (tools/release/docker-bake.hcl) once per input key:
+    # inputs-<hash> on main, which release.yml promotes
+    # by digest; branch-inputs-<hash> for pull requests and other branches,
+    # which main never reuses (tools/ci/README.md "Trust: only main builds").
+    # Every test job below uses the images of this run. Fork pull requests
+    # cannot push: their test jobs build from the registry layer cache.
+    # This job is part of every image key (tools/release/image_inputs.py).
     permissions:
       contents: read
       packages: write
@@ -407,8 +410,8 @@ jobs:
           # cache (<image>:buildcache) every other build reads; pull requests
           # and bot dispatches on other branches only read it.
           write: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'true' || 'false' }}
-          # A push to main reuses its pull request's images and exports no
-          # cache; the nightly run re-exports it (tools/ci/bake.sh).
+          # A push to main builds and exports only the images the merge
+          # changed; the nightly run re-exports all (tools/ci/bake.sh).
           refresh: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait

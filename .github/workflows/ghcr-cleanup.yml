@@ -1,7 +1,7 @@
 name: GHCR cleanup
 
 # Deletes CI image versions of the LeonAid images (tools/release/docker-bake.hcl)
-# that were not used for 30 days and that only CI tags name (inputs-*, tree-*, sha-*).
+# that were not used for 30 days and that only CI tags name (inputs-*, branch-inputs-*, tree-*, sha-*).
 # A version that a release (<version>) or the edge channel (main) also tags is
 # kept, and so are untagged versions (attestations, buildcache).
 on:
@@ -38,7 +38,7 @@ jobs:
             versions="users/$GITHUB_REPOSITORY_OWNER/packages/container/leonaid%2F$name/versions"
             gh api --paginate "$versions" --jq ".[] | select(.updated_at < \"$cutoff\")
               | select((.metadata.container.tags | length) > 0)
-              | select(all(.metadata.container.tags[]; test(\"^(inputs|tree|sha)-\"))) | .id" |
+              | select(all(.metadata.container.tags[]; test(\"^(inputs|branch-inputs|tree|sha)-\"))) | .id" |
               while read -r id; do
                 echo "ghcr-cleanup: deleting $name version $id"
                 gh api --method DELETE "$versions/$id"

@@ -4,8 +4,8 @@ description: Ein CalVer-Release erzeugen, das digest-gebundene Images und ein Re
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
+contentRevision: 4
+reviewedRevision: 4
 verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -29,12 +29,18 @@ wiederverwendet.
    `gh`-Anmeldung und pusht dann den Tag.
 4. Der Tag startet den Workflow `Release`. Er baut nichts. Der Build-Job der
    CI hat jedes der sieben LeonAid-Images als
-   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>` gepusht, und die CI hat
-   genau diese getestet. Der Hash umfasst nur die committeten Dateien, die
-   der Build dieses Images liest (Dockerfile, kopierte Quellen, Lockfiles,
-   Bake-Datei). Ein Image, das ein Commit nicht berührt, behält also Tag und
-   Digest, und ein Upgrade lässt seinen Dienst weiterlaufen. Ein Input-Tag
-   ändert sich nach dem Push nie. Der
+   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>` auf `main` gepusht, und
+   die CI hat diese auf `main` getestet. Der Hash umfasst nur die
+   committeten Dateien, die der Build dieses Images liest (Dockerfile,
+   kopierte Quellen, Lockfiles), und das Build-Verfahren (Bake-Datei,
+   Build-Skripte, Build-Job der CI). Ein Image, das ein Commit nicht
+   berührt, behält also Tag und Digest, und ein Upgrade lässt seinen Dienst
+   weiterlaufen. Ein Input-Tag ändert sich nach dem Push nie. Nur Builds auf
+   `main` pushen `inputs-<hash>`; ein Pull-Request
+   pusht `branch-inputs-<hash>` für seine eigenen Tests. Nicht gemergter
+   Code kann also nie ein Image unterbringen, das ein Release befördert. Der
+   Preis: `main` baut die Images, die ein Merge geändert hat, noch einmal
+   (aus dem Layer-Cache). Der
    Workflow verlangt zuerst noch einmal das erfolgreiche `CI gate` des
    getaggten Commits. Dann muss das volle Vulnerability-Gate auf genau diesen
    Digests bestanden sein: Der Workflow übernimmt den Scan-Nachweis des

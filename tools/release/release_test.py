@@ -390,7 +390,9 @@ class ImageRepository:
         git(self.path, "config", "user.email", "release-test@leonaid.invalid")
         git(self.path, "config", "user.name", "Release Test")
         git(self.path, "config", "commit.gpgSign", "false")
-        self.write(image_inputs.BAKE_FILE, "// bake\n")
+        for path in image_inputs.PROCEDURE:
+            self.write(path, f"// {path}\n")
+        self.write(image_inputs.CI_WORKFLOW, "jobs:\n  build:\n    name: Build\n")
         for name in names:
             self.write(
                 f"Dockerfile.{name}",
@@ -711,7 +713,17 @@ class BuildImagesTest(unittest.TestCase):
                 "--metadata",
                 str(Path(directory) / "metadata.json"),
             ]
-            registry = FakeRegistry({})
+            # A pull request's build pushes tags main and the release never
+            # resolve; it does not satisfy the trusted build below.
+            untrusted = FakeRegistry({})
+            calls, build = self.builder(OTHER_DIGEST)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = build_images.main([*arguments, "--untrusted"], untrusted, build)
+            self.assertEqual(code, 0)
+            self.assertTrue(
+                all(":branch-inputs-" in reference for reference in untrusted.created)
+            )
+            registry = FakeRegistry(dict(untrusted.tags))
             calls, build = self.builder(SOURCE_DIGEST)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
@@ -723,7 +735,11 @@ class BuildImagesTest(unittest.TestCase):
                 [f"{name}={REPOSITORY}/{name}@{SOURCE_DIGEST}" for name in self.names],
             )
             self.assertTrue(
-                all(":inputs-" in reference for reference in registry.created)
+                all(
+                    ":inputs-" in reference
+                    for reference in registry.created
+                    if reference not in untrusted.created
+                )
             )
             # A docs change builds nothing; a change to web's sources builds web.
             repository.write("docs/readme.md", "docs")
@@ -740,6 +756,15 @@ class BuildImagesTest(unittest.TestCase):
             self.assertEqual(calls, [["web"]])
             self.assertIn(f"web={REPOSITORY}/web@{OTHER_DIGEST}", output.getvalue())
             self.assertIn(f"core={REPOSITORY}/core@{SOURCE_DIGEST}", output.getvalue())
+            # A pull request of the same content reads main's images and
+            # writes no tag at all.
+            created = list(registry.created)
+            calls, build = self.builder(OTHER_DIGEST)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = build_images.main([*arguments, "--untrusted"], registry, build)
+            self.assertEqual(code, 0)
+            self.assertEqual(calls, [])
+            self.assertEqual(registry.created, created)
 
             def broken(names: list[str]) -> dict[str, str]:
                 return {}

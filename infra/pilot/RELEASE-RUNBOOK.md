@@ -10,8 +10,10 @@ any of the decisions due in `specs/leonaid-pilot/DECISIONS.md`.
 
 - The **release owner** starts a CalVer release with `./leonaid release`.
   The `Release` workflow promotes the seven LeonAid images (core, web, PWA,
-  public, proxy, survey validator and campaign site) that CI built per
-  input key (`<name>:inputs-<hash>`, `tools/release/image_inputs.py`) and
+  public, proxy, survey validator and campaign site) that CI on `main`
+  built per input key (`<name>:inputs-<hash>`,
+  `tools/release/image_inputs.py`; pull requests push only
+  `branch-inputs-<hash>`, which no release resolves) and
   attaches `release-images.env` and both release manifests to the GitHub
   release (see `apps/docs/.../ops/how-to/release-a-version.md`). An image
   whose build inputs did not change keeps its digest from release to

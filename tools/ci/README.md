@@ -24,7 +24,7 @@ inputs. Every other job took 4 to 6 minutes.
 |---|---|
 | `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate (blocks only targets the pull request touches, see [Vulnerability gate](#vulnerability-gate)); Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it reuses every image whose input key the pull request built, builds only images whose inputs differ, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses every image whose input key an earlier main build pushed, builds only images whose inputs changed, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -250,19 +250,16 @@ repository); merges use merge commits. Each pull request tests its merge with
 the `main` of its last push; the nightly run on `main` tests the merged result
 (E-072).
 
-Build reuse on `main` works per image ([image keys](#image-keys)). With
-"Require branches to be up to date before merging" (ruleset 26444840, rule
-"Require status checks to pass", option
-`strict_required_status_checks_policy: true`) the merge commit has the
-content of the tested merge, the Build job of the push finds every
-`inputs-<hash>` image and builds nothing, and the release promotes the
-digests the pull request tested. A pull request whose `main` moved since its
-last push merges into other content; then `main` builds only the images whose
-inputs differ from the tested ones, not all seven (before per-image keys,
-measured 2026-12-18: run 50256781194 built all seven for 348 s; the seven
-runs that reused took 65 to 99 s). Nothing in the images stamps the commit:
-the bake file's `REVISION` is only an OCI label of images actually built, and
-`build_images.py` never replaces an existing input tag.
+Build reuse on `main` works per image ([image keys](#image-keys)): the Build
+job of a push builds only the images whose input key no earlier `main` build
+pushed, that is, the images the merge changed; all others keep their digest.
+A pull request's own images are `branch-inputs-<hash>` and are never reused
+by `main` ([trust](#trust-only-main-builds)). So `main` builds the images a
+merge changed once more, from the layer cache (before per-image keys,
+measured 2026-12-18: run 50256781194 built all seven for 348 s; the seven runs
+that reused the tree images took 65 to 99 s). Nothing in the images stamps
+the commit: the bake file's `REVISION` is only an OCI label of images
+actually built, and `build_images.py` never replaces an existing input tag.
 
 ## Job layout and runner budget
 
@@ -744,9 +741,8 @@ attestations and the OCI labels (`revision` is the commit that built it; the
 CalVer exists only as the promoted tag). The tag is content-addressed and
 immutable (`tools/release/build_images.py`): an existing input tag is reused
 and never replaced, only missing images are built, pushed by digest and then
-tagged. A pull request's merge commit and the `main` commit it becomes have
-the same content, so `main` and the release use the digests the pull request
-tested.
+tagged. Only `main` pushes `inputs-<hash>`; the release
+promotes these digests ([trust](#trust-only-main-builds)).
 
 ### Image keys
 
@@ -773,6 +769,31 @@ service's container running; only changed images are recreated. The
 `main`/version tags stay registry tags for people. Change
 `VERSION` in `image_inputs.py` to rebuild every image once (a change of the
 key definition).
+
+The build procedure is part of every key (`PROCEDURE` in `image_inputs.py`:
+the bake file, `tools/ci/bake.sh`, the scripts the build-cache action runs,
+`build_images.py`, `image_inputs.py` and the modules they import, the
+build-cache action and the `build` job of `ci.yml`, cut out as text). A
+change there rebuilds all seven images, so no image built the old way is
+reused under the new procedure. Other jobs of `ci.yml` are not part of it.
+
+### Trust: only main builds
+
+A key says what an image is built from, not who built it. A pull request
+could change the build procedure in a way the key does not see (a step that
+edits the checkout before the build) and push an image under a key that
+`main` then reuses. Therefore only reviewed code pushes `inputs-<hash>`:
+`tools/ci/bake.sh` passes `--untrusted` to `build_images.py` for pull
+requests and for any branch other than `main`, which then
+pushes `branch-inputs-<hash>`. The pull request's test jobs use those
+digests (`LEONAID_PREBUILT_IMAGES`); `main`, the edge channel and the release
+resolve only `inputs-<hash>`. Trade-off: the release no longer promotes the
+very digests the pull request tested but those `main` built from the merged
+code with the same inputs, and the Build job of a push to `main` builds the
+changed images once more (layer cache from `main`; about one to three
+minutes for one or two images, so edge is published that much later). In
+return no pull request, fork or same-repository, can influence what `main`
+and production run.
 
 Layers come
 from a registry cache, `<name>:buildcache` (`mode=max`), which only runs on
@@ -835,7 +856,7 @@ logs one line and ends within seconds; systemd and the stack lock rule out
 overlapping runs.
 
 `ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
-tags are all `inputs-*`/`tree-*`/`sha-*`. A version that a release or `main` also tags is
+tags are all `inputs-*`/`branch-inputs-*`/`tree-*`/`sha-*`. A version that a release or `main` also tags is
 kept; untagged versions (attestations, buildcache layers) are not touched.
 
 Fork pull requests cannot push: their Build job and test jobs warm a job-local

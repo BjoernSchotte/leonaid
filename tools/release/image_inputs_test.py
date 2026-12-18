@@ -124,7 +124,7 @@ class RealImagesTest(unittest.TestCase):
                 {
                     "README.md": "changed",
                     "apps/docs/src/content/docs/en/index.mdx": "changed",
-                    ".github/workflows/ci.yml": "changed",
+                    ".github/workflows/docs.yml": "changed",
                     "tests/unit/test_new.py": "changed",
                     "tools/ci/README.md": "changed",
                     # Excluded by .dockerignore, though below a copied directory.
@@ -159,8 +159,37 @@ class RealImagesTest(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(self.changed({path: "changed\n"}), expected)
 
+    def test_the_build_procedure_is_part_of_every_key(self) -> None:
+        # A pull request that changes how images are built (and not what
+        # they copy) must not get the keys of images built the old way.
+        for path in image_inputs.PROCEDURE:
+            with self.subTest(path=path):
+                self.assertEqual(self.changed({path: "changed\n"}), set(NAMES))
+        workflow = (ROOT / image_inputs.CI_WORKFLOW).read_text(encoding="utf-8")
+        build = image_inputs.job_block(workflow, image_inputs.CI_BUILD_JOB)
+        self.assertIn("name: Build", build)
+        self.assertNotIn("name: Unit", build)
+        changed_build = workflow.replace(
+            build, build.replace("name: Build\n", "name: Build\n    env: {X: y}\n")
+        )
+        self.assertEqual(
+            self.changed({image_inputs.CI_WORKFLOW: changed_build}), set(NAMES)
+        )
+        # Other jobs of ci.yml are not part of the keys.
+        other = workflow.replace("name: Unit\n", "name: Unit\n    env: {X: y}\n", 1)
+        self.assertNotEqual(other, workflow)
+        self.assertEqual(self.changed({image_inputs.CI_WORKFLOW: other}), set())
+
     def test_core_does_not_read_the_frontends(self) -> None:
         self.assertNotIn("core", self.changed({"apps/web/package.json": "{}\n"}))
+
+
+def write_procedure(write: object) -> None:
+    """Minimal build procedure files, as every key needs them."""
+    assert callable(write)
+    for path in image_inputs.PROCEDURE:
+        write(path, f"// {path}\n")
+    write(image_inputs.CI_WORKFLOW, "jobs:\n  build:\n    name: Build\n")
 
 
 class SyntheticTest(unittest.TestCase):
@@ -174,7 +203,7 @@ class SyntheticTest(unittest.TestCase):
         git(self.path, "config", "user.email", "inputs-test@leonaid.invalid")
         git(self.path, "config", "user.name", "Inputs Test")
         git(self.path, "config", "commit.gpgSign", "false")
-        self.write(image_inputs.BAKE_FILE, "// bake\n")
+        write_procedure(self.write)
 
     def tearDown(self) -> None:
         self.directory.cleanup()
