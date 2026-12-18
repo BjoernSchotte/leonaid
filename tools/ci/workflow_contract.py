@@ -477,7 +477,7 @@ def check_drafts(text: str, name: str) -> list[str]:
         )
         runs_on_pr = condition is None or not re.search(
             r"github\.event_name == 'schedule'|github\.event\.schedule == "
-            r"|needs: build",
+            r"|github\.event_name == 'push'|needs: build",
             condition.group(1),
         )
         if not ((not needs or always) and runs_on_pr):
