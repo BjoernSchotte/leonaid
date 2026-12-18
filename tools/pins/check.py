@@ -25,6 +25,7 @@ HASH = re.compile(r"^sha256:[0-9a-f]{64}$")
 REQUIRED_SYSTEMS = {
     "alertmanager",
     "alpine",
+    "alpine-git",
     "bun",
     "caddy",
     "caddy-builder",

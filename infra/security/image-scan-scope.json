@@ -91,6 +91,10 @@
     "restic-upstream": {
       "kind": "base-image",
       "reason": "Base of the rebuilt restic image (infra/restic/image); only its binary is replaced, and every shipped layer is scanned through the restic pin."
+    },
+    "alpine-git": {
+      "kind": "toolchain",
+      "reason": "Init container of the edge cluster jobs only: clones the public repository at the release commit, holds no secret and runs seconds per sync; never part of the staging or production Compose stacks."
     }
   }
 }
