@@ -694,7 +694,10 @@ jobs:
     # moves edge backwards. Outside the CI gate; a failure turns the run red.
     name: Edge channel
     needs: [build, gate]
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.gate.result == 'success' }}
+    # !cancelled(): without a status function GitHub requires every job in
+    # the needs chain to succeed, and the gate needs jobs that are skipped on
+    # a push to main, so edge would always be skipped.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.gate.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
