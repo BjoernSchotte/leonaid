@@ -1018,12 +1018,14 @@ set -e
 manifest_before_prepare=$(sha256sum "$backup_manifest")
 prepare_output=$(upgrade_operator --prepare 2>&1) || {
   printf '%s\n' "$prepare_output" | tail -n 40 >&2
+  printf '%s\n' "$prepare_output" | grep -E 'ERROR|BLOCKED|FAILED|WARNING|Fatal' | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: upgrade --prepare failed" >&2
   exit 1
 }
 printf '%s\n' "$prepare_output" | grep -Fq "upgrade: PREPARED: images are local and the pre-checks passed" &&
   printf '%s\n' "$prepare_output" | grep -Fq "upgrade: plan: twenty=unchanged" || {
   printf '%s\n' "$prepare_output" | tail -n 40 >&2
+  printf '%s\n' "$prepare_output" | grep -E 'ERROR|BLOCKED|FAILED|WARNING|Fatal' | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: upgrade --prepare did not report its plan" >&2
   exit 1
 }
@@ -1036,6 +1038,7 @@ runtime_compose exec -T api test ! -f /run/leonaid-maintenance/enabled
 upgrade_durations "$prepare_output" prepare
 upgrade_output=$(upgrade_operator 2>&1) || {
   printf '%s\n' "$upgrade_output" | tail -n 40 >&2
+  printf '%s\n' "$upgrade_output" | grep -E 'ERROR|BLOCKED|FAILED|WARNING|Fatal' | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: the operator upgrade failed" >&2
   exit 1
 }
@@ -1127,6 +1130,7 @@ sed 's/^AWS_SECRET_ACCESS_KEY=.*/AWS_SECRET_ACCESS_KEY=wrong-secret-for-the-offs
 chmod 600 "$wrong_credentials_file"
 full_upgrade_output=$(upgrade_operator --full --credentials-file "$wrong_credentials_file" 2>&1) || {
   printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
+  printf '%s\n' "$full_upgrade_output" | grep -E 'ERROR|BLOCKED|FAILED|WARNING|Fatal' | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: the full-path upgrade failed" >&2
   exit 1
 }

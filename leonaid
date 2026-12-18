@@ -3045,10 +3045,16 @@ pilot_backup() {
     echo "pilot-backup: BLOCKED: --backup-manifest differs from the environment configuration" >&2
     exit 1
   }
-  pilot_doctor \
-    --env-file "$env_file" \
-    --backup-manifest "$backup_manifest" \
-    --gate pilot-backup
+  # The recovery point of ./leonaid upgrade is taken under maintenance mode,
+  # which may hold Twenty stopped, so the api is not ready and the doctor's
+  # live probes would fail. That upgrade ran this doctor in its pre-checks
+  # right before and runs it again after the deploy.
+  if [ -z "${LEONAID_BACKUP_RECOVERY_REPOSITORY:-}" ]; then
+    pilot_doctor \
+      --env-file "$env_file" \
+      --backup-manifest "$backup_manifest" \
+      --gate pilot-backup
+  fi
   backup_overlay_secondary=
   if [ -n "${LEONAID_PILOT_TEST_COMPOSE_OVERLAY:-}" ]; then
     backup_overlay_secondary=$(pilot_test_overlay "$project")
@@ -3090,14 +3096,14 @@ assert required<=files and files-required<={"caddy-data.tar"}, sorted(files)'; t
     rm -rf "$manifest_check_directory"
     return "$status"
   fi
+  if [ -n "${LEONAID_BACKUP_RECOVERY_REPOSITORY:-}" ]; then
+    echo "pilot-backup: OK: the recovery point of $project is in $LEONAID_BACKUP_RECOVERY_REPOSITORY on this host"
+    return 0
+  fi
   pilot_doctor \
     --env-file "$env_file" \
     --backup-manifest "$backup_manifest" \
     --gate pilot-backup
-  if [ -n "${LEONAID_BACKUP_RECOVERY_REPOSITORY:-}" ]; then
-    echo "pilot-backup: OK: the recovery point of $project is in $LEONAID_BACKUP_RECOVERY_REPOSITORY on this host and the doctor manifest is current"
-    return 0
-  fi
   # Catch up the offsite copy of an upgrade's recovery point that failed.
   # This backup itself is offsite already, so a failure only warns.
   if [ -f "$(pilot_recovery_repository "$backup_manifest")/config" ]; then
