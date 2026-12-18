@@ -19,10 +19,10 @@ RUN bun build infra/compose/survey-validator.mjs --target=bun --outfile=/validat
 FROM docker.io/oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
 # Security updates the pinned base image does not have yet: OpenSSL
 # 3.5.10-r0 (CVE-2026-107494, CVE-2026-124709) and busybox 1.37.0-r35
-# (CVE-2026-140044, CVE-2026-38753, CVE-2026-38754). The minimum versions
-# keep a cached layer with older packages out of the image: raising one
-# rebuilds the layer, and a repository without it fails the build. Drop once
-# the base image digest ships them.
+# (CVE-2026-140044, CVE-2026-38753, CVE-2026-38754, CVE-2026-124747). The
+# minimum versions keep a cached layer with older packages out of the image:
+# raising one rebuilds the layer, and a repository without it fails the
+# build. Drop once the base image digest ships them.
 RUN apk add --no-cache --upgrade 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
       'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35'
 WORKDIR /app
