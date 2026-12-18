@@ -718,7 +718,9 @@ class Renderer:
             for volume in service.get("volumes") or []:
                 if volume.get("type") == "volume":
                     claim = volume["source"]
-                    first_use[claim] = min(first_use.get(claim, waves[name]), waves[name])
+                    first_use[claim] = min(
+                        first_use.get(claim, waves[name]), waves[name]
+                    )
         declared = set((self.config.get("volumes") or {}).keys())
         unknown = self.out.volumes - declared
         if unknown:
