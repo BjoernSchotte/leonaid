@@ -4,8 +4,8 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 13
-reviewedRevision: 13
+contentRevision: 14
+reviewedRevision: 14
 verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -132,8 +132,8 @@ The command:
    of those and all of the last 30 days. The nightly backup still reads all
    data back (`restic check --read-data`) and prunes.
 7. Maintenance mode (the Core worker stops, Twenty only when it changes) and
-   closed CMS traffic, migrations, start (Compose recreates only changed
-   services), CMS traffic open again, health check, maintenance off, final
+   closed CMS traffic, migrations, CMS traffic open again, start (Compose
+   recreates only changed services), health check, maintenance off, final
    doctor.
 
 Trade-off of the change plan: an unchanged Twenty keeps running during the
