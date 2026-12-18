@@ -3,12 +3,12 @@
 # alike: release-images.env, release-manifest.json, release-manifest-cms.json
 # and SHA256SUMS in $OUT.
 #
-#   release-files.sh VERSION TAG [--move|--dry-run]
+#   release-files.sh VERSION TAG [--move|--dry-run] [--expect FILE]
 #
 # Promotes the CI-built <image>:tree-<git tree of $REVISION> of every image of
 # tools/release/docker-bake.hcl to <image>:TAG by digest
 # (tools/release/promote.py; --move lets an existing TAG move, --dry-run tags
-# nothing), renders infra/pilot/production.env.example with these images and
+# nothing, --expect refuses digests other than the scanned ones), renders infra/pilot/production.env.example with these images and
 # creates both release manifests from the effective pilot Compose
 # configuration. Needs REGISTRY, REVISION and OUT; the Docker CLI must be
 # logged in to the registry.

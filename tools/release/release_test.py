@@ -363,7 +363,7 @@ class PromoteTest(unittest.TestCase):
         del registry.tags[f"{REPOSITORY}/survey-validator:{SOURCE}"]
         with self.assertRaisesRegex(
             ReleaseAssetError,
-            f"main's Build job has not pushed images for {COMMIT} "
+            f"main's Build job has not pushed images "
             f"\\(missing {SOURCE}: survey-validator",
         ):
             self.run_promote(registry)
@@ -484,6 +484,42 @@ class PromoteTest(unittest.TestCase):
             )
             empty = FakeRegistry({})
             self.assertEqual(promote.main(arguments, empty), 1)
+
+    def test_promotes_only_the_digests_the_vulnerability_gate_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            bake = Path(directory) / "bake.json"
+            bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
+            scanned = Path(directory) / "scanned.txt"
+            common = [
+                "--bake",
+                str(bake),
+                "--source",
+                SOURCE,
+                "--commit",
+                COMMIT,
+                "--version",
+                "2026.11.1",
+            ]
+            registry = self.pushed()
+            self.assertEqual(
+                promote.main(
+                    [*common, "--resolve", "--output", str(scanned)], registry
+                ),
+                0,
+            )
+            self.assertEqual(registry.created, [])
+            self.assertEqual(
+                scanned.read_text(encoding="utf-8"),
+                f"core={REPOSITORY}/core@{SOURCE_DIGEST}\n"
+                f"survey-validator={REPOSITORY}/survey-validator@{SOURCE_DIGEST}\n",
+            )
+            output = Path(directory) / "release-images.env"
+            release = [*common, "--output", str(output), "--expect", str(scanned)]
+            moved = self.pushed(**{f"{REPOSITORY}/core:{SOURCE}": "sha256:" + "e" * 64})
+            self.assertEqual(promote.main(release, moved), 1)
+            self.assertEqual(moved.created, [])
+            self.assertEqual(promote.main(release, registry), 0)
+            self.assertEqual(len(registry.created), 2)
 
 
 class BuildImagesTest(unittest.TestCase):
