@@ -4,9 +4,9 @@ description: Ein CalVer-Release erzeugen, das digest-gebundene Images und ein Re
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
-verifiedAgainst: 62a0ed39b594427797c1415e51e81c20de8ff7b0
+contentRevision: 5
+reviewedRevision: 5
+verifiedAgainst: 79ca0c235cd333c3ac2ab5616d42a9b958d8afdd
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -35,14 +35,20 @@ wiederverwendet.
    kopierte Quellen, Lockfiles), und das Build-Verfahren (Bake-Datei,
    Build-Skripte, Build-Job der CI). Ein Image, das ein Commit nicht
    berührt, behält also Tag und Digest, und ein Upgrade lässt seinen Dienst
-   weiterlaufen. Ein Input-Tag ändert sich nach dem Push nie. Nur Builds auf
-   `main` pushen `inputs-<hash>`; ein Pull-Request
-   pusht `branch-inputs-<hash>` für seine eigenen Tests. Nicht gemergter
-   Code kann also nie ein Image unterbringen, das ein Release befördert. Der
+   weiterlaufen. Nur Builds auf `main` pushen `inputs-<hash>`; ein
+   Pull-Request pusht `branch-inputs-<hash>` für seine eigenen Tests. Der
    Preis: `main` baut die Images, die ein Merge geändert hat, noch einmal
-   (aus dem Layer-Cache). Der
+   (aus dem Layer-Cache). Ein Tag allein beweist nichts, denn auch Builds
+   von Pull-Requests dürfen Images pushen. Darum signiert der CI-Job
+   `attest` nach jedem Build auf `main` eine GitHub-Artefakt-Attestierung
+   für die gebauten Images. Sie nennt Image, Digest und Input-Key, und nur
+   ein Lauf von `ci.yml` auf `refs/heads/main` kann sie signieren. Der
    Workflow verlangt zuerst noch einmal das erfolgreiche `CI gate` des
-   getaggten Commits. Dann muss das volle Vulnerability-Gate auf genau diesen
+   getaggten Commits. Dann prüft er die Attestierung jedes Digests
+   (`gh attestation verify`) und verweigert das ganze Release, wenn eine
+   fehlt. Nicht gemergter Code kann also nie ein Image unterbringen, das ein
+   Release befördert, auch nicht unter dem richtigen Tag. Dann muss das
+   volle Vulnerability-Gate auf genau diesen
    Digests bestanden sein: Der Workflow übernimmt den Scan-Nachweis des
    Pre-Release `edge`, wenn er denselben Commit-Inhalt und dieselben Digests
    nennt, bestanden hat und höchstens 24 Stunden alt ist (die
@@ -64,8 +70,12 @@ wiederverwendet.
 
 Fehlt ein Image des Commits, hält der Workflow an, bevor er etwas taggt
 ("main's Build job has not pushed images for <commit>"): auf den CI-Lauf des
-Commits warten oder ihn erneut starten. Einen Versions-Tag setzt er nie auf
-einen anderen Digest um.
+Commits warten oder ihn erneut starten. Er hält auch an, wenn einem Image die
+Attestierung des Build-Jobs von `main` fehlt ("refusing images that main's
+Build job did not attest"): Der nächste CI-Lauf auf `main` (ein Push, der
+nächtliche Lauf oder `gh workflow run ci.yml --ref main`) baut ein solches
+Image neu und attestiert es; danach das Release erneut starten. Einen
+Versions-Tag setzt er nie auf einen anderen Digest um.
 
 Um einen Commit vor dem Taggen zu prüfen, den Workflow von Hand mit
 `gh workflow run release.yml --ref main -f dry-run=true` starten. Er löst die
@@ -82,7 +92,9 @@ Watchdog-Issue sichtbar, und ein Release verlangt weiterhin das grüne
 `CI gate` seines Commits. Edge hat dieselben vier Dateien wie ein Release,
 mit der Version `edge-<kurzer Commit>` und Images mit dem Tag `main`, per
 Digest gebunden, und einige Minuten später `vulnerability-scan.json`, sobald
-das Vulnerability-Gate des Pushs fertig ist. Es wandert mit jedem Push und ist
+das Vulnerability-Gate des Pushs fertig ist. Edge wartet auf die
+Attestierung der Images, die der Push gebaut hat, und veröffentlicht wie ein
+Release nur Images, die der Build-Job von `main` attestiert hat. Es wandert mit jedem Push und ist
 nie das neueste Release. Produktion installiert nur CalVer-Releases.
 
 ## Fix-Release
@@ -92,8 +104,12 @@ nie das neueste Release. Produktion installiert nur CalVer-Releases.
    `git switch -c release/2026.11.1 v2026.11.1`.
 3. Den Fix mit `git cherry-pick -x <commit>` übernehmen und den Branch pushen.
 4. Die CI für den Branch mit `gh workflow run ci.yml --ref
-   release/2026.11.1` starten und warten, bis sie grün ist. Ihr Build-Job
-   pusht die Images, die das Release übernimmt.
+   release/2026.11.1` starten und warten, bis sie grün ist. Achtung: Der
+   Release-Workflow befördert nur Images, die der Build-Job von `main`
+   gebaut und attestiert hat. Ein Lauf auf dem Branch pusht kein
+   `inputs-<hash>` und signiert nichts. Ein Image, dessen Inputs der Fix
+   ändert, wird daher verweigert. Ein solcher Fix geht derzeit als
+   reguläres Release von `main` hinaus.
 5. `./leonaid release` auf dem Branch ausführen. Das Ergebnis ist
    `v2026.11.1.1`. Fix-Releases werden nicht als neuestes GitHub-Release
    markiert.

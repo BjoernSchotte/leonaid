@@ -4,9 +4,9 @@ description: Cut a CalVer release that publishes digest-pinned images and a rele
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
-verifiedAgainst: 62a0ed39b594427797c1415e51e81c20de8ff7b0
+contentRevision: 5
+reviewedRevision: 5
+verifiedAgainst: 79ca0c235cd333c3ac2ab5616d42a9b958d8afdd
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -31,14 +31,20 @@ and are never moved, deleted or reused.
    build reads (its Dockerfile, the sources it copies, the lockfiles) and the
    build procedure (bake file, build scripts, CI Build job), so an image that
    a commit does not touch keeps its tag and its digest, and an upgrade
-   leaves its service running. An input tag never changes once pushed. Only
-   builds on `main` push `inputs-<hash>`; a pull
-   request pushes `branch-inputs-<hash>` for its own tests, so code that is
-   not merged can never place an image that a release promotes. The price:
+   leaves its service running. Only builds on `main` push `inputs-<hash>`;
+   a pull request pushes `branch-inputs-<hash>` for its own tests. The price:
    `main` builds the images a merge changed once more (from the layer
-   cache).
+   cache). A tag alone proves nothing, because pull request builds may push
+   images too. So after each build on `main` the CI job `attest` signs a
+   GitHub artifact attestation for the images it built. The attestation
+   names the image, its digest and its input key, and only a run of
+   `ci.yml` on `refs/heads/main` can sign it.
    The workflow first requires the successful `CI gate` of the tagged commit
-   again. Then the full vulnerability gate must have passed on exactly these
+   again. Then it checks the attestation of every digest
+   (`gh attestation verify`) and refuses the whole release if one is
+   missing. So code that is not merged can never place an image that a
+   release promotes, not even under the right tag. Then the full
+   vulnerability gate must have passed on exactly these
    digests: the workflow reuses the scan record of the `edge` pre-release
    when it names the same commit content and digests, passed and is at most
    24 hours old (the job summary says "reusing the edge scan record");
@@ -58,7 +64,11 @@ and are never moved, deleted or reused.
 
 The workflow stops before it tags anything when an image of the commit is
 missing ("main's Build job has not pushed images for <commit>"): wait for the
-CI run of the commit, or rerun it. It never moves a version tag to another
+CI run of the commit, or rerun it. It also stops when an image has no
+attestation from `main`'s Build job ("refusing images that main's Build job
+did not attest"): the next CI run on `main` (a push, the nightly run or
+`gh workflow run ci.yml --ref main`) rebuilds such an image and attests it;
+then start the release again. It never moves a version tag to another
 digest.
 
 To check a commit before tagging it, start the workflow by hand with
@@ -75,7 +85,9 @@ check on `main` stays visible in the CI run and in the watchdog issue, and a
 release still requires the green `CI gate` of its commit. Edge has the same
 four files as a release, with the version `edge-<short commit>` and images
 tagged `main`, pinned by digest, plus `vulnerability-scan.json` a few minutes
-later, once the vulnerability gate of the push has finished. It moves with
+later, once the vulnerability gate of the push has finished. Edge waits for
+the attestation of the images the push built and, like a release, publishes
+only images that `main`'s Build job attested. It moves with
 every push and is never the latest release. Production installs only CalVer
 releases.
 
@@ -86,8 +98,11 @@ releases.
    `git switch -c release/2026.11.1 v2026.11.1`.
 3. Apply the fix with `git cherry-pick -x <commit>` and push the branch.
 4. Start CI for the branch with `gh workflow run ci.yml --ref
-   release/2026.11.1` and wait until it is green. Its Build job pushes the
-   images that the release promotes.
+   release/2026.11.1` and wait until it is green. Note: the release workflow
+   promotes only images that `main`'s Build job built and attested. A
+   branch run neither pushes `inputs-<hash>` nor signs. An image whose
+   inputs the fix changes is therefore refused. Such a fix currently goes
+   out as a regular release from `main`.
 5. Run `./leonaid release` on the branch. The result is `v2026.11.1.1`. Fix
    releases are not marked as the latest GitHub release.
 
