@@ -1,0 +1,10 @@
+# Placeholder on main. The CI job edge replaces this file on the branch
+# deploy/edge with the digests and version of the commit it publishes
+# (tools/deploy/edge_release.py).
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+configMapGenerator:
+  - name: leonaid-release
+    literals:
+      - LEONAID_SERVICE_VERSION=edge-unset
+      - LEONAID_RELEASE_COMMIT=unset

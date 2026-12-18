@@ -277,7 +277,7 @@ def check_crm_repair(root: Path) -> None:
 
 
 def check_auto_upgrade(root: Path) -> None:
-    """Staging auto-upgrade: upgrade --channel edge every minute or few minutes."""
+    """Staging auto-upgrade: upgrade --follow (edge or stable) every few minutes."""
     directory = root / "infra/pilot/systemd"
     environment = read_env(directory / "upgrade.env.example")
     backup_environment = read_env(directory / "backup.env.example")
@@ -303,19 +303,20 @@ def check_auto_upgrade(root: Path) -> None:
     if exec_words(settings, name) != [
         "./leonaid",
         "upgrade",
-        "--channel",
-        "edge",
+        "--follow",
         "--config",
         "/etc/leonaid/upgrade.env",
     ]:
-        raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --channel edge")
-    # Production never follows main: only an explicit opt-in starts a run.
+        raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --follow")
+    # Production never upgrades by itself: only an explicit opt-in starts a run.
     if settings.get("ExecCondition") != (
-        """/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'"""
+        """/bin/sh -c 'case "$$LEONAID_UPGRADE_CHANNEL" in edge|stable) ;; *) exit 1 ;; esac'"""
     ):
-        raise UnitError(f"{name} must run only with LEONAID_UPGRADE_CHANNEL=edge")
+        raise UnitError(
+            f"{name} must run only with LEONAID_UPGRADE_CHANNEL=edge or stable"
+        )
     if "LEONAID_UPGRADE_CHANNEL" in environment:
-        raise UnitError("upgrade.env.example must not opt in to the edge channel")
+        raise UnitError("upgrade.env.example must not opt in to a channel")
     if settings.get("Environment") != "LEONAID_STACK_LOCK_BUSY=skip":
         raise UnitError(f"{name} must skip quietly while the stack lock is held")
     # Every minute: an idle run logs its one line, not systemd's info lines.
@@ -558,7 +559,7 @@ def main() -> None:
         ),
         "auto-upgrade to a fixed version": (
             "leonaid-auto-upgrade.service",
-            "exec ./leonaid upgrade --channel edge",
+            "exec ./leonaid upgrade --follow",
             "exec ./leonaid upgrade v2026.12.4",
         ),
         "auto-upgrade catch-up after boot": (
@@ -568,7 +569,7 @@ def main() -> None:
         ),
         "auto-upgrade without the opt-in": (
             "leonaid-auto-upgrade.service",
-            """ExecCondition=/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'\n""",
+            """ExecCondition=/bin/sh -c 'case "$$LEONAID_UPGRADE_CHANNEL" in edge|stable) ;; *) exit 1 ;; esac'\n""",
             "",
         ),
         "auto-upgrade fails while locked": (
@@ -612,7 +613,7 @@ def main() -> None:
     print(
         "pilot-systemd-test: OK: backup units match pilot-backup and the 26-hour "
         "window; CRM repair units match pilot-repair-crm-match-keys and cover "
-        "every gap; the staging auto-upgrade follows the edge channel; "
+        "every gap; the staging auto-upgrade follows its channel; "
         f"{len(mutations)} unsafe mutations rejected"
     )
 

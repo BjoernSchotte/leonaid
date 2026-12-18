@@ -239,13 +239,15 @@ Commands:
                     database, media bucket, editor setup grant, campaign
                     schema; repeatable, resumes where it stopped (exit 75:
                     the System Admin completes the setup, then run again)
-  upgrade VERSION|--latest|--channel edge [--config FILE] [--full]
+  upgrade VERSION|--latest|--channel edge|--follow [--config FILE] [--full]
                     Upgrade to a GitHub release in one command: download and
                     verify its assets, check out its commit, write its image
                     pins into the env file, then the upgrade below; paths
                     come from /etc/leonaid/upgrade.env; --latest (newest
                     release) and --channel edge (main's edge build, staging)
-                    do nothing when that build is installed already
+                    do nothing when that build is installed already;
+                    --follow is one of both by LEONAID_UPGRADE_CHANNEL
+                    (edge or stable; the staging auto-upgrade timer)
   upgrade --prepare VERSION|--latest|--channel edge [--config FILE]
                     Prepare that upgrade without changing anything: download
                     and verify the assets, pull every image, run the
@@ -1055,7 +1057,7 @@ check_clean_tree() {
 # Python sources linted by ruff (plus tests) and typed by mypy.
 python_source_paths="migrations src tools/action_admin tools/actions tools/commitments tools/delivery
   tools/activities tools/activity_feed tools/assignments tools/dashboard tools/documents tools/mail_domain tools/mail_relay
-  tools/backup tools/ci tools/core
+  tools/backup tools/ci tools/core tools/deploy
   tools/dx tools/feature_flags tools/identity tools/invitations tools/invoices tools/invoice_delivery tools/invoice_settlements tools/legal_configuration tools/openapi tools/outbox
   tools/golden_journey tools/handoff tools/matching tools/operations tools/pilot tools/pilot_alerting tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_release tools/release tools/policy tools/privacy tools/public_actions tools/public_orders tools/schema tools/seed tools/sessions tools/storage tools/tasks tools/materials tools/knowledge tools/inbox
   tools/pilot_readiness
@@ -1275,7 +1277,13 @@ check_infra() {
     "$ALPINE_IMAGE" \
     /bin/sh /workspace/tools/traceability/test.sh /workspace &&
     /bin/sh "$root/tools/proxy/validate-caddyfiles.sh" "$root" &&
-    /bin/sh "$root/tools/proxy/routing-test.sh" "$root"
+    /bin/sh "$root/tools/proxy/routing-test.sh" "$root" &&
+    /bin/sh "$root/tools/deploy/render.sh" --check &&
+    docker run --rm --network none \
+      --user "$host_user" -e HOME=/tmp \
+      -v "$root:/workspace:ro" \
+      "$PLAYWRIGHT_IMAGE" \
+      python3 /workspace/tools/deploy/k8s_render_test.py
 }
 
 # One survey shard (decision E-027): the same command locally and in CI.
@@ -4362,13 +4370,27 @@ upgrade_curl() {
 }
 
 upgrade_latest_tag() {
-  latest_url=${LEONAID_RELEASE_API_URL:-https://api.github.com/repos/$1/releases/latest}
-  latest_response=$(upgrade_curl --header 'Accept: application/vnd.github+json' "$latest_url") || {
-    echo "upgrade: BLOCKED: cannot ask GitHub for the newest release ($latest_url)" >&2
-    return 1
-  }
-  latest_tag=$(printf '%s\n' "$latest_response" | tr '{' ',' | tr ',' '\n' |
-    sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  if [ -n "${LEONAID_RELEASE_API_URL:-}" ]; then
+    # The CLI test's fake release answers like the REST API.
+    latest_url=$LEONAID_RELEASE_API_URL
+    latest_response=$(upgrade_curl --header 'Accept: application/vnd.github+json' "$latest_url") || {
+      echo "upgrade: BLOCKED: cannot ask GitHub for the newest release ($latest_url)" >&2
+      return 1
+    }
+    latest_tag=$(printf '%s\n' "$latest_response" | tr '{' ',' | tr ',' '\n' |
+      sed -n 's/^[[:space:]]*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  else
+    # github.com/OWNER/NAME/releases/latest redirects to .../releases/tag/<tag>
+    # of the newest release (never a pre-release). Unlike the REST API (60
+    # requests an hour without a token) this has no rate limit, so the
+    # auto-upgrade timer may ask every minute.
+    latest_url=https://github.com/$1/releases/latest
+    latest_effective=$(upgrade_curl --head --output /dev/null --write-out '%{url_effective}' "$latest_url") || {
+      echo "upgrade: BLOCKED: cannot ask GitHub for the newest release ($latest_url)" >&2
+      return 1
+    }
+    latest_tag=${latest_effective##*/releases/tag/}
+  fi
   printf '%s\n' "$latest_tag" | grep -Eq "$UPGRADE_TAG_PATTERN" || {
     echo "upgrade: BLOCKED: the newest release has no valid tag" >&2
     return 1
@@ -4726,6 +4748,20 @@ upgrade_to_release() {
   }
   releases=$(CDPATH='' cd -- "$releases" && pwd)
   backup_manifest=$(pilot_absolute_path upgrade "$backup_manifest")
+
+  # The auto-upgrade timer follows the channel its host names: edge (main,
+  # on staging) or stable (the newest release; the release rehearsal host).
+  if [ "$target" = --follow ]; then
+    follow=${LEONAID_UPGRADE_CHANNEL:-$(upgrade_setting "" LEONAID_UPGRADE_CHANNEL)}
+    case "$follow" in
+      edge) target=--channel channel=edge ;;
+      stable) target=--latest ;;
+      *)
+        echo "upgrade: BLOCKED: --follow needs LEONAID_UPGRADE_CHANNEL=edge or stable in /etc/leonaid/upgrade.env (staging only; production upgrades by hand)" >&2
+        exit 1
+        ;;
+    esac
+  fi
 
   # Edge builds follow main untested by a person: a host must opt in.
   if [ "$target" = --channel ]; then
@@ -6265,7 +6301,7 @@ case "$command" in
     upgrade_target=${1:-}
     [ "$upgrade_target" != --prepare ] || upgrade_target=${2:-}
     case "$upgrade_target" in
-      v[0-9]*|edge-*|--latest|--channel|--clear-failed) upgrade_to_release "$@" ;;
+      v[0-9]*|edge-*|--latest|--channel|--follow|--clear-failed) upgrade_to_release "$@" ;;
       *) upgrade_release "$@" ;;
     esac
     ;;

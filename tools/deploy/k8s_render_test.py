@@ -1,0 +1,332 @@
+"""Tests of the Compose-to-Kubernetes renderer and the edge release component.
+
+Standard library only: python3 tools/deploy/k8s_render_test.py
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.deploy import edge_release, k8s_render  # noqa: E402
+
+DIGEST = "sha256:" + "a" * 64
+
+
+def service(**fields: Any) -> dict[str, Any]:
+    return {
+        "image": "docker.io/library/postgres:16@" + DIGEST,
+        "restart": "unless-stopped",
+        **fields,
+    }
+
+
+def render(
+    services: dict[str, Any], root: Path | None = None, **config: Any
+) -> list[dict[str, Any]]:
+    document = {"services": services, "volumes": {}, "networks": {}, **config}
+    return k8s_render.Renderer(document, root or Path("/nonexistent")).render()
+
+
+def find(objects: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:
+    for item in objects:
+        if item["kind"] == kind and item["metadata"]["name"] == name:
+            return item
+    raise AssertionError(f"{kind}/{name} missing")
+
+
+def container(objects: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:
+    result: dict[str, Any] = find(objects, kind, name)["spec"]["template"]["spec"][
+        "containers"
+    ][0]
+    return result
+
+
+class RendererTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ports = dict(k8s_render.PORTS)
+        self.jobs = k8s_render.EXTRA_JOBS
+        k8s_render.EXTRA_JOBS = ()
+        k8s_render.PORTS.clear()
+        k8s_render.PORTS.update({"db": (5432,), "app": (8000,), "web": (3000,)})
+
+    def tearDown(self) -> None:
+        k8s_render.PORTS.clear()
+        k8s_render.PORTS.update(self.ports)
+        k8s_render.EXTRA_JOBS = self.jobs
+
+    def test_sentinels_become_secret_references(self) -> None:
+        objects = render(
+            {
+                "app": service(
+                    environment={
+                        "WHOLE": "__ENV_SECRET_ONE__",
+                        "PART": "postgresql://u:__ENV_DB_PASSWORD__@db:5432/x",
+                        "LITERAL": "a $$(b) c",
+                        "VERSION": "__ENV_LEONAID_SERVICE_VERSION__",
+                    }
+                )
+            }
+        )
+        env = {
+            entry["name"]: entry
+            for entry in container(objects, "Deployment", "app")["env"]
+        }
+        self.assertEqual(
+            env["WHOLE"]["valueFrom"],
+            {"secretKeyRef": {"name": "leonaid-env", "key": "SECRET_ONE"}},
+        )
+        self.assertEqual(
+            env["PART"]["value"], "postgresql://u:$(EDGE_REF_DB_PASSWORD)@db:5432/x"
+        )
+        self.assertEqual(
+            env["EDGE_REF_DB_PASSWORD"]["valueFrom"]["secretKeyRef"]["key"],
+            "DB_PASSWORD",
+        )
+        # A literal $( must not be expanded by Kubernetes.
+        self.assertEqual(env["LITERAL"]["value"], "a $$(b) c")
+        self.assertEqual(
+            env["VERSION"]["valueFrom"],
+            {
+                "configMapKeyRef": {
+                    "name": "leonaid-release",
+                    "key": "LEONAID_SERVICE_VERSION",
+                }
+            },
+        )
+        names = [
+            entry["name"] for entry in container(objects, "Deployment", "app")["env"]
+        ]
+        self.assertLess(names.index("EDGE_REF_DB_PASSWORD"), names.index("PART"))
+        self.assertEqual(
+            k8s_render.referenced_keys(objects), ["DB_PASSWORD", "SECRET_ONE"]
+        )
+
+    def test_dependencies_become_waves_and_one_shots_become_hook_jobs(self) -> None:
+        objects = render(
+            {
+                "init": service(restart="no"),
+                "db": service(),
+                "app": service(
+                    depends_on={
+                        "db": {"condition": "service_healthy"},
+                        "init": {"condition": "service_completed_successfully"},
+                    }
+                ),
+                "web": service(depends_on={"app": {"condition": "service_healthy"}}),
+            }
+        )
+
+        def wave(kind: str, name: str) -> str:
+            return str(
+                find(objects, kind, name)["metadata"]["annotations"][
+                    "argocd.argoproj.io/sync-wave"
+                ]
+            )
+
+        self.assertEqual((wave("Job", "init"), wave("Deployment", "db")), ("0", "0"))
+        self.assertEqual(wave("Deployment", "app"), "1")
+        self.assertEqual(wave("Deployment", "web"), "2")
+        hook = find(objects, "Job", "init")["metadata"]["annotations"]
+        self.assertEqual(hook["argocd.argoproj.io/hook"], "Sync")
+        self.assertEqual(
+            hook["argocd.argoproj.io/hook-delete-policy"], "BeforeHookCreation"
+        )
+
+    def test_runtime_settings_map_to_pod_settings(self) -> None:
+        objects = render(
+            {
+                "db": service(
+                    user="10001:10001",
+                    read_only=True,
+                    cap_drop=["ALL"],
+                    security_opt=["no-new-privileges:true"],
+                    mem_limit="402653184",
+                    cpus=1.5,
+                    init=True,
+                    stop_grace_period="4m10s",
+                    tmpfs=["/tmp:rw,nosuid,nodev,size=128m"],
+                    volumes=[
+                        {
+                            "type": "volume",
+                            "source": "pg",
+                            "target": "/var/lib/postgresql/data",
+                        }
+                    ],
+                    healthcheck={
+                        "test": ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"],
+                        "interval": "10s",
+                        "timeout": "4s",
+                    },
+                )
+            },
+            volumes={"pg": {}},
+        )
+        deployment = find(objects, "Deployment", "db")
+        pod = deployment["spec"]["template"]["spec"]
+        main = pod["containers"][0]
+        self.assertEqual(deployment["spec"]["strategy"], {"type": "Recreate"})
+        self.assertTrue(pod["shareProcessNamespace"])
+        self.assertEqual(pod["terminationGracePeriodSeconds"], 250)
+        self.assertEqual(
+            main["securityContext"],
+            {
+                "runAsUser": 10001,
+                "runAsGroup": 10001,
+                "runAsNonRoot": True,
+                "readOnlyRootFilesystem": True,
+                "allowPrivilegeEscalation": False,
+                "capabilities": {"drop": ["ALL"]},
+            },
+        )
+        self.assertEqual(main["resources"]["limits"], {"memory": "384Mi", "cpu": "1.5"})
+        self.assertEqual(
+            main["readinessProbe"]["exec"]["command"],
+            ["/bin/sh", "-c", "pg_isready -U ${POSTGRES_USER}"],
+        )
+        self.assertEqual(main["readinessProbe"]["periodSeconds"], 5)
+        mounts = {mount["mountPath"]: mount for mount in main["volumeMounts"]}
+        self.assertEqual(mounts["/var/lib/postgresql/data"]["subPath"], "pgdata")
+        volumes = {volume["name"]: volume for volume in pod["volumes"]}
+        self.assertEqual(
+            volumes["tmpfs-0"]["emptyDir"], {"medium": "Memory", "sizeLimit": "128Mi"}
+        )
+        # Compose never restarts an unhealthy container.
+        self.assertNotIn("livenessProbe", main)
+        claim = find(objects, "PersistentVolumeClaim", "pg")
+        self.assertEqual(
+            claim["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"], "0"
+        )
+
+    def test_networks_become_policies(self) -> None:
+        objects = render(
+            {
+                "db": service(networks={"data": {}}),
+                "app": service(networks={"data": {}, "edge": {}}),
+            },
+            networks={"data": {"internal": True}, "edge": {}},
+        )
+        deny = find(objects, "NetworkPolicy", "default-deny")
+        self.assertEqual(deny["spec"]["podSelector"], {})
+        data = find(objects, "NetworkPolicy", "net-data")["spec"]
+        self.assertEqual(len(data["egress"]), 1)
+        edge = find(objects, "NetworkPolicy", "net-edge")["spec"]
+        self.assertEqual(
+            edge["egress"][1], {"to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}
+        )
+        labels = find(objects, "Deployment", "app")["spec"]["template"]["metadata"][
+            "labels"
+        ]
+        self.assertEqual(labels["leonaid.org/net-data"], "true")
+        self.assertEqual(labels["leonaid.org/net-edge"], "true")
+
+    def test_bind_mounted_file_becomes_config_map_with_pod_hash(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "Caddyfile").write_text(":80 {}\n", encoding="utf-8")
+            objects = render(
+                {
+                    "web": service(
+                        volumes=[
+                            {
+                                "type": "bind",
+                                "source": str(root / "Caddyfile"),
+                                "target": "/etc/caddy/Caddyfile",
+                            }
+                        ]
+                    )
+                },
+                root=root,
+            )
+        config = find(objects, "ConfigMap", "web-file-0")
+        self.assertEqual(config["data"], {"Caddyfile": ":80 {}\n"})
+        template = find(objects, "Deployment", "web")["spec"]["template"]
+        self.assertIn("leonaid.org/config-sha256", template["metadata"]["annotations"])
+
+    def test_refuses_what_it_cannot_map(self) -> None:
+        with self.assertRaisesRegex(k8s_render.RenderError, "no entry in PORTS"):
+            render({"unknown": service()})
+        with self.assertRaisesRegex(k8s_render.RenderError, "outside the repository"):
+            render(
+                {
+                    "web": service(
+                        volumes=[
+                            {"type": "bind", "source": "/etc/passwd", "target": "/x"}
+                        ]
+                    )
+                }
+            )
+        with self.assertRaisesRegex(k8s_render.RenderError, "own images stay untagged"):
+            render({"web": service(image="ghcr.io/bjoernschotte/leonaid/web:main")})
+        with self.assertRaisesRegex(k8s_render.RenderError, "dependency cycle"):
+            render(
+                {
+                    "app": service(depends_on={"web": {}}),
+                    "web": service(depends_on={"app": {}}),
+                }
+            )
+        with self.assertRaisesRegex(k8s_render.RenderError, "unknown duration"):
+            k8s_render.duration_seconds("5 minutes", 0)
+        with self.assertRaisesRegex(k8s_render.RenderError, "exec probes expand"):
+            k8s_render.probe(
+                {"healthcheck": {"test": ["CMD-SHELL", "check __ENV_TOKEN__"]}}
+            )
+
+    def test_probes_keep_shell_text_literal(self) -> None:
+        check = k8s_render.probe(
+            {"healthcheck": {"test": ["CMD-SHELL", "test $$(cat /x) = ok"]}}
+        )
+        assert check is not None
+        self.assertEqual(
+            check["exec"]["command"], ["/bin/sh", "-c", "test $(cat /x) = ok"]
+        )
+
+
+class EdgeReleaseTest(unittest.TestCase):
+    def release(self, extra: str = "") -> str:
+        lines = [
+            "LEONAID_SERVICE_VERSION=edge-abcdef0",
+            "LEONAID_RELEASE_COMMIT=" + "b" * 40,
+        ]
+        for name in (
+            "core",
+            "web",
+            "pwa",
+            "public",
+            "proxy",
+            "survey-validator",
+            "campaign-site",
+        ):
+            key = name.upper().replace("-", "_")
+            lines.append(
+                f"LEONAID_{key}_IMAGE=ghcr.io/bjoernschotte/leonaid/{name}:main@{DIGEST}"
+            )
+        return "\n".join(lines) + "\n" + extra
+
+    def test_writes_digests_and_release_values(self) -> None:
+        text = edge_release.component(self.release())
+        self.assertIn("kind: Component", text)
+        self.assertIn(
+            f"  - name: ghcr.io/bjoernschotte/leonaid/core\n    digest: {DIGEST}", text
+        )
+        self.assertIn("LEONAID_SERVICE_VERSION=edge-abcdef0", text)
+        self.assertNotIn(":main", text)
+
+    def test_refuses_incomplete_files(self) -> None:
+        text = self.release().replace("LEONAID_WEB_IMAGE", "LEONAID_WEBX_IMAGE")
+        with self.assertRaisesRegex(edge_release.ReleaseError, "WEB"):
+            edge_release.component(text)
+        unpinned = self.release().replace(f"core:main@{DIGEST}", "core:main")
+        with self.assertRaisesRegex(edge_release.ReleaseError, "CORE"):
+            edge_release.component(unpinned)
+        with self.assertRaisesRegex(edge_release.ReleaseError, "full commit"):
+            edge_release.component(self.release().replace("b" * 40, "b" * 7))
+
+
+if __name__ == "__main__":
+    unittest.main()

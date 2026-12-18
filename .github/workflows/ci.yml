@@ -835,6 +835,13 @@ jobs:
               "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
               --verify-tag --prerelease --latest=false --title "LeonAid edge" --notes "$notes"
           fi
+      - name: Deploy the build to the edge cluster (branch deploy/edge)
+        # Argo CD in the homelab cluster deploys deploy/k8s/overlays/edge of
+        # this branch (specs/edge-argocd); polled every 60 s.
+        if: steps.tip.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: sh tools/deploy/publish-edge-branch.sh "$OUT/release-images.env"
 
   edge-scan:
     # The Vulnerability gate of this push scanned exactly the digests the
