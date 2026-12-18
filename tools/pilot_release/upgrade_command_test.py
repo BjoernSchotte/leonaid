@@ -432,11 +432,34 @@ class UpgradeCommandTests(unittest.TestCase):
         (self.releases / "installed-release").write_text(
             f"{version} {self.release_commit}\n"
         )
+        # The staging timer asks every minute: an unchanged build needs only
+        # release-images.env (no REST API, no other file) and logs one line.
+        for name in (
+            "release-manifest.json",
+            "release-manifest-cms.json",
+            "SHA256SUMS",
+        ):
+            (self.published / "edge" / name).unlink()
         result = self.upgrade("--channel", "edge")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("is installed already; nothing to do", result.stdout)
+        self.assertEqual(
+            result.stdout,
+            f"upgrade: OK: edge build {self.release_commit} is installed already; "
+            "nothing to do\n",
+        )
+        self.assertEqual(result.stderr, "")
         self.assertEqual(self.head(), self.installed)
         self.assertEqual(self.env_file.read_text(), self.original_env)
+        self.assertEqual(
+            sorted(path.name for path in self.releases.iterdir()), ["installed-release"]
+        )
+
+    def test_edge_channel_blocks_when_edge_cannot_be_read(self) -> None:
+        self.opt_in_to_edge()
+        result = self.upgrade("--channel", "edge")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("cannot download release-images.env of edge", result.stderr)
+        self.assertEqual(self.head(), self.installed)
 
     def test_edge_channel_refuses_an_unknown_commit(self) -> None:
         self.opt_in_to_edge()

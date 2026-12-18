@@ -42,8 +42,9 @@ NO_EVIDENCE = {"select", "gate", "survey-gate", "golden-journey"}
 # matrix leg, and each summary cost a runner slot per run.
 REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
 # Not part of the CI gate: the gates themselves (survey-gate mirrors the
-# CI gate) and the edge channel, which publishes after the Build job on main.
-OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "edge"}
+# CI gate), the edge channel, which publishes right after the Build job on
+# main, and the edge scan record attached after the Vulnerability gate.
+OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "edge", "edge-scan"}
 
 # Editor load race (PR #37) and Caddy body drain (PR #38) were only visible here.
 EMDASH_GROUPS = (
@@ -329,6 +330,7 @@ def check(path: Path) -> list[str]:
                 f"ci.yml: {job} must use the images the Build job pushed, not rebuild them."
             )
     problems.extend(check_emdash(text))
+    problems.extend(check_edge(text))
     problems.extend(check_tiers(text, "ci.yml"))
     problems.extend(check_drafts(text, "ci.yml"))
     problems.extend(check_gate(text, "ci.yml"))
@@ -336,6 +338,109 @@ def check(path: Path) -> list[str]:
     problems.extend(check_free_disk(text, "ci.yml"))
     problems.extend(check_nightly(text))
     problems.extend(check_post_merge(text, "ci.yml"))
+    return problems
+
+
+def check_edge(text: str) -> list[str]:
+    """Edge is an early-warning build: published right after the Build job.
+
+    It never waits for the checks or the CI gate (decision 2026-12-18), never
+    publishes after a failed or cancelled Build, never moves backwards, and
+    the scan record of exactly its digests follows it for release.yml.
+    """
+    problems: list[str] = []
+    edge = job_block(text, "edge")
+    found = re.search(r"(?m)^    if: (.*)$", edge)
+    condition = found.group(1) if found else ""
+    if needs_of(edge) != {"build"} or "needs.gate" in edge:
+        problems.append(
+            "ci.yml: edge must need only the Build job; it does not wait for "
+            "the checks or the CI gate."
+        )
+    for part in (
+        "!cancelled()",
+        "github.event_name == 'push'",
+        "github.ref == 'refs/heads/main'",
+        "needs.build.result == 'success'",
+    ):
+        if part not in condition:
+            problems.append(f"ci.yml: edge must run only with {part}.")
+    if (
+        "      group: leonaid-edge\n      cancel-in-progress: false\n" not in edge
+        or edge.count('git/ref/heads/main" --jq .object.sha') < 2
+    ):
+        problems.append(
+            "ci.yml: edge must run one at a time and check main's tip before "
+            "promoting and before publishing (never move edge backwards)."
+        )
+    scan = job_block(text, "edge-scan")
+    found = re.search(r"(?m)^    if: (.*)$", scan)
+    condition = found.group(1) if found else ""
+    if (
+        needs_of(scan) != {"edge", "vulnerability"}
+        or "needs.edge.result == 'success'" not in condition
+        or 'git/ref/tags/edge" --jq .object.sha' not in scan
+        or "vulnerability-scan.json" not in scan
+    ):
+        problems.append(
+            "ci.yml: edge-scan must attach the Vulnerability gate's scan record "
+            "after edge, only while the edge tag is this commit."
+        )
+    vulnerability = job_block(text, "vulnerability")
+    for variable in ("LEONAID_REQUIRE_PREBUILT", "LEONAID_SCAN_RECORD"):
+        if (
+            f"      {variable}: ${{{{ github.event_name == 'push' && '1' || '' }}}}\n"
+            not in vulnerability
+        ):
+            problems.append(
+                f"ci.yml: the Vulnerability gate must set {variable}=1 on a push "
+                "to main (the scan record names exactly the scanned digests)."
+            )
+    return problems
+
+
+def check_release(text: str) -> list[str]:
+    """A release needs the CI gate of its commit and a full scan of its digests.
+
+    Edge no longer waits for the checks, so release.yml asks for the CI gate
+    itself. The full vulnerability gate runs unless a passed scan record of
+    the same tree and digests younger than 24 hours exists, and the promotion
+    accepts only the resolved (scanned) digests.
+    """
+    problems: list[str] = []
+    if (
+        "check-runs?check_name=CI%20gate" not in text
+        or '"completed success")' not in text
+        or "      checks: read\n" not in text
+    ):
+        problems.append(
+            "release.yml: the release must require a successful CI gate on its commit."
+        )
+    if (
+        "python3 tools/security/scan_record.py check" not in text
+        or "--max-age-hours 24 &&" not in text
+        or "vuln_policy.py check /workspace" not in text
+    ):
+        problems.append(
+            "release.yml: a reused scan record must be checked (same tree and "
+            "digests, passed, at most 24 hours old, waivers valid today)."
+        )
+    gate = re.search(
+        r"(?m)^      - name: Run the full HIGH/CRITICAL vulnerability gate on these digests\n"
+        r"        if: steps\.record\.outputs\.reuse != 'true'\n"
+        r"(?:        .*\n)*?"
+        r"        run: bash tools/ci/run-job\.sh vulnerability sh tools/security/vulnerability-scan\.sh\n",
+        text,
+    )
+    if not gate or 'LEONAID_REQUIRE_PREBUILT: "1"' not in gate.group(0):
+        problems.append(
+            "release.yml: without a reusable record the full vulnerability gate "
+            "must run on exactly the resolved digests."
+        )
+    if '--expect "$OUT/scanned-images.txt"' not in text:
+        problems.append(
+            "release.yml: the promotion must refuse digests other than the scanned ones."
+        )
     return problems
 
 
@@ -862,6 +967,9 @@ def check_repository(root: Path) -> list[str]:
     problems.extend(check_static_gates(root))
     problems.extend(check_pin_drift(root))
     problems.extend(check_nightly_watchdog(root))
+    problems.extend(
+        check_release((workflows / "release.yml").read_text(encoding="utf-8"))
+    )
     for name in ("nightly-watchdog.yml", "docs-watchdog.yml"):
         on = triggers((workflows / name).read_text(encoding="utf-8"))
         if "\n  workflow_run:\n" in on and "\n    branches: [main]\n" not in on:

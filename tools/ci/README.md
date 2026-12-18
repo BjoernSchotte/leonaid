@@ -24,7 +24,7 @@ inputs. Every other job took 4 to 6 minutes.
 |---|---|
 | `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate (blocks only targets the pull request touches, see [Vulnerability gate](#vulnerability-gate)); Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -244,11 +244,24 @@ post-merge workflow is not watched.
 
 ### Required checks
 
-The workflow side is above; the repository ruleset 26444840 (required gates,
-no "require branch up to date") is applied by a maintainer. There is no merge
-queue (personal-account repository); merges use merge commits. Each pull
-request tests its merge with the `main` of its last push; the nightly run on
-`main` tests the merged result (E-072).
+The workflow side is above; the repository ruleset 26444840 (required gates)
+is applied by a maintainer. There is no merge queue (personal-account
+repository); merges use merge commits. Each pull request tests its merge with
+the `main` of its last push; the nightly run on `main` tests the merged result
+(E-072).
+
+Build reuse on `main` depends on "Require branches to be up to date before
+merging" (ruleset 26444840, rule "Require status checks to pass", option
+`strict_required_status_checks_policy: true`). With it, a pull request merges
+only when its branch contains the current `main`; then the merge commit has
+the tree of the tested merge, the Build job of the push finds every
+`tree-<tree>` image and builds nothing, and the release promotes the digests
+the pull request tested. Without it, a pull request whose `main` moved since
+its last push merges into another tree, and `main` builds all seven images
+again (measured 2026-12-18: run 50256781194 built for 348 s; the seven runs
+that reused took 65 to 99 s). Nothing in the images stamps the commit: the
+bake file's `REVISION` is only an OCI label of images built for a missing
+tree, and `build_images.py` never replaces an existing tree tag.
 
 ## Job layout and runner budget
 
@@ -363,7 +376,11 @@ changes a shard updates its entry from the job log
 
 Cache write discipline: the registry layer cache is written only by the
 Build job of runs on `main` (post-merge, nightly, dispatch); every other
-build reads it. The synthetic fixture is still saved by the run that misses
+build reads it. A push to `main` that reuses the pull request's images builds
+nothing and so exports no cache; the nightly run therefore re-exports it
+(`bake.sh` with `CACHE_REFRESH=true`: a cache-only bake from the current
+cache, nothing pushed), so pull request builds do not drift onto an old
+cache. The synthetic fixture is still saved by the run that misses
 it (its key covers its inputs, so a pull request with a new migration needs
 its own). Measured on run 42401453286: `./leonaid bootstrap` takes 20 s and
 the build-layer import 24–67 s per leg; caching the installed `.venv` and
@@ -754,18 +771,39 @@ commit without tagging anything. Both use
 `tools/release/release-files.sh` (promotion, `release-images.env`, both
 manifests, `SHA256SUMS`).
 
-Edge channel: after every push to `main`, the `ci.yml` job `edge` runs the
-same script with version `edge-<short sha>` and the moving image tag `main`
-(`--move`), moves the git tag `edge` to the commit and replaces the assets of
-the GitHub pre-release `edge` (same file names as a release; a pre-release is
-never `releases/latest`). Staging installs it with
-`./leonaid upgrade --channel edge`. It runs only after a green `gate` and only
-while the commit is still the tip of `main` (one at a time; a rerun of an old
-run never moves edge backwards). It is outside the CI gate.
+Edge channel (decision 2026-12-18): edge is an early-warning build. After
+every push to `main`, the `ci.yml` job `edge` runs right after the Build job,
+without waiting for Lint, Unit, Security, the Vulnerability gate or the CI
+gate. It runs the same script with version `edge-<short sha>` and the moving
+image tag `main` (`--move`), moves the git tag `edge` to the commit and
+replaces the assets of the GitHub pre-release `edge` (same file names as a
+release; a pre-release is never `releases/latest`). Staging installs it with
+`./leonaid upgrade --channel edge`. It runs only after a successful Build
+job, never in a cancelled run, and only while the commit is still the tip of
+`main` (one at a time; a rerun of an old run never moves edge backwards). It
+is outside the CI gate. The checks still run on `main` and stay visible (a
+red run opens the watchdog issue); staging may therefore receive a build
+whose checks fail. A release does not trust edge: `./leonaid release` and
+`release.yml` both require a successful `CI gate` check run on the tagged
+commit. The promotion resolves and tags the seven images in parallel (about
+10 s instead of 56 s for seven images one after the other).
 
-Staging follows edge with `leonaid-auto-upgrade.timer` (every five minutes,
-only with `LEONAID_UPGRADE_CHANNEL=edge` in `/etc/leonaid/upgrade.env`), so a
-merge reaches staging without a release.
+Measured before the change (2026-12-18, push runs on `main` that reused the
+pull request's images): Build 65 to 99 s, edge published 5.3 to 8.2 minutes
+after the push (after the CI gate at 4.2 to 7.0 minutes, plus the 63 to 86 s
+edge job).
+
+`edge-scan` (after `edge` and the Vulnerability gate) attaches the scan record
+of this push, `vulnerability-scan.json`, to the edge pre-release while the
+edge tag is still this commit; the `edge` job removes the previous build's
+record when it publishes ([Vulnerability gate](#vulnerability-gate)).
+
+Staging follows edge with `leonaid-auto-upgrade.timer` (every minute, only
+with `LEONAID_UPGRADE_CHANNEL=edge` in `/etc/leonaid/upgrade.env`), so a
+merge reaches staging without a release. An idle run downloads only the
+edge `release-images.env` (a release download URL, no REST API rate limit),
+logs one line and ends within seconds; systemd and the stack lock rule out
+overlapping runs.
 
 `ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
 tags are all `tree-*`/`sha-*`. A version that a release or `main` also tags is
@@ -817,13 +855,38 @@ nightly, and only a change to the affected target, the nightly and a release
 must deal with it.
 
 The release refuses any unwaived finding: `release.yml` resolves the
-`tree-<tree>` digests (`promote.py --resolve`), runs the full gate on exactly
-those images (`LEONAID_REQUIRE_PREBUILT=1`: `image_tags.py` pulls every
-digest and refuses any local image or build) and the pinned third-party
-images before any tag, and the
-promotion refuses digests other than the scanned ones (`--expect`).
-`./leonaid release` already refuses while the `security-remediation` issue is
-open (skipped with `--no-ci-check`).
+`tree-<tree>` digests (`promote.py --resolve`), and before any tag the full
+gate must have passed on exactly those images and the pinned third-party
+images; the promotion refuses digests other than the resolved ones
+(`--expect`). `./leonaid release` already refuses while the
+`security-remediation` issue is open (skipped with `--no-ci-check`), and the
+nightly run still scans everything with every finding blocking.
+
+The full gate runs once per push to `main`, not again in the release (target:
+a release workflow of about one minute instead of four). On a push the
+Vulnerability gate runs with `LEONAID_REQUIRE_PREBUILT=1` (`image_tags.py`
+pulls every digest the Build job pushed and refuses any local image or build)
+and `LEONAID_SCAN_RECORD=1`: `vulnerability-scan.sh` judges the same reports a
+second time without the per-change rule and writes `vulnerability-scan.json`
+(`tools/security/scan_record.py`): commit, git tree, the scanned image
+digests, scan time, the Trivy advisory snapshot (`trivy-version.json`), the
+scanner images, the run link and `result` (`pass` only when the full gate
+passed). `edge-scan` attaches it to the edge pre-release. `release.yml`
+downloads it and skips its own scan only when the record
+
+- passed,
+- names the git tree of the tagged commit (the tree fixes the checkout, both
+  lockfiles, the third-party pins and the waivers),
+- names exactly the digests the release resolved, and
+- is at most 24 hours old (`--max-age-hours 24`);
+
+and `vuln_policy.py check` still passes today (no waiver expired since the
+scan). It prints `release: reusing the edge scan record of these digests; no
+rescan` in the job summary. Otherwise (no record, edge moved to another
+commit, an older scan, a failed scan) it runs the full gate on the resolved
+digests as before, with `LEONAID_SCAN_RECORD=1`. Either record is attached to
+the GitHub release as `vulnerability-scan.json` and kept as the
+`release-vulnerability` artifact.
 
 ## Runner disk budget
 

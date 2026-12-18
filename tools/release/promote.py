@@ -33,9 +33,10 @@ import argparse
 import json
 import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 import sys
 from pathlib import Path
-from typing import Any, Callable, Protocol
+from typing import Any, Callable, Iterable, Protocol, TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -48,6 +49,19 @@ from tools.release.release_assets import (  # noqa: E402
 
 # The edge channel's version: edge-<first seven hex digits of the commit>.
 EDGE = re.compile(r"^edge-[0-9a-f]{7}$")
+# Registry round trips per image run at once: each `imagetools` call takes 1
+# to 8 seconds, so seven images one after the other cost about a minute
+# (edge job of run 50294068635: 56 s for the promotion).
+PARALLEL = 8
+
+Item = TypeVar("Item")
+Result = TypeVar("Result")
+
+
+def parallel(function: Callable[[Item], Result], items: Iterable[Item]) -> list[Result]:
+    """FUNCTION over ITEMS at once, results in order; the first error raises."""
+    with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
+        return list(pool.map(function, items))
 
 
 class Registry(Protocol):
@@ -130,10 +144,13 @@ def variable(name: str) -> str:
 
 def resolve(images: dict[str, str], registry: Registry, source: str) -> dict[str, str]:
     """{image name: digest} of every <repository>:<source>; all must exist."""
-    sources = {
-        name: registry.digest(f"{repository}:{source}")
-        for name, repository in images.items()
-    }
+    names = list(images)
+    sources = dict(
+        zip(
+            names,
+            parallel(lambda name: registry.digest(f"{images[name]}:{source}"), names),
+        )
+    )
     missing = [name for name, digest in sources.items() if digest is None]
     if missing:
         raise ReleaseAssetError(
@@ -187,8 +204,10 @@ def promote(
             "scanned; rerun the release"
         )
     pending = []
-    for name, repository in images.items():
-        existing = registry.digest(f"{repository}:{tag}")
+    names = list(images)
+    current = parallel(lambda name: registry.digest(f"{images[name]}:{tag}"), names)
+    for name, existing in zip(names, current):
+        repository = images[name]
         if existing == sources[name]:
             log(f"promote: {repository}:{tag} is promoted already")
         elif existing is None or move:
@@ -204,11 +223,18 @@ def promote(
             f"promote: {'would tag' if dry_run else 'tagging'} "
             f"{repository}:{tag} = {repository}@{sources[name]}"
         )
-        if not dry_run:
-            registry.tag(f"{repository}@{sources[name]}", f"{repository}:{tag}")
     if not dry_run:
-        for name, repository in images.items():
-            promoted = registry.digest(f"{repository}:{tag}")
+        parallel(
+            lambda name: registry.tag(
+                f"{images[name]}@{sources[name]}", f"{images[name]}:{tag}"
+            ),
+            pending,
+        )
+        promoted_digests = parallel(
+            lambda name: registry.digest(f"{images[name]}:{tag}"), names
+        )
+        for name, promoted in zip(names, promoted_digests):
+            repository = images[name]
             if promoted != sources[name]:
                 raise ReleaseAssetError(
                     f"{repository}:{tag} reads back as {promoted}, "

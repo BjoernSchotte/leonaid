@@ -289,7 +289,11 @@ jobs:
     # Pull requests and pushes to main block only on targets the change
     # touches (per-change rule against LEONAID_SCAN_BASE); findings elsewhere
     # are warnings, and nightly-watchdog.yml keeps main's in one issue. The
-    # nightly run and release.yml block on every finding.
+    # nightly run and release.yml block on every finding. On a push to main
+    # it scans only the pushed digests and records the verdict of the full
+    # gate (vulnerability-scan.json, tools/security/scan_record.py); the job
+    # edge-scan attaches the record to the edge pre-release, and release.yml
+    # reuses a passed record of the same tree and digests younger than 24 h.
     needs: [select, build]
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' && needs.build.result == 'success' }}
     name: Vulnerability gate
@@ -298,6 +302,8 @@ jobs:
     env:
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/vulnerability
       LEONAID_SCAN_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
+      LEONAID_REQUIRE_PREBUILT: ${{ github.event_name == 'push' && '1' || '' }}
+      LEONAID_SCAN_RECORD: ${{ github.event_name == 'push' && '1' || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -401,6 +407,9 @@ jobs:
           # cache (<image>:buildcache) every other build reads; pull requests
           # and bot dispatches on other branches only read it.
           write: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'true' || 'false' }}
+          # A push to main reuses its pull request's images and exports no
+          # cache; the nightly run re-exports it (tools/ci/bake.sh).
+          refresh: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Check the pushed images at runtime
@@ -689,23 +698,24 @@ jobs:
           --selectable integration-shards=integration
 
   edge:
-    # The edge channel for staging (./leonaid upgrade --channel edge): after
-    # every push to main, each image's tag main points at the digest the
-    # Build job pushed, and the GitHub pre-release edge carries the release
-    # files of that commit, made by the same script as a release
-    # (tools/release/release-files.sh). A pre-release is never
-    # releases/latest. Only after a green gate, one run at a time, and only
-    # while the commit is still main's tip, so a rerun of an old run never
-    # moves edge backwards. Outside the CI gate; a failure turns the run red.
-    # The Vulnerability gate blocks only targets a merge touched, so staging
-    # may receive images with known (warned) findings; release.yml runs the
-    # full gate, so a release cannot.
+    # The edge channel for staging (./leonaid upgrade --channel edge), an
+    # early-warning build: on every push to main, right after the Build job
+    # and without waiting for the checks or the CI gate, each image's tag
+    # main points at the digest the Build job pushed, and the GitHub
+    # pre-release edge carries the release files of that commit, made by the
+    # same script as a release (tools/release/release-files.sh). A
+    # pre-release is never releases/latest. One run at a time, and only while
+    # the commit is still main's tip, so a rerun of an old run never moves
+    # edge backwards. Outside the CI gate; a failure turns the run red. Lint,
+    # Unit, Security and the Vulnerability gate still run on main and stay
+    # visible, but they do not hold edge back, so staging may receive a build
+    # whose checks fail. A release requires the CI gate of its commit
+    # (release.sh, release.yml) and the full vulnerability gate.
     name: Edge channel
-    needs: [build, gate]
-    # !cancelled(): without a status function GitHub requires every job in
-    # the needs chain to succeed, and the gate needs jobs that are skipped on
-    # a push to main, so edge would always be skipped.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.gate.result == 'success' }}
+    needs: [build]
+    # !cancelled(): a cancelled run never publishes; build success is
+    # required explicitly.
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
@@ -760,9 +770,14 @@ jobs:
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
               -f ref=refs/tags/edge -f sha="$GITHUB_SHA" >/dev/null
           fi
-          notes="main at $GITHUB_SHA. Moves with every push to main; for staging only (./leonaid upgrade --channel edge)."
+          notes="main at $GITHUB_SHA, published before its checks finish. Moves with every push to main; for staging only (./leonaid upgrade --channel edge)."
           if gh release view edge >/dev/null 2>&1; then
             gh release edit edge --prerelease --title "LeonAid edge" --notes "$notes"
+            # The previous build's scan record does not describe this build;
+            # the job edge-scan attaches this build's record.
+            if gh release view edge --json assets --jq '.assets[].name' | grep -qx vulnerability-scan.json; then
+              gh release delete-asset edge vulnerability-scan.json --yes
+            fi
             # Not atomic: a reader during the upload sees a SHA256SUMS mismatch.
             gh release upload edge --clobber \
               "$OUT/release-images.env" "$OUT/release-manifest.json" \
@@ -773,3 +788,45 @@ jobs:
               "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
               --verify-tag --prerelease --latest=false --title "LeonAid edge" --notes "$notes"
           fi
+
+  edge-scan:
+    # The Vulnerability gate of this push scanned exactly the digests the
+    # Build job pushed and edge promoted, and recorded the verdict of the
+    # full gate (vulnerability-scan.json, tools/security/scan_record.py).
+    # This attaches the record to the edge pre-release after the scan, so
+    # edge itself never waits for it; release.yml reuses a passed record of
+    # the same tree and digests younger than 24 hours instead of scanning
+    # again. Only while the edge tag is still this commit; outside the CI
+    # gate.
+    name: Edge scan record
+    needs: [edge, vulnerability]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.edge.result == 'success' && (needs.vulnerability.result == 'success' || needs.vulnerability.result == 'failure') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: leonaid-edge-scan
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Download the scan record
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ci-vulnerability
+          path: ${{ runner.temp }}/vulnerability
+      - name: Attach the scan record to the edge pre-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          record=$RUNNER_TEMP/vulnerability/vulnerabilities/vulnerability-scan.json
+          if [ ! -f "$record" ]; then
+            echo "::warning title=No scan record::the Vulnerability gate wrote no vulnerability-scan.json; a release scans again"
+            exit 0
+          fi
+          edge=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/edge" --jq .object.sha)
+          if [ "$edge" != "$GITHUB_SHA" ]; then
+            echo "::notice title=Edge moved on::edge is at $edge now; its own run attaches its scan record"
+            exit 0
+          fi
+          gh release upload edge --repo "$GITHUB_REPOSITORY" --clobber "$record"
+          jq -r '"edge-scan: attached the \(.result) record of \(.commit), scanned at \(.scannedAt)"' "$record"

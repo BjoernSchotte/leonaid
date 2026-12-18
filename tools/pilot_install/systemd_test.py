@@ -38,6 +38,8 @@ ALLOWED = {
             "TimeoutStartSec",
             "Environment",
             "ExecCondition",
+            "SyslogLevel",
+            "LogLevelMax",
             "ExecStart",
         },
     },
@@ -275,7 +277,7 @@ def check_crm_repair(root: Path) -> None:
 
 
 def check_auto_upgrade(root: Path) -> None:
-    """Staging auto-upgrade: upgrade --channel edge every few minutes."""
+    """Staging auto-upgrade: upgrade --channel edge every minute or few minutes."""
     directory = root / "infra/pilot/systemd"
     environment = read_env(directory / "upgrade.env.example")
     backup_environment = read_env(directory / "backup.env.example")
@@ -316,6 +318,15 @@ def check_auto_upgrade(root: Path) -> None:
         raise UnitError("upgrade.env.example must not opt in to the edge channel")
     if settings.get("Environment") != "LEONAID_STACK_LOCK_BUSY=skip":
         raise UnitError(f"{name} must skip quietly while the stack lock is held")
+    # Every minute: an idle run logs its one line, not systemd's info lines.
+    if (
+        settings.get("SyslogLevel") != "notice"
+        or settings.get("LogLevelMax") != "notice"
+    ):
+        raise UnitError(
+            f"{name} must log at notice and drop systemd's info lines "
+            "(SyslogLevel=notice, LogLevelMax=notice)"
+        )
     timer = parse_unit(directory / "leonaid-auto-upgrade.timer", "timer")
     schedule = timer.get("Timer", {})
     if schedule.get("Unit") != name:
@@ -577,8 +588,13 @@ def main() -> None:
         ),
         "hourly auto-upgrade": (
             "leonaid-auto-upgrade.timer",
-            "*:00/5:00",
+            "*:00/1:00",
             "*:00/60:00",
+        ),
+        "noisy idle auto-upgrade": (
+            "leonaid-auto-upgrade.service",
+            "LogLevelMax=notice\n",
+            "",
         ),
         "auto-upgrade as root": (
             "leonaid-auto-upgrade.service",

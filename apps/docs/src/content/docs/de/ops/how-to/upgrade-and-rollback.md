@@ -4,8 +4,8 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 15
-reviewedRevision: 15
+contentRevision: 16
+reviewedRevision: 16
 verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -224,10 +224,20 @@ Staging-Installation wartet auf keine Entscheidung im Register.
 ## Staging: automatisch aktualisieren
 
 Ein Staging-Host kann `main` selbst folgen, wie ein Image-Updater:
-`leonaid-auto-upgrade.timer` führt alle fünf Minuten
-`./leonaid upgrade --channel edge` aus. Ist der neueste Edge-Build schon
-installiert, lädt er nur vier kleine Dateien und hört auf. Solange ein
-Backup oder Restore die Sperre hält, entfällt der Lauf. Die Unit läuft nur,
+`leonaid-auto-upgrade.timer` führt jede Minute
+`./leonaid upgrade --channel edge` aus. Edge erscheint etwa zwei Minuten nach
+jedem Push auf `main`, bevor die Prüfungen dieses Pushs fertig sind; Staging
+ist also eine Frühwarnung, kein geprüfter Build. Ist der neueste Edge-Build
+schon installiert, lädt der Lauf nur `release-images.env` des Pre-Release
+`edge` (eine Release-Download-URL, nicht die GitHub-REST-API mit ihrer Grenze
+von 60 Anfragen pro Stunde ohne Token), schreibt eine Zeile ins Journal und
+endet nach wenigen Sekunden. systemd startet keinen zweiten Lauf, solange
+einer aktiv ist, und solange ein Backup, Restore oder Upgrade von Hand die
+Sperre hält, entfällt der Lauf mit einer Zeile. Die Unit schreibt ihre
+Ausgabe mit `notice` und lässt die Start- und Stoppzeilen von systemd weg
+(`SyslogLevel=notice`, `LogLevelMax=notice`); Fehler bleiben im Journal. Nach
+einer Änderung der Unit-Dateien `systemctl daemon-reload && systemctl restart
+leonaid-auto-upgrade.timer` ausführen. Die Unit läuft nur,
 wenn `/etc/leonaid/upgrade.env` `LEONAID_UPGRADE_CHANNEL=edge` enthält. Um nur
 veröffentlichten Versionen zu folgen, ändere den Befehl der Unit auf
 `upgrade --latest`. Ein Fehler lässt den Wartungsmodus an, wie ein

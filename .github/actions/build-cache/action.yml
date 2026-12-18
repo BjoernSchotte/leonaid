@@ -15,6 +15,9 @@ inputs:
   write:
     description: Build job on main only; export the registry layer cache
     default: "false"
+  refresh:
+    description: Nightly Build job only; re-export the layer cache even when every image was reused
+    default: "false"
   targets:
     description: Bake targets to warm without images and push (tools/release/docker-bake.hcl)
     default: default
@@ -89,6 +92,7 @@ runs:
       shell: bash
       env:
         CACHE_WRITE: ${{ inputs.write }}
+        CACHE_REFRESH: ${{ inputs.refresh }}
         PUSH: ${{ inputs.push }}
         TARGETS: ${{ inputs.targets }}
       # One word per bake target.
@@ -105,6 +109,7 @@ runs:
       shell: bash
       env:
         CACHE_WRITE: ${{ inputs.write }}
+        CACHE_REFRESH: ${{ inputs.refresh }}
         PUSH: ${{ inputs.push }}
         TARGETS: ${{ inputs.targets }}
       run: if [ "$PUSH" = true ]; then sh tools/ci/bake.sh push; else sh tools/ci/bake.sh warm $TARGETS; fi
