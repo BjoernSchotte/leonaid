@@ -23,15 +23,36 @@ and are never moved, deleted or reused.
    grouped from the Conventional Commits since the previous release.
 3. Run `./leonaid release`. It checks a clean tree, that `HEAD` equals
    `origin/main`, green CI and a `gh` login, then pushes the tag.
-4. The tag starts the `Release` workflow. It builds the six LeonAid images,
-   pushes them to `ghcr.io/<owner>/leonaid/<name>:<version>` and publishes the
-   GitHub release with three files:
-   - `release-images.env`: the version, the commit and the six image
+4. The tag starts the `Release` workflow. It builds nothing. CI's Build job
+   pushed the seven LeonAid images of the tagged commit's content as
+   `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, and CI tested exactly
+   these. The tree tag never changes once pushed.
+   The workflow tags each one as `<name>:<version>` with the same digest,
+   reads every tag back and publishes the GitHub release with four files:
+   - `release-images.env`: the version, the commit and the seven image
      references with tag and digest;
    - `release-manifest.json`: the production release manifest;
-   - `SHA256SUMS` for both files.
+   - `release-manifest-cms.json`: the manifest for installations with
+     campaign pages;
+   - `SHA256SUMS` for these three files.
 
-The workflow refuses to overwrite images that already exist for a version.
+The workflow stops before it tags anything when an image of the commit is
+missing ("main's Build job has not pushed images for <commit>"): wait for the
+CI run of the commit, or rerun it. It never moves a version tag to another
+digest.
+
+To check a commit before tagging it, start the workflow by hand with
+`gh workflow run release.yml --ref main -f dry-run=true`. It resolves the
+commit's images, builds the release files and shows them in the job
+summary; it tags and publishes nothing.
+
+## Edge channel
+
+Every push to `main` with green CI also publishes the GitHub pre-release `edge` for
+staging. It has the same four files as a release, with the version
+`edge-<short commit>` and images tagged `main`, pinned by digest. It moves with
+every push and is never the latest release. Production installs only
+CalVer releases.
 
 ## Fix release
 
@@ -39,14 +60,18 @@ The workflow refuses to overwrite images that already exist for a version.
 2. Create the release branch once from its tag:
    `git switch -c release/2026.11.1 v2026.11.1`.
 3. Apply the fix with `git cherry-pick -x <commit>` and push the branch.
-4. Run `./leonaid release` on the branch. The result is `v2026.11.1.1`. Fix
+4. Start CI for the branch with `gh workflow run ci.yml --ref
+   release/2026.11.1` and wait until it is green. Its Build job pushes the
+   images that the release promotes.
+5. Run `./leonaid release` on the branch. The result is `v2026.11.1.1`. Fix
    releases are not marked as the latest GitHub release.
 
 ## Resume a stopped release
 
 If the tag exists but the GitHub release is missing, run `./leonaid release`
 again on the tagged commit. It pushes the tag again and starts the workflow
-for it; it never creates a second tag.
+for it; it never creates a second tag. Images promoted by the stopped run
+keep their digest and are not tagged again.
 
 ## Deploy the release
 

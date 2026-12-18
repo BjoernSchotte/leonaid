@@ -5,8 +5,9 @@
 #
 # Requires a clean tree whose HEAD is pushed and green in CI. Sets an annotated
 # tag with notes from the Conventional Commits and pushes it. The tag starts
-# .github/workflows/release.yml, which builds and pushes the release images
-# and publishes the GitHub release with the image references and manifest.
+# .github/workflows/release.yml, which promotes the images CI built and tested
+# for HEAD's tree (tree-<git tree>) to the version by digest and publishes the GitHub
+# release with the image references and manifests.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
@@ -99,11 +100,10 @@ if [ -n "$done_tag" ]; then
   echo "LeonAid ${done_tag#v} is tagged already: resuming"
   [ "$dry" = 0 ] || exit 0
   # A tag that never reached origin: pushing it starts the workflow (on:
-  # push tags). Starting it once more would build the same version twice,
-  # and the second run fails on the published images.
+  # push tags). Starting it once more would only run the same promotion twice.
   if [ -z "$(git ls-remote --tags origin "refs/tags/$done_tag")" ]; then
     git push -q origin "$done_tag"
-    echo "release: pushed $done_tag; the release workflow builds the images now"
+    echo "release: pushed $done_tag; the release workflow promotes the images now"
     exit 0
   fi
   gh auth status >/dev/null 2>&1 || die "gh is not logged in"
@@ -127,5 +127,5 @@ require_green_ci "$(git rev-parse HEAD)"
 # verbatim: the default cleanup would drop the "### " headings of the notes.
 git tag -a --cleanup=verbatim "v$version" -m "LeonAid $version" -m "$notes"
 git push -q origin "v$version"
-echo "release: pushed v$version; the release workflow builds the images now"
+echo "release: pushed v$version; the release workflow promotes the images now"
 echo "release: follow it with: gh run list --workflow release.yml --limit 1"

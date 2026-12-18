@@ -39,7 +39,8 @@ compose config --format json | docker run --rm -i --network none "$NODE_IMAGE" \
   assert.ok(!Object.keys(services["core-auth-probe"].environment??{}).length);
   console.log("emdash-core-auth: no host ports; probe has only Edge access and no configured credentials");'
 compose up --detach --wait core-postgres
-compose up --no-deps --build --detach --wait api
+build_shared_images api
+compose up --no-deps --detach --wait api
 fixture() {
   compose run --rm --no-deps --volume "$root:/repo:ro" \
     --volume "$proof:/proof" --user "$(id -u):$(id -g)" \

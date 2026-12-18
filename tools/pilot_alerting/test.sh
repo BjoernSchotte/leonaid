@@ -132,7 +132,7 @@ incident_receiver=$(amtool config routes test \
 
 compose --profile dev-mail --profile monitoring \
   down --volumes --remove-orphans >/dev/null 2>&1 || true
-compose build api alert-sink pilot-exporter
+build_shared_images api alert-sink pilot-exporter
 compose --profile dev-mail --profile monitoring up --detach \
   --wait --wait-timeout 420 \
   core-postgres rustfs mailpit twenty-server twenty-worker api worker tls-probe

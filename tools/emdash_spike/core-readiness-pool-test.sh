@@ -42,7 +42,8 @@ compose config --format json | docker run --rm -i --network none "$NODE_IMAGE" \
   for(const name of ["edge","core-data"]) assert.equal(networks[name].ipam.config.length,1);
   console.log("core-readiness-pool: independent API/SQL project, explicit subnets, no host ports");'
 compose up --detach --wait core-postgres
-compose up --no-deps --build --detach --wait api
+build_shared_images api
+compose up --no-deps --detach --wait api
 probe() {
   compose run --rm --user "$(id -u):$(id -g)" --no-deps --volume "$root:/repo:ro" \
     --env PYTHONPATH=/repo:/workspace/src --entrypoint python \

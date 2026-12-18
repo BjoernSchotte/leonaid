@@ -107,7 +107,7 @@ if [ -n "${LEONAID_TEST_STACK:-}" ]; then
   shared_services="twenty-server twenty-worker"
   . "$root/tools/testing/borrow_stack.sh"
 else
-compose build api
+build_shared_images api
 echo "crm-import-test: waiting for Postgres and Valkey TCP readiness"
 compose up --detach --wait --wait-timeout 180 twenty-postgres twenty-redis
 compose up --detach --wait --wait-timeout 420 twenty-server twenty-worker

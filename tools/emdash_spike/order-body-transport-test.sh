@@ -48,7 +48,8 @@ compose config --format json | docker run --rm -i --network none "$NODE_IMAGE" \
     assert.ok(!service.environment?.LEONAID_ORDER_SUBMISSION_KEY);
   }
   console.log("order-body-transport: actual Astro/Caddy, isolated explicit subnet, no host ports or Core/CRM credentials");'
-compose up --build --detach --wait public proxy
+build_shared_images
+compose up --detach --wait public proxy
 compose cp proxy:/data/caddy/pki/authorities/local/root.crt "$proof/root.crt"
 compose run --rm --no-deps probe
 echo "order-body-transport: focused RPC transport passed; full campaign/Core/Twenty acceptance remains separate"

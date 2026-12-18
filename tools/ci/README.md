@@ -24,7 +24,7 @@ inputs. Every other job took 4 to 6 minutes.
 |---|---|
 | `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate; Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, and new advisories, right after the merge; what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, and new advisories, right after the merge; what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -201,8 +201,8 @@ Only infrastructure steps are retried; a test step never is.
   `tools/ci/bootstrap-prefetch.sh` and `docker pull` (3 attempts, 15 s/30 s
   backoff). It refuses every other command, so a test cannot be wrapped by
   mistake.
-- `.github/actions/build-cache`: a failed Docker bake / GitHub cache import
-  (cache 429, registry errors) is retried once after 30 s.
+- `.github/actions/build-cache`: a failed Docker bake (push or registry cache
+  import; registry errors) is retried once after 30 s.
 - `.github/actions/test-fixture`: a failed fixture cache restore is retried once.
   `test-fixture.yml` verifies its cache upload and retries a missing upload once.
 
@@ -266,9 +266,9 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `select`, `fixture` | 1 + 1 | Suite selection; synthetic fixture (a cache hit takes seconds) |
 | Lint and types | 1 | `tools/ci/lint-types.sh`: Python, proxy and frontend lanes in parallel |
 | Unit | 1 | `tools/ci/unit.sh`: every unit test once; the disclosure solver proof in six `pytest_shard` shards beside the rest |
-| Build | 1 | Canonical Compose build; the only job that writes the BuildKit cache |
+| Build | 1 | Builds and pushes every missing image as `tree-<git tree>` (the test jobs and the release use exactly these), runtime checks of the public and proxy images; the only job that writes the layer cache |
 | Security | 1 | Policy lane (self-tests, pilot, release, pins, migrations, secret scan) beside the security stack test |
-| Vulnerability gate | 1 | Own images built and scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot |
+| Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot |
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
 | `E2E / <leaves>` | 8 | All E2E leaves (E-037, E-043) |
 | `EmDash proof / <groups>` | 3 | `krapfentaxi-orders`; `krapfentaxi-deadlines` + `static`; `campaign-edge` |
@@ -361,9 +361,9 @@ changes a shard updates its entry from the job log
 (`ci-integration: bin: <shard> passed (<n>s)`, `shared-stack:` leaf lines,
 `ci-emdash: OK: <case> (<n>s)`).
 
-Cache write discipline: the shared BuildKit cache is written only by the
-Build job of runs on `main` (post-merge, nightly, dispatch); pull requests
-import it read-only, so after every merge they import a current cache. The synthetic fixture is still saved by the run that misses
+Cache write discipline: the registry layer cache is written only by the
+Build job of runs on `main` (post-merge, nightly, dispatch); every other
+build reads it. The synthetic fixture is still saved by the run that misses
 it (its key covers its inputs, so a pull request with a new migration needs
 its own). Measured on run 42401453286: `./leonaid bootstrap` takes 20 s and
 the build-layer import 24–67 s per leg; caching the installed `.venv` and
@@ -379,7 +379,7 @@ bound by CPU and I/O contention on the 4-vCPU runner, not by downloads
 |---|---|---|
 | uv/bun dependency cache | `.venv` + `node_modules` 830 MB, bootstrap 20 s alone | skipped: no faster to restore |
 | Third-party image tarball cache | images 1.7 GB (Playwright 1.0 GB), pull hidden behind bootstrap | skipped: no gain, 1.7 GB of the 10 GB cache budget |
-| GHCR CI images by content hash | pulling 8 images took ~47 s, as long as the layer import; Build −30 s, Security −25 s, wall time unchanged (PR #150) | built in #143, removed again (E-030) |
+| GHCR CI images by content hash | pulling 8 images took ~47 s, as long as the layer import; Build −30 s, Security −25 s, wall time unchanged (PR #150) | built in #143, removed again (E-030); superseded by build once, promote by digest (below), where the reason is the release identity, not speed |
 | Split EmDash `krapfentaxi-orders` per browser | 3 legs ≈ 20 runner-min instead of 11, +2 jobs; wall −1 min (E2E legs are as long) | not done: every E2E leaf runs only nightly now |
 | Concurrent light shards per leg | see the peaks below | not now: CPU-bound (4 vCPU, timing-sensitive browser proofs), gain ≤ ~1 min setup per merged leg |
 
@@ -397,7 +397,7 @@ skip threshold is about eight times the largest growth. CPU is the limit and
 is not measured. If concurrency is revisited: Integration shards only, two at
 a time, first on the nightly run with a load-average sampler.
 
-The shared cache is written only by runs on `main` (schedule or dispatch
+The layer cache is written only by runs on `main` (schedule or dispatch
 there); bot dispatches on `pins/repin-images` only read it.
 
 ## Integration and survey shards
@@ -467,8 +467,7 @@ Both halves start Twenty beside the import (`compose up --detach`) and wait
 for it only before the order phases. Locally `--case krapfentaxi-orders`
 still runs both halves on one stack.
 
-The jobs import the `emdash` BuildKit group; the Build job also exports the
-`campaign-site` cache. On failure the harness stores `compose ps` and the
+The jobs use the Build job's images, `campaign-site` included. On failure the harness stores `compose ps` and the
 overlay-complete Compose log of each failed project under
 `runtime-<project>/`, sanitized against `.env.local` and the run's own order
 and CRM keys. Of a proof directory only text files are copied: `*.env` files
@@ -718,22 +717,58 @@ stamp (from before this guard) or a missing install only warns, in commands
 and in `doctor`; a stale stamp is an error in both.
 `LEONAID_SKIP_DEPENDENCY_CHECK=1` skips the guard.
 
-## Persistent GitHub BuildKit cache
+## Build once, test and release the same images
 
-The local composite action `.github/actions/build-cache` prepares a job-local
-Buildx builder from GitHub cache v2, then selects that same builder for subsequent
-Compose builds. Normal jobs materialize imported layers through an OCI export discarded at
-`/dev/null`, then load images once when the test harness builds its runtime tags.
-A cache-only export leaves lazy imported records that the subsequent Compose
-build did not reuse in our GitHub measurement; it must not replace this export.
-Project-specific image names remain independent; initialized
-volumes, secrets and runtime state are never exported.
+The Build job makes sure every image of `tools/release/docker-bake.hcl` (the
+one list of LeonAid images) exists as
+`ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, with provenance and SBOM
+attestations and the OCI labels (`org.opencontainers.image.version` is the
+tree tag, `revision` the commit that built it; the CalVer exists only as the
+promoted tag). The tag is content-addressed and immutable
+(`tools/release/build_images.py`): an existing tree tag is reused and never
+replaced, only missing images are built, pushed by digest and then tagged. A
+pull request's merge commit and the `main` commit it becomes have the same
+tree, so `main` and the release use the digests the pull request tested.
+Layers come
+from a registry cache, `<name>:buildcache` (`mode=max`), which only runs on
+`main` write (`tools/ci/bake.sh`, `.github/actions/build-cache`).
 
-Scopes are stable per image family and `linux/amd64`; BuildKit invalidates layers
-from Dockerfile and source inputs. API and worker share the Core cache. Only the
-normal Build job exports the production cache. Other image-consuming jobs import
-it without concurrent writes.
-Survey sudo invocations preserve CI and the selected Docker builder/configuration.
+Its output `images` (`<name>=<repository>@<digest>` words) goes to every
+image-consuming job, which exports it as `LEONAID_PREBUILT_IMAGES`. The test
+harness keeps building through `build_shared_images` and `shared_stack.py`:
+`tools/testing/image_tags.py` pulls a missing content-hash tag from there when
+the stack's build section is the base `compose.yml` one, so every suite runs
+exactly the pushed images and no suite builds them again. An overlay that
+changes a build (EmDash proof images, alert sink) still builds locally. The
+Build job itself pulls its pushed images back for the runtime checks
+(`tools/ci/build.sh`), and the Vulnerability gate scans them.
+
+`release.yml` builds nothing: `tools/release/promote.py` resolves
+`tree-<tree of the tag commit>` of every image first, refuses a version tag
+that names another digest (the same digest counts as promoted, so a rerun
+resumes a partial promotion), tags `<name>:<version>` with `docker buildx imagetools create`
+from the digest and reads every tag back. `gh workflow run release.yml --ref
+main -f dry-run=true` checks a commit without tagging anything. Both use
+`tools/release/release-files.sh` (promotion, `release-images.env`, both
+manifests, `SHA256SUMS`).
+
+Edge channel: after every push to `main`, the `ci.yml` job `edge` runs the
+same script with version `edge-<short sha>` and the moving image tag `main`
+(`--move`), moves the git tag `edge` to the commit and replaces the assets of
+the GitHub pre-release `edge` (same file names as a release; a pre-release is
+never `releases/latest`). Staging installs it with
+`./leonaid upgrade --channel edge`. It runs only after a green `gate` and only
+while the commit is still the tip of `main` (one at a time; a rerun of an old
+run never moves edge backwards). It is outside the CI gate.
+
+`ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
+tags are all `tree-*`/`sha-*`. A version that a release or `main` also tags is
+kept; untagged versions (attestations, buildcache layers) are not touched.
+
+Fork pull requests cannot push: their Build job and test jobs warm a job-local
+Buildx builder from the public registry cache (`bake.sh warm`, OCI export to
+`/dev/null`; a cache-only export left lazy records that later Compose builds
+did not reuse) and the harness builds from it.
 
 ## Runner disk budget
 

@@ -75,14 +75,15 @@ verify_owned_project_removed() {
   return "$teardown_status"
 }
 
-# build_shared_images SERVICE...
-#   Builds the images of $project's `compose` for SERVICE, reusing the
-#   content-hash tags shared by all checkouts and standalone suites: a hit is
-#   only tagged as "$project-<service>", a miss is built and recorded. The
-#   hash covers every build input (tools/testing/image_tags.py). In CI the
-#   record lets the next suite of the same job reuse the image instead of
-#   exporting it again (EmDash cases: 35-52 s each); inputs cannot change
-#   within a job.
+# build_shared_images [SERVICE...]
+#   Builds the images of $project's `compose` for SERVICE (default: every
+#   service with a build section), reusing the content-hash tags shared by all
+#   checkouts and standalone suites: a hit is only tagged as
+#   "$project-<service>", a miss is pulled from the CI Build job's images
+#   (LEONAID_PREBUILT_IMAGES) or built, and recorded. The hash covers every
+#   build input (tools/testing/image_tags.py). Start the stack afterwards
+#   without --build. In CI the record lets the next suite of the same job
+#   reuse the image; inputs cannot change within a job.
 build_shared_images() {
   shared_config=$(mktemp) || return 1
   # The effective build sections of this suite's own Compose files.
