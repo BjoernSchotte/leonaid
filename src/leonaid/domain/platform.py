@@ -7,7 +7,12 @@ from dataclasses import dataclass
 
 from leonaid.domain.errors import DomainInvariantError
 
-SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+# A release is X.Y.Z (CalVer releases fit this shape) or an edge build of
+# main, edge-<commit sha prefix>, which staging installs between releases.
+RELEASE = re.compile(
+    r"(?:(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    r"|edge-[0-9a-f]{7,40})\Z"
+)
 API_VERSION = re.compile(r"v[1-9][0-9]*\Z")
 SERVICE_NAME = re.compile(r"[a-z][a-z0-9-]{2,62}\Z")
 
@@ -24,10 +29,10 @@ class PlatformIdentity:
                 "service_name_invalid",
                 "Der technische Dienstname ist ungültig.",
             )
-        if SEMVER.fullmatch(self.release) is None:
+        if RELEASE.fullmatch(self.release) is None:
             raise DomainInvariantError(
                 "release_version_invalid",
-                "Die Release-Version muss SemVer entsprechen.",
+                "Die Release-Version muss X.Y.Z oder edge-<Commit> sein.",
             )
         if API_VERSION.fullmatch(self.api_version) is None:
             raise DomainInvariantError(
