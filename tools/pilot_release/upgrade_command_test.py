@@ -354,9 +354,7 @@ class UpgradeCommandTests(unittest.TestCase):
         cleared = self.upgrade("--clear-failed")
         self.assertEqual(cleared.returncode, 0, cleared.stdout + cleared.stderr)
         self.assertIn(f"recovery point {recovery}", cleared.stdout)
-        self.assertEqual(
-            (self.tmp / "upgrade-resume").read_text(), f"{recovery}\n"
-        )
+        self.assertEqual((self.tmp / "upgrade-resume").read_text(), f"{recovery}\n")
 
     def test_edge_channel_checks_out_the_main_commit(self) -> None:
         self.opt_in_to_edge()
