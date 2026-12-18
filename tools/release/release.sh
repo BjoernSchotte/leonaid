@@ -7,7 +7,12 @@
 # tag with notes from the Conventional Commits and pushes it. The tag starts
 # .github/workflows/release.yml, which promotes the images CI built and tested
 # for HEAD's tree (tree-<git tree>) to the version by digest and publishes the GitHub
-# release with the image references and manifests.
+# release with the image references and manifests. Before any image tag that
+# workflow runs the full vulnerability gate on exactly these digests and the
+# pinned third-party images and refuses the release on any unwaived fixable
+# HIGH/CRITICAL finding (the green CI checked here blocks only findings in
+# targets a change touched), so this refuses early while main's
+# security-remediation issue (nightly-watchdog.yml) is open.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 cd "$(git rev-parse --show-toplevel)"
@@ -78,6 +83,17 @@ require_green_ci() {
   esac
 }
 
+# The issue lists main's unwaived fixable HIGH/CRITICAL findings; release.yml
+# would refuse the release after the tag. --no-ci-check skips this too.
+require_no_known_vulnerability() {
+  [ "$ci_check" = 1 ] || return 0
+  issue=$(gh issue list --label security-remediation --state open --limit 1 \
+    --json number --jq '.[0].number // empty') ||
+    die "cannot read the security-remediation issues"
+  [ -z "$issue" ] ||
+    die "issue #$issue lists unwaived vulnerabilities on main; release.yml would refuse the release"
+}
+
 start_release_workflow() {
   if [ -n "${RELEASE_WORKFLOW_COMMAND:-}" ]; then
     $RELEASE_WORKFLOW_COMMAND "$1"
@@ -124,6 +140,7 @@ printf '%s\n' "$notes"
 
 gh auth status >/dev/null 2>&1 || die "gh is not logged in"
 require_green_ci "$(git rev-parse HEAD)"
+require_no_known_vulnerability
 # verbatim: the default cleanup would drop the "### " headings of the notes.
 git tag -a --cleanup=verbatim "v$version" -m "LeonAid $version" -m "$notes"
 git push -q origin "v$version"

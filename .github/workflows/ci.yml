@@ -286,6 +286,10 @@ jobs:
   vulnerability:
     # Scans every own image as the Build job pushed it, the checkout, both lockfiles and
     # every pinned third-party image (tools/security/vulnerability-scan.sh).
+    # Pull requests and pushes to main block only on targets the change
+    # touches (per-change rule against LEONAID_SCAN_BASE); findings elsewhere
+    # are warnings, and nightly-watchdog.yml keeps main's in one issue. The
+    # nightly run and release.yml block on every finding.
     needs: [select, build]
     if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.checks == 'true' && needs.build.result == 'success' }}
     name: Vulnerability gate
@@ -293,6 +297,7 @@ jobs:
     timeout-minutes: 45
     env:
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/vulnerability
+      LEONAID_SCAN_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event_name == 'push' && github.event.before || '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

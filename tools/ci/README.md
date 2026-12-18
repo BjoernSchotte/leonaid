@@ -22,9 +22,9 @@ inputs. Every other job took 4 to 6 minutes.
 
 | Event | What runs |
 |---|---|
-| `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate; Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
+| `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate (blocks only targets the pull request touches, see [Vulnerability gate](#vulnerability-gate)); Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, and new advisories, right after the merge; what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache) and, in parallel, the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -268,7 +268,7 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | Unit | 1 | `tools/ci/unit.sh`: every unit test once; the disclosure solver proof in six `pytest_shard` shards beside the rest |
 | Build | 1 | Builds and pushes every missing image as `tree-<git tree>` (the test jobs and the release use exactly these), runtime checks of the public and proxy images; the only job that writes the layer cache |
 | Security | 1 | Policy lane (self-tests, pilot, release, pins, migrations, secret scan) beside the security stack test |
-| Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot |
+| Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot; blocks only targets the change touches ([Vulnerability gate](#vulnerability-gate)) |
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
 | `E2E / <leaves>` | 8 | All E2E leaves (E-037, E-043) |
 | `EmDash proof / <groups>` | 3 | `krapfentaxi-orders`; `krapfentaxi-deadlines` + `static`; `campaign-edge` |
@@ -747,8 +747,10 @@ Build job itself pulls its pushed images back for the runtime checks
 `tree-<tree of the tag commit>` of every image first, refuses a version tag
 that names another digest (the same digest counts as promoted, so a rerun
 resumes a partial promotion), tags `<name>:<version>` with `docker buildx imagetools create`
-from the digest and reads every tag back. `gh workflow run release.yml --ref
-main -f dry-run=true` checks a commit without tagging anything. Both use
+from the digest and reads every tag back, after the full Vulnerability gate
+passed on exactly these digests ([Vulnerability gate](#vulnerability-gate)).
+`gh workflow run release.yml --ref main -f dry-run=true` checks and scans a
+commit without tagging anything. Both use
 `tools/release/release-files.sh` (promotion, `release-images.env`, both
 manifests, `SHA256SUMS`).
 
@@ -769,6 +771,53 @@ Fork pull requests cannot push: their Build job and test jobs warm a job-local
 Buildx builder from the public registry cache (`bake.sh warm`, OCI export to
 `/dev/null`; a cache-only export left lazy records that later Compose builds
 did not reuse) and the harness builds from it.
+
+## Vulnerability gate
+
+`tools/security/vulnerability-scan.sh` always scans every target: the
+checkout (Trivy), `uv.lock`/`bun.lock` (OSV-Scanner), every own image and
+every third-party image `infra/security/image-scan-scope.json` lists as
+runtime. `tools/security/vuln_policy.py gate` judges the reports: a fixable
+HIGH/CRITICAL finding without a valid waiver in
+`infra/security/vulnerability-allowlist.json` is unwaived. Whether an
+unwaived finding blocks depends on the event:
+
+| Event | Unwaived finding in a target the change touches | in any other target |
+|---|---|---|
+| Pull request (base: the PR base commit) | blocks | `WARNING`: annotation and job summary |
+| Push to `main` (base: the previous `main` commit) | blocks | `WARNING`; `nightly-watchdog.yml` lists every unwaived finding of the run in ONE issue (label `security-remediation`), updates it after each post-merge and nightly run and closes it when none is left |
+| Nightly, dispatch, local run | every finding blocks (no base) | |
+| `release.yml` | every finding blocks, on exactly the digests it promotes | |
+
+A target is touched (`changed_targets`, tested in `vuln_policy_test.py`)
+when the diff against the base
+
+- adds it or changes its reference: a third-party image whose pin in
+  `infra/locks/external-systems.lock` changed, or a system newly scanned in
+  the scope file;
+- changes a build input of an own image: its Dockerfile or its context's
+  `.dockerignore` (context and Dockerfile from `BUILDS` in
+  `tools/testing/image_tags.py`; base images and OS packages are set in the
+  Dockerfile), or a dependency manifest inside its build context
+  (`MANIFESTS`: lockfiles, `package.json`, `pyproject.toml`, `go.mod`, ...);
+- changes a dependency manifest anywhere (checkout scan and lockfile audit);
+- removes waiver coverage for it (an allowlist entry deleted or a target
+  dropped from it).
+
+An unknown own image, an unreadable base or a base commit that cannot be
+fetched (`LEONAID_SCAN_BASE`, the script fetches it shallowly) makes every
+finding block. Policy errors (an expired or invalid waiver, a missing report)
+always fail. So a new upstream advisory no longer stops unrelated pull
+requests or `main`/edge; it shows up as a warning, the issue and a red
+nightly, and only a change to the affected target, the nightly and a release
+must deal with it.
+
+The release refuses any unwaived finding: `release.yml` resolves the
+`tree-<tree>` digests (`promote.py --resolve`), runs the full gate on exactly
+those images and the pinned third-party images before any tag, and the
+promotion refuses digests other than the scanned ones (`--expect`).
+`./leonaid release` already refuses while the `security-remediation` issue is
+open (skipped with `--no-ci-check`).
 
 ## Runner disk budget
 

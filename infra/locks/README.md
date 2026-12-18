@@ -87,7 +87,11 @@ Every system in this lock must be classified in
 excluded with a kind and a reason. `tools/security/vulnerability-scan.sh`
 blocks fixable HIGH/CRITICAL findings in the checkout, all LeonAid images,
 the scanned third-party images (Trivy) and in `uv.lock`/`bun.lock`
-(OSV-Scanner). Findings without an upstream fix go into
+(OSV-Scanner). Pull requests and pushes to `main` block only findings in
+targets the change touches (a changed pin, Dockerfile, manifest or waiver);
+others are warnings and land in the `security-remediation` issue. The nightly
+run and every release block on all of them (`tools/ci/README.md`,
+"Vulnerability gate"). Findings without an upstream fix go into
 `infra/security/vulnerability-allowlist.json` with reason, reviewer and an
 expiry at most 90 days after the review; expired waivers fail the gate.
 
