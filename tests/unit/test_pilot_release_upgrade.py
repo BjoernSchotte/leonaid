@@ -9,9 +9,12 @@ from pathlib import Path
 import pytest
 
 from tools.pilot_release.upgrade import (
+    IMAGE_KEYS,
     PIN_KEYS,
     UpgradeError,
     compose_targets,
+    digest_only,
+    image_plan,
     merge_pins,
     parse_pins,
     parse_states,
@@ -142,10 +145,55 @@ def test_merge_pins_replaces_only_pin_lines_and_appends_missing() -> None:
     assert "LEONAID_SECRET_KEY=keep-me" in lines
     assert "LEONAID_CLUB_NAME=Club" in lines
     for key, value in pins().items():
-        assert lines.count(f"{key}={value}") == 1
+        expected = digest_only(value) if key in IMAGE_KEYS else value
+        assert lines.count(f"{key}={expected}") == 1
     assert "2026.12.4" not in merged
     assert lines[-1].startswith("LEONAID_CAMPAIGN_SITE_IMAGE=")
     assert merge_pins(merged, pins()) == merged
+
+
+def test_merge_pins_writes_images_by_digest_alone() -> None:
+    # Two releases with the same image digest under different tags give the
+    # same pin line, so Compose does not recreate the container.
+    first = merge_pins("", pins("2026.12.4"))
+    second = merge_pins(first, pins("2026.12.5"))
+    image_lines = [line for line in second.splitlines() if "_IMAGE=" in line]
+    assert image_lines == [line for line in first.splitlines() if "_IMAGE=" in line]
+    assert f"LEONAID_CORE_IMAGE=ghcr.io/bjoernschotte/leonaid/core@sha256:{DIGEST}" in (
+        image_lines
+    )
+    assert "LEONAID_SERVICE_VERSION=2026.12.5" in second.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("image", "expected"),
+    [
+        (f"ghcr.io/x/core:main@sha256:{DIGEST}", f"ghcr.io/x/core@sha256:{DIGEST}"),
+        (f"ghcr.io/x/core@sha256:{DIGEST}", f"ghcr.io/x/core@sha256:{DIGEST}"),
+        (
+            f"localhost:5000/x/core:1@sha256:{DIGEST}",
+            f"localhost:5000/x/core@sha256:{DIGEST}",
+        ),
+        (
+            f"localhost:5000/core@sha256:{DIGEST}",
+            f"localhost:5000/core@sha256:{DIGEST}",
+        ),
+        ("core:latest", "core:latest"),
+    ],
+)
+def test_digest_only_drops_the_tag_and_keeps_registry_ports(
+    image: str, expected: str
+) -> None:
+    assert digest_only(image) == expected
+
+
+def test_verify_assets_accepts_images_pinned_by_digest_alone(tmp_path: Path) -> None:
+    values = {
+        key: digest_only(value) if key in IMAGE_KEYS else value
+        for key, value in pins().items()
+    }
+    write_release(tmp_path, images=values)
+    assert verify_assets(tmp_path, TAG) == (TAG, COMMIT)
 
 
 def test_compose_targets_reads_decisive_services() -> None:
@@ -159,6 +207,7 @@ def test_compose_targets_reads_decisive_services() -> None:
     assert compose_targets(configuration) == {
         "api": "core@x",
         "twenty-server": "twenty@y",
+        "web": "web@z",
     }
 
 
@@ -201,6 +250,35 @@ def test_plan_treats_a_missing_service_line_as_changed() -> None:
         "twenty-postgres sha256:pg sha256:pg\n"
     )
     assert plan(states)["twenty"] is True
+
+
+def test_image_plan_lists_changed_and_unchanged_images_of_the_stack() -> None:
+    states = parse_states(
+        "\n".join(
+            [
+                "api sha256:c sha256:c",
+                "worker sha256:c sha256:c",
+                "web sha256:w sha256:w2",
+                "pwa sha256:p sha256:p",
+                "public sha256:u sha256:u",
+                "proxy sha256:x sha256:x",
+                "survey-validator - sha256:s",
+                "twenty-server sha256:t sha256:t",
+            ]
+        )
+    )
+    # No campaign-site line: the stack runs no CMS, so it is not listed.
+    assert image_plan(states) == {
+        "core": False,
+        "web": True,
+        "pwa": False,
+        "public": False,
+        "proxy": False,
+        "survey-validator": True,
+    }
+    # Core is unchanged only when both of its services run the release image.
+    worker_behind = parse_states("api sha256:c sha256:c\nworker sha256:o sha256:c\n")
+    assert image_plan(worker_behind) == {"core": True}
 
 
 def test_parse_states_refuses_malformed_lines() -> None:

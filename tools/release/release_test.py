@@ -17,17 +17,18 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-from tools.release import build_images, promote  # noqa: E402
+from tools.release import build_images, image_inputs, promote  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     ReleaseAssetError,
+    image_pins,
     render_environment,
 )
 
 LIB = HERE / "release-lib.sh"
 SCRIPT = HERE / "release.sh"
 COMMIT = "a" * 40
-# The CI tag of the commit's git tree.
-SOURCE = "tree-" + "d" * 40
+# The CI tag of an image's inputs (tools/release/image_inputs.py).
+SOURCE = "inputs-" + "d" * 40
 REPOSITORY = "ghcr.io/bjoernschotte/leonaid"
 SOURCE_DIGEST = "sha256:" + "b" * 64
 OTHER_DIGEST = "sha256:" + "c" * 64
@@ -365,9 +366,51 @@ def bake_print(names: tuple[str, ...]) -> dict[str, object]:
     return {
         "group": {"default": {"targets": ["image"]}, "image": {"targets": list(names)}},
         "target": {
-            name: {"tags": [f"{REPOSITORY}/{name}:{SOURCE}"]} for name in sorted(names)
+            name: {
+                "context": ".",
+                "dockerfile": f"Dockerfile.{name}",
+                "tags": [f"{REPOSITORY}/{name}:dev"],
+            }
+            for name in sorted(names)
         },
     }
+
+
+def sources(names: tuple[str, ...]) -> dict[str, str]:
+    return {name: SOURCE for name in names}
+
+
+class ImageRepository:
+    """A git repository with one Dockerfile per image, as bake_print names them."""
+
+    def __init__(self, root: Path, names: tuple[str, ...]) -> None:
+        self.path = root / "images"
+        self.path.mkdir()
+        git(self.path, "init", "-q", "-b", "main")
+        git(self.path, "config", "user.email", "release-test@leonaid.invalid")
+        git(self.path, "config", "user.name", "Release Test")
+        git(self.path, "config", "commit.gpgSign", "false")
+        for path in image_inputs.PROCEDURE:
+            self.write(path, f"// {path}\n")
+        self.write(image_inputs.CI_WORKFLOW, "jobs:\n  build:\n    name: Build\n")
+        for name in names:
+            self.write(
+                f"Dockerfile.{name}",
+                f"FROM docker.io/library/busybox@sha256:{'0' * 64}\n"
+                f"COPY {name} ./{name}\n",
+            )
+            self.write(f"{name}/main.txt", name)
+        self.commit()
+
+    def write(self, path: str, text: str) -> None:
+        target = self.path / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def commit(self) -> str:
+        git(self.path, "add", "-A")
+        git(self.path, "commit", "-q", "--allow-empty", "-m", "images")
+        return git(self.path, "rev-parse", "HEAD")
 
 
 class PromoteTest(unittest.TestCase):
@@ -384,7 +427,7 @@ class PromoteTest(unittest.TestCase):
         return promote.promote(
             self.images(),
             registry,
-            source=SOURCE,
+            sources=sources(self.names),
             commit=COMMIT,
             version="2026.11.1",
             log=lambda _: None,
@@ -431,7 +474,7 @@ class PromoteTest(unittest.TestCase):
         with self.assertRaisesRegex(
             ReleaseAssetError,
             f"main's Build job has not pushed images "
-            f"\\(missing {SOURCE}: survey-validator",
+            f"\\(missing survey-validator:{SOURCE}\\)",
         ):
             self.run_promote(registry)
         self.assertEqual(registry.created, [])
@@ -451,7 +494,7 @@ class PromoteTest(unittest.TestCase):
         environment = promote.promote(
             self.images(),
             registry,
-            source=SOURCE,
+            sources=sources(self.names),
             commit=COMMIT,
             version="edge-aaaaaaa",
             tag="main",
@@ -470,7 +513,7 @@ class PromoteTest(unittest.TestCase):
             promote.promote(
                 self.images(),
                 self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST}),
-                source=SOURCE,
+                sources=sources(self.names),
                 commit=COMMIT,
                 version="edge-aaaaaaa",
                 tag="main",
@@ -480,7 +523,7 @@ class PromoteTest(unittest.TestCase):
             promote.promote(
                 self.images(),
                 self.pushed(),
-                source=SOURCE,
+                sources=sources(self.names),
                 commit=COMMIT,
                 version="edge-bbbbbbb",
             )
@@ -506,7 +549,7 @@ class PromoteTest(unittest.TestCase):
                     promote.promote(
                         self.images(),
                         self.pushed(),
-                        source=SOURCE,
+                        sources=sources(self.names),
                         commit=commit,
                         version=version,
                     )
@@ -527,24 +570,34 @@ class PromoteTest(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseAssetError, "cannot inspect"):
             broken.digest("x:1")
 
+    def keyed(self, repository: ImageRepository, commit: str) -> FakeRegistry:
+        """The registry after CI pushed every image of COMMIT by its input key."""
+        bake = bake_print(self.names)
+        tags = image_inputs.keys(repository.path, commit, bake)
+        return FakeRegistry(
+            {f"{REPOSITORY}/{name}:{tags[name]}": SOURCE_DIGEST for name in self.names}
+        )
+
     def test_cli_writes_the_release_env(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
+            repository = ImageRepository(Path(directory), self.names)
+            commit = git(repository.path, "rev-parse", "HEAD")
             bake = Path(directory) / "bake.json"
             bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
             output = Path(directory) / "release-images.env"
             arguments = [
                 "--bake",
                 str(bake),
-                "--source",
-                SOURCE,
+                "--root",
+                str(repository.path),
                 "--commit",
-                COMMIT,
+                commit,
                 "--version",
                 "2026.11.1",
                 "--output",
                 str(output),
             ]
-            self.assertEqual(promote.main(arguments, self.pushed()), 0)
+            self.assertEqual(promote.main(arguments, self.keyed(repository, commit)), 0)
             self.assertIn(
                 f"LEONAID_CORE_IMAGE={REPOSITORY}/core:2026.11.1@{SOURCE_DIGEST}\n",
                 output.read_text(encoding="utf-8"),
@@ -554,20 +607,22 @@ class PromoteTest(unittest.TestCase):
 
     def test_promotes_only_the_digests_the_vulnerability_gate_scanned(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
+            repository = ImageRepository(Path(directory), self.names)
+            commit = git(repository.path, "rev-parse", "HEAD")
             bake = Path(directory) / "bake.json"
             bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
             scanned = Path(directory) / "scanned.txt"
             common = [
                 "--bake",
                 str(bake),
-                "--source",
-                SOURCE,
+                "--root",
+                str(repository.path),
                 "--commit",
-                COMMIT,
+                commit,
                 "--version",
                 "2026.11.1",
             ]
-            registry = self.pushed()
+            registry = self.keyed(repository, commit)
             self.assertEqual(
                 promote.main(
                     [*common, "--resolve", "--output", str(scanned)], registry
@@ -582,7 +637,12 @@ class PromoteTest(unittest.TestCase):
             )
             output = Path(directory) / "release-images.env"
             release = [*common, "--output", str(output), "--expect", str(scanned)]
-            moved = self.pushed(**{f"{REPOSITORY}/core:{SOURCE}": "sha256:" + "e" * 64})
+            moved = FakeRegistry(
+                {
+                    reference: "sha256:" + "e" * 64 if "/core:" in reference else digest
+                    for reference, digest in registry.tags.items()
+                }
+            )
             self.assertEqual(promote.main(release, moved), 1)
             self.assertEqual(moved.created, [])
             self.assertEqual(promote.main(release, registry), 0)
@@ -604,11 +664,11 @@ class BuildImagesTest(unittest.TestCase):
 
         return calls, build
 
-    def test_reuses_existing_tree_tags_and_builds_only_the_missing(self) -> None:
+    def test_reuses_existing_input_tags_and_builds_only_the_missing(self) -> None:
         registry = FakeRegistry({f"{REPOSITORY}/core:{SOURCE}": OTHER_DIGEST})
         calls, build = self.builder(SOURCE_DIGEST)
         digests = build_images.ensure(
-            self.images(), registry, SOURCE, build, log=lambda _: None
+            self.images(), registry, sources(self.names), build, log=lambda _: None
         )
         self.assertEqual(calls, [["web", "proxy"]])
         self.assertEqual(
@@ -616,10 +676,10 @@ class BuildImagesTest(unittest.TestCase):
             {"core": OTHER_DIGEST, "web": SOURCE_DIGEST, "proxy": SOURCE_DIGEST},
         )
         self.assertEqual(registry.tags[f"{REPOSITORY}/core:{SOURCE}"], OTHER_DIGEST)
-        # A second run of the same tree builds nothing.
+        # A second run with the same inputs builds nothing.
         calls, build = self.builder(SOURCE_DIGEST)
         again = build_images.ensure(
-            self.images(), registry, SOURCE, build, log=lambda _: None
+            self.images(), registry, sources(self.names), build, log=lambda _: None
         )
         self.assertEqual((calls, again), ([], digests))
 
@@ -632,14 +692,15 @@ class BuildImagesTest(unittest.TestCase):
             return {name: SOURCE_DIGEST for name in names}
 
         digests = build_images.ensure(
-            self.images(), registry, SOURCE, build, log=lambda _: None
+            self.images(), registry, sources(self.names), build, log=lambda _: None
         )
         self.assertEqual(digests["web"], OTHER_DIGEST)
         self.assertEqual(digests["core"], SOURCE_DIGEST)
         self.assertNotIn(f"{REPOSITORY}/web:{SOURCE}", registry.created)
 
-    def test_cli_prints_the_images_and_requires_a_tree_tag(self) -> None:
+    def test_cli_builds_only_images_whose_inputs_changed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
+            repository = ImageRepository(Path(directory), self.names)
             bake = Path(directory) / "bake.json"
             bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
             arguments = [
@@ -647,29 +708,70 @@ class BuildImagesTest(unittest.TestCase):
                 "unused.hcl",
                 "--bake",
                 str(bake),
-                "--tag",
-                SOURCE,
+                "--root",
+                str(repository.path),
                 "--metadata",
                 str(Path(directory) / "metadata.json"),
             ]
-            _, build = self.builder(SOURCE_DIGEST)
+            # A pull request's build pushes tags main and the release never
+            # resolve; it does not satisfy the trusted build below.
+            untrusted = FakeRegistry({})
+            calls, build = self.builder(OTHER_DIGEST)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = build_images.main([*arguments, "--untrusted"], untrusted, build)
+            self.assertEqual(code, 0)
+            self.assertTrue(
+                all(":branch-inputs-" in reference for reference in untrusted.created)
+            )
+            registry = FakeRegistry(dict(untrusted.tags))
+            calls, build = self.builder(SOURCE_DIGEST)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                code = build_images.main(arguments, FakeRegistry({}), build)
+                code = build_images.main(arguments, registry, build)
             self.assertEqual(code, 0)
+            self.assertEqual(calls, [list(self.names)])
             self.assertEqual(
                 output.getvalue().split(),
                 [f"{name}={REPOSITORY}/{name}@{SOURCE_DIGEST}" for name in self.names],
             )
+            self.assertTrue(
+                all(
+                    ":inputs-" in reference
+                    for reference in registry.created
+                    if reference not in untrusted.created
+                )
+            )
+            # A docs change builds nothing; a change to web's sources builds web.
+            repository.write("docs/readme.md", "docs")
+            repository.commit()
+            calls, build = self.builder(OTHER_DIGEST)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(build_images.main(arguments, registry, build), 0)
+            self.assertEqual(calls, [])
+            repository.write("web/main.txt", "changed")
+            repository.commit()
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                self.assertEqual(build_images.main(arguments, registry, build), 0)
+            self.assertEqual(calls, [["web"]])
+            self.assertIn(f"web={REPOSITORY}/web@{OTHER_DIGEST}", output.getvalue())
+            self.assertIn(f"core={REPOSITORY}/core@{SOURCE_DIGEST}", output.getvalue())
+            # A pull request of the same content reads main's images and
+            # writes no tag at all.
+            created = list(registry.created)
+            calls, build = self.builder(OTHER_DIGEST)
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = build_images.main([*arguments, "--untrusted"], registry, build)
+            self.assertEqual(code, 0)
+            self.assertEqual(calls, [])
+            self.assertEqual(registry.created, created)
 
             def broken(names: list[str]) -> dict[str, str]:
                 return {}
 
-            self.assertEqual(build_images.main(arguments, FakeRegistry({}), broken), 1)
-            with self.assertRaises(SystemExit):
-                build_images.main(
-                    [*arguments[:5], "sha-x", *arguments[6:]], FakeRegistry({}), build
-                )
+            repository.write("core/main.txt", "changed")
+            repository.commit()
+            self.assertEqual(build_images.main(arguments, registry, broken), 1)
 
 
 class ReleaseAssetsTest(unittest.TestCase):
@@ -683,6 +785,24 @@ class ReleaseAssetsTest(unittest.TestCase):
             render_environment(template, {"C": "x"})
         with self.assertRaisesRegex(ReleaseAssetError, "appears twice"):
             render_environment("A=1\nA=2\n", {"A": "x"})
+
+    def test_manifests_name_leonaid_images_by_digest_alone(self) -> None:
+        # release-images.env keeps the tag; the manifests are created from
+        # the env ./leonaid upgrade writes, which pins by digest alone.
+        self.assertEqual(
+            image_pins(
+                {
+                    "LEONAID_SERVICE_VERSION": "2026.11.1",
+                    "LEONAID_CORE_IMAGE": f"{REPOSITORY}/core:2026.11.1@{SOURCE_DIGEST}",
+                    "LEONAID_WEB_IMAGE": f"{REPOSITORY}/web@{SOURCE_DIGEST}",
+                }
+            ),
+            {
+                "LEONAID_SERVICE_VERSION": "2026.11.1",
+                "LEONAID_CORE_IMAGE": f"{REPOSITORY}/core@{SOURCE_DIGEST}",
+                "LEONAID_WEB_IMAGE": f"{REPOSITORY}/web@{SOURCE_DIGEST}",
+            },
+        )
 
 
 if __name__ == "__main__":

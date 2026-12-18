@@ -24,7 +24,11 @@ from tools.pilot_release.cms_identity import (
     validate_cms_identity,
 )
 
-PINNED_IMAGE = re.compile(r"^[^@\s]+:[^@:\s]+@sha256:[0-9a-f]{64}$")
+# An image pinned by digest; the tag is optional. Release manifests name the
+# LeonAid images by digest alone (an unchanged image keeps its reference from
+# release to release, so Compose keeps its container); third-party images
+# keep their tag for people.
+PINNED_IMAGE = re.compile(r"^[^@\s]+@sha256:[0-9a-f]{64}$")
 LOCAL_IMAGE_ID = re.compile(r"^sha256:[0-9a-f]{64}$")
 GIT_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 RELEASE_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{2,79}$")
@@ -117,6 +121,19 @@ def images_from_compose(
     return images
 
 
+def digest_reference(image: object) -> object:
+    """<repository>[:tag]@sha256:<digest> -> <repository>@sha256:<digest>.
+
+    With a digest, the tag does not decide what runs; anything else stays.
+    """
+    if not isinstance(image, str) or "@" not in image:
+        return image
+    name, digest = image.split("@", 1)
+    if name.rfind(":") > name.rfind("/"):
+        name = name[: name.rfind(":")]
+    return f"{name}@{digest}"
+
+
 def validate_compose_images(
     manifest: dict[str, Any],
     compose_configuration: dict[str, Any],
@@ -125,8 +142,14 @@ def validate_compose_images(
         compose_configuration, schema_version=manifest.get("schemaVersion", 1)
     )
     manifest_images = _object(manifest.get("images"), "images")
+    # The digest decides: an operator env written by an older ./leonaid
+    # (<repository>:<tag>@<digest>) matches a manifest by digest alone.
     _require(
-        manifest_images == compose_images,
+        {service: digest_reference(image) for service, image in manifest_images.items()}
+        == {
+            service: digest_reference(image)
+            for service, image in compose_images.items()
+        },
         "manifest images differ from the effective Compose configuration",
     )
 
@@ -277,7 +300,7 @@ def validate_manifest(
         if mode == "production":
             _require(
                 PINNED_IMAGE.fullmatch(image) is not None,
-                f"{service}: production image requires tag and digest",
+                f"{service}: production image requires a digest",
             )
         else:
             _require(

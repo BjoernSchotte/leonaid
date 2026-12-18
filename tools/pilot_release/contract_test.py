@@ -80,6 +80,27 @@ def main() -> int:
         }
     }
     validate_compose_images(manifest, compose)
+    # The digest decides: an env written with the tag (older ./leonaid) and a
+    # manifest by digest alone describe the same images, and vice versa; a
+    # production manifest may name an image by digest alone.
+    digest_only = deepcopy(manifest)
+    digest_only["images"] = {
+        service: image.replace(":v1@", "@")
+        for service, image in manifest["images"].items()
+    }
+    validate_manifest(digest_only, root=root, expected_commit=COMMIT)
+    validate_compose_images(digest_only, compose)
+    other_digest = deepcopy(compose)
+    other_digest["services"]["web"]["image"] = (
+        f"registry.example.org/leonaid/test:v1@sha256:{'b' * 64}"
+    )
+    _must_reject(
+        lambda: validate_compose_images(digest_only, other_digest),
+        "another digest under the same tag",
+    )
+    tag_only = deepcopy(manifest)
+    tag_only["images"]["web"] = "registry.example.org/leonaid/test:v1"
+    _must_reject(lambda: validate_manifest(tag_only, root=root), "tag without digest")
 
     cms_compose = deepcopy(compose)
     cms_compose["services"]["campaign-site"] = {"image": _images()["public"]}

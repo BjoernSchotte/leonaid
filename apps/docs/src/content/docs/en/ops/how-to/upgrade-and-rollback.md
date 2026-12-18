@@ -4,9 +4,9 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 16
-reviewedRevision: 16
-verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
+contentRevision: 17
+reviewedRevision: 17
+verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -112,7 +112,10 @@ The command:
    local changes. Then the new version's own `leonaid` continues, so the
    upgrade logic of the target version runs.
 3. Writes the nine pin lines into the environment file and leaves every other
-   line as it is. The previous file stays as
+   line as it is. Images are written by digest alone
+   (`ghcr.io/<owner>/leonaid/web@sha256:…`), without the tag of
+   `release-images.env`: an image the version did not change keeps exactly
+   its line, so its containers keep running. The previous file stays as
    `/var/lib/leonaid/releases/<version>/operator.env.before`. Nobody copies
    image lines by hand any more.
 4. Pre-check without changes: the doctor runs, every image of the version is
@@ -123,8 +126,10 @@ The command:
 5. Change plan: it compares the image of every running service with the new
    one. Twenty with unchanged images keeps running and is not migrated; an
    unchanged RustFS is not recreated; an unchanged campaign site skips the CMS
-   migration. Whatever it cannot compare counts as changed. `--full` takes
-   every step anyway.
+   migration. A second line lists the LeonAid images, for example
+   `upgrade: plan: images changed: web; unchanged: core, pwa, public, proxy,
+   survey-validator`. Whatever it cannot compare counts as changed. `--full`
+   takes every step anyway.
 6. Maintenance mode (the Core worker stops, Twenty only when it changes)
    and closed CMS traffic. From here on nobody writes.
 7. Recovery point under maintenance: an encrypted backup into the restic
@@ -139,7 +144,14 @@ The command:
    ends maintenance mode again on the unchanged containers and stops:
    nothing was migrated.
 8. Migrations, CMS traffic open again, start (Compose recreates only changed
-   services), maintenance off, final doctor.
+   services), maintenance off, final doctor. The start prints one
+   `pilot-deploy: timing:` line per recreated service (created and ready, in
+   seconds since the start) and the services that kept running. `api` is
+   recreated with every version because it reports the version and commit;
+   the other services only when their image or configuration changed. The
+   first upgrade to a version with digest-only pins recreates every LeonAid
+   service once, because the image lines change from `name:tag@digest` to
+   `name@digest`.
 9. After the downtime, `restic copy` sends the recovery point to the offsite
    repository (`RESTIC_REPOSITORY`), then the server keeps the newest three
    recovery points. The snapshot keeps the restic tags `pre-upgrade` and

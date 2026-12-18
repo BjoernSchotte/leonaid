@@ -3,7 +3,7 @@ name: Release
 # Started by the annotated CalVer tag that ./leonaid release pushes, or by hand
 # on such a tag (./leonaid release resumes this way). Builds nothing: it
 # promotes the seven images CI built and tested for the tag's commit
-# (<image>:tree-<git tree>, pushed by ci.yml's Build job) to <image>:<version> by
+# (<image>:inputs-<hash>, pushed by ci.yml's Build job) to <image>:<version> by
 # digest, creates the release manifests from the effective pilot Compose
 # configuration (tools/release/release-files.sh) and publishes the GitHub
 # release with these files attached. It requires a successful CI gate (the
@@ -114,9 +114,8 @@ jobs:
       - name: Resolve this commit's CI images
         id: images
         run: |
-          source="tree-$(git rev-parse 'HEAD^{tree}')"
-          TAG=$source docker buildx bake --file tools/release/docker-bake.hcl --print >"$OUT/bake.json"
-          python3 tools/release/promote.py --bake "$OUT/bake.json" --source "$source" \
+          docker buildx bake --file tools/release/docker-bake.hcl --print >"$OUT/bake.json"
+          python3 tools/release/promote.py --bake "$OUT/bake.json" \
             --commit "$REVISION" --version "$VERSION" --resolve --output "$OUT/scanned-images.txt"
           echo "images=$(tr '\n' ' ' <"$OUT/scanned-images.txt")" >> "$GITHUB_OUTPUT"
       # The edge pre-release carries the record of the full scan of main's

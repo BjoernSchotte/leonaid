@@ -4,9 +4,9 @@ description: Ein CalVer-Release erzeugen, das digest-gebundene Images und ein Re
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 86b4e396de4569cbc7dbd03cdb2153a8698bb0d1
+contentRevision: 4
+reviewedRevision: 4
+verifiedAgainst: 62a0ed39b594427797c1415e51e81c20de8ff7b0
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -28,9 +28,19 @@ wiederverwendet.
    auf `HEAD`, kein offenes `security-remediation`-Issue und eine
    `gh`-Anmeldung und pusht dann den Tag.
 4. Der Tag startet den Workflow `Release`. Er baut nichts. Der Build-Job der
-   CI hat die sieben LeonAid-Images des Inhalts des getaggten Commits als
-   `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>` gepusht, und die CI hat
-   genau diese getestet. Der Tree-Tag ändert sich nach dem Push nie. Der
+   CI hat jedes der sieben LeonAid-Images als
+   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>` auf `main` gepusht, und
+   die CI hat diese auf `main` getestet. Der Hash umfasst nur die
+   committeten Dateien, die der Build dieses Images liest (Dockerfile,
+   kopierte Quellen, Lockfiles), und das Build-Verfahren (Bake-Datei,
+   Build-Skripte, Build-Job der CI). Ein Image, das ein Commit nicht
+   berührt, behält also Tag und Digest, und ein Upgrade lässt seinen Dienst
+   weiterlaufen. Ein Input-Tag ändert sich nach dem Push nie. Nur Builds auf
+   `main` pushen `inputs-<hash>`; ein Pull-Request
+   pusht `branch-inputs-<hash>` für seine eigenen Tests. Nicht gemergter
+   Code kann also nie ein Image unterbringen, das ein Release befördert. Der
+   Preis: `main` baut die Images, die ein Merge geändert hat, noch einmal
+   (aus dem Layer-Cache). Der
    Workflow verlangt zuerst noch einmal das erfolgreiche `CI gate` des
    getaggten Commits. Dann muss das volle Vulnerability-Gate auf genau diesen
    Digests bestanden sein: Der Workflow übernimmt den Scan-Nachweis des
@@ -42,7 +52,8 @@ wiederverwendet.
    demselben Digest, liest jeden Tag zurück und veröffentlicht das
    GitHub-Release mit vier Dateien:
    - `release-images.env`: Version, Commit und die sieben Image-Referenzen mit
-     Tag und Digest;
+     Tag und Digest (`./leonaid upgrade` schreibt sie nur mit Digest in die
+     Umgebungsdatei);
    - `release-manifest.json`: das Release-Manifest für Produktion;
    - `release-manifest-cms.json`: das Manifest für Installationen mit
      Kampagnenseiten;

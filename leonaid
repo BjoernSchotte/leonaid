@@ -1195,7 +1195,13 @@ check_browser_image() {
       --user "$host_user" -e HOME=/tmp \
       -v "$root:/workspace:ro" \
       "$PLAYWRIGHT_IMAGE" \
-      python3 /workspace/tools/release/release_test.py
+      python3 /workspace/tools/release/release_test.py &&
+    docker run --rm --network none \
+      --user "$host_user" -e HOME=/tmp \
+      -v "$root:/workspace:ro" \
+      -v "$check_git_common:$check_git_common:ro" \
+      "$PLAYWRIGHT_IMAGE" \
+      python3 /workspace/tools/release/image_inputs_test.py
 }
 
 check_python_contracts() {
@@ -1937,6 +1943,63 @@ pilot_wait_not_unhealthy() {
   done
 }
 
+# Deploy timing: record the create, start and health events of PROJECT's
+# service containers while a deploy runs, then print per recreated service
+# when it was created and when it was ready (healthy, or started without a
+# health check), in seconds since the deploy started, and which services kept
+# running. An upgrade that changes one image recreates only that service.
+pilot_timing_start() {
+  pilot_timing_since=$(date +%s)
+  pilot_timing_file=$(mktemp)
+  # --since replays what happened between this line and the subscription.
+  docker events --since "$pilot_timing_since" \
+    --filter "label=com.docker.compose.project=$1" \
+    --filter label=com.docker.compose.oneoff=False \
+    --filter type=container --filter event=create --filter event=start \
+    --filter event=health_status \
+    --format '{{.TimeNano}} {{index .Actor.Attributes "com.docker.compose.service"}} {{.Action}}' \
+    >"$pilot_timing_file" 2>/dev/null &
+  pilot_timing_pid=$!
+}
+
+pilot_timing_report() {
+  [ -n "${pilot_timing_pid:-}" ] || return 0
+  kill "$pilot_timing_pid" 2>/dev/null || true
+  wait "$pilot_timing_pid" 2>/dev/null || true
+  pilot_timing_pid=
+  awk -v start="$pilot_timing_since" '
+    {
+      t = $1 / 1000000000; service = $2; action = $3
+      for (i = 4; i <= NF; i++) action = action " " $i
+      if (action == "create") {
+        if (!(service in created)) names[++count] = service
+        created[service] = t; delete started[service]; delete healthy[service]
+      } else if (action == "start" && (service in created) && !(service in started)) {
+        started[service] = t
+      } else if (action == "health_status: healthy" && (service in created) && !(service in healthy)) {
+        healthy[service] = t
+      }
+    }
+    END {
+      for (i = 1; i <= count; i++) {
+        service = names[i]
+        ready = (service in healthy) ? healthy[service] : started[service]
+        if (ready == "") {
+          printf "pilot-deploy: timing: %-17s created +%3ds, not ready\n", service, created[service] - start
+        } else {
+          printf "pilot-deploy: timing: %-17s created +%3ds, ready +%3ds (%3ds)\n", service, created[service] - start, ready - start, ready - created[service]
+        }
+        printf "%s\n", service > "/dev/stderr"
+      }
+    }' "$pilot_timing_file" 2>"$pilot_timing_file.recreated"
+  pilot_timing_kept=$(docker ps --filter "label=com.docker.compose.project=$1" \
+    --filter label=com.docker.compose.oneoff=False \
+    --format '{{.Label "com.docker.compose.service"}}' | sort -u |
+    grep -vxF -f "$pilot_timing_file.recreated" | tr '\n' ' ')
+  echo "pilot-deploy: timing: recreated $(wc -l <"$pilot_timing_file.recreated" | tr -d ' '); kept running: ${pilot_timing_kept:-none}"
+  rm -f "$pilot_timing_file" "$pilot_timing_file.recreated"
+}
+
 pilot_compose_up() {
   project=$1
   env_file=$2
@@ -2111,11 +2174,12 @@ pilot_deploy() {
   esac
   release_commit=$(git -C "$root" rev-parse HEAD)
   config_file=$(mktemp)
-  trap 'rm -f "$config_file"' EXIT HUP INT TERM
+  trap 'rm -f "$config_file"; [ -z "${pilot_timing_pid:-}" ] || kill "$pilot_timing_pid" 2>/dev/null || true' EXIT HUP INT TERM
   pilot_compose_config "$project" "$env_file" "$config_file"
   pilot_verify_release_manifest \
     "$release_manifest" "$config_file" "$release_commit"
   pilot_decision_gate "$project" pilot-deploy "$env_file"
+  pilot_timing_start "$project"
   # pilot-deploy runs without maintenance mode and must not drain queues;
   # an old Redis 7.4 store is migrated only by upgrade.
   LEONAID_COMPOSE_PROJECT="$project" \
@@ -2136,6 +2200,7 @@ pilot_deploy() {
   # The monitoring profile sits outside the 13 deployed services; recreate it
   # so alerting and the dead man's switch survive every deploy.
   pilot_monitoring_up "$project" "$env_file"
+  pilot_timing_report "$project"
   rm -f "$config_file"
   trap - EXIT HUP INT TERM
   echo "pilot-deploy: OK: $project runs exactly from the verified release manifest"
@@ -3808,10 +3873,13 @@ upgrade_phase_summary() {
 }
 
 # Change plan of an upgrade: one "component=changed|unchanged" line for core,
-# twenty, rustfs and cms (tools/pilot_release/upgrade.py). It compares the
-# image ID that every running service container uses with the ID of the
-# release's image, which upgrade pulled before. A stopped or missing
-# container, a missing image or any error counts as changed: the full path.
+# twenty, rustfs and cms and one "image-<name>=changed|unchanged" line per
+# LeonAid image (tools/pilot_release/upgrade.py). It compares the image ID
+# that every running service container uses with the ID of the release's
+# image, which upgrade pulled before. A stopped or missing container, a
+# missing image or any error counts as changed: the full path. An unchanged
+# image has the same digest and, pinned by digest alone, the same reference,
+# so the deploy leaves its containers running.
 upgrade_change_plan() {
   plan_project=$1
   plan_config=$2
@@ -3982,6 +4050,8 @@ upgrade_release() {
   upgrade_twenty=changed
   upgrade_rustfs=changed
   upgrade_cms=changed
+  upgrade_images_changed=
+  upgrade_images_unchanged=
   if [ "$full_path" = true ]; then
     echo "upgrade: --full: every component is stopped, migrated and recreated"
   elif upgrade_plan=$(upgrade_change_plan "$project" "$config_file"); then
@@ -3990,6 +4060,14 @@ upgrade_release() {
         twenty=unchanged) upgrade_twenty=unchanged ;;
         rustfs=unchanged) upgrade_rustfs=unchanged ;;
         cms=unchanged) upgrade_cms=unchanged ;;
+        image-*=changed)
+          upgrade_line=${upgrade_line#image-}
+          upgrade_images_changed="$upgrade_images_changed, ${upgrade_line%=changed}"
+          ;;
+        image-*=unchanged)
+          upgrade_line=${upgrade_line#image-}
+          upgrade_images_unchanged="$upgrade_images_unchanged, ${upgrade_line%=unchanged}"
+          ;;
       esac
     done
   else
@@ -3997,6 +4075,13 @@ upgrade_release() {
   fi
   pilot_cms_enabled "$env_file" || upgrade_cms=absent
   echo "upgrade: plan: twenty=$upgrade_twenty rustfs=$upgrade_rustfs cms=$upgrade_cms (core always migrates)"
+  if [ -n "$upgrade_images_changed$upgrade_images_unchanged" ]; then
+    # Compose recreates the services of the changed images (and any service
+    # whose configuration changed); the others keep running.
+    upgrade_images_changed=${upgrade_images_changed#, }
+    upgrade_images_unchanged=${upgrade_images_unchanged#, }
+    echo "upgrade: plan: images changed: ${upgrade_images_changed:-none}; unchanged: ${upgrade_images_unchanged:-none}"
+  fi
   if [ "$prepare" = true ]; then
     # Nothing changed: no maintenance, no backup, no pins written. The
     # upgrade itself repeats these checks (pull is a no-op now).

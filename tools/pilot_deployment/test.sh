@@ -201,6 +201,8 @@ print(
   fi
   if [ "$build_owned" = true ]; then
     docker image rm "$core_image_tag" "$web_image_tag" "$pwa_image_tag" "$public_image_tag" "$survey_validator_image_tag" "$proxy_image_tag" >/dev/null 2>&1 || status=1
+    # Built only when the one-image upgrade ran.
+    docker image rm "$build_project-web:changed" >/dev/null 2>&1 || true
     verify_images_absent || status=1
     verify_owned_project_removed "$build_project" || status=1
   fi
@@ -946,6 +948,24 @@ upgrade_operator() {
 upgrade_durations() {
   printf '%s\n' "$1" | sed -n '/upgrade: durations (seconds):/,/^upgrade:   total /p' |
     sed "s/^/pilot-deployment-test: $2: /"
+  printf '%s\n' "$1" | grep -E '^(pilot-deploy: timing:|upgrade: plan: images)' |
+    sed "s/^/pilot-deployment-test: $2: /" || true
+}
+# The LeonAid services and the container each runs now ("service id" lines).
+own_services="api worker web pwa public proxy survey-validator"
+own_containers() {
+  for service in $own_services; do
+    printf '%s %s\n' "$service" "$(docker ps -q --no-trunc \
+      --filter "label=com.docker.compose.project=$project" \
+      --filter "label=com.docker.compose.service=$service" \
+      --filter label=com.docker.compose.oneoff=False)"
+  done
+}
+# recreated BEFORE AFTER: the services whose container changed.
+recreated() {
+  printf '%s\n' "$2" | while read -r service id; do
+    printf '%s\n' "$1" | grep -qxF "$service $id" || printf '%s ' "$service"
+  done
 }
 # A schema the release does not know (an installation newer than the release,
 # or a skipped release) stops the upgrade before the backup and the downtime.
@@ -1036,10 +1056,16 @@ fi
 [ "$(sha256sum "$backup_manifest")" = "$manifest_before_prepare" ]
 runtime_compose exec -T api test ! -f /run/leonaid-maintenance/enabled
 upgrade_durations "$prepare_output" prepare
+containers_before=$(own_containers)
 upgrade_output=$(upgrade_operator 2>&1) || {
   printf '%s\n' "$upgrade_output" | tail -n 40 >&2
   printf '%s\n' "$upgrade_output" | grep -E 'ERROR|BLOCKED|FAILED|WARNING|Fatal' | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: the operator upgrade failed" >&2
+  exit 1
+}
+# The same images again: no LeonAid container is recreated.
+[ -z "$(recreated "$containers_before" "$(own_containers)")" ] || {
+  echo "pilot-deployment-test: ERROR: an upgrade with unchanged images recreated: $(recreated "$containers_before" "$(own_containers)")" >&2
   exit 1
 }
 recovery_manifest=$(printf '%s\n' "$upgrade_output" |
@@ -1064,6 +1090,8 @@ cmp -s "$recovery_manifest" "$backup_manifest" || {
 recovery_repository="$(dirname -- "$backup_manifest")/recovery-repository"
 for expected in \
   "upgrade: plan: twenty=unchanged rustfs=unchanged cms=absent" \
+  "upgrade: plan: images changed: none; unchanged: core, web, pwa, public, proxy, survey-validator" \
+  "pilot-deploy: timing: recreated 0; kept running: " \
   "upgrade: Twenty runs the release's images already: not stopped, not migrated" \
   "maintenance: OK: writes blocked; stopped: worker" \
   "backup: thawing frozen services: twenty-server twenty-worker" \
@@ -1120,6 +1148,54 @@ restic_snapshot_count() {
   exit 1
 }
 planned_recovery_manifest=$recovery_manifest
+# A release that changes one image (web) recreates exactly that service; every
+# other LeonAid container keeps running, with its container ID.
+printf 'FROM %s\nLABEL org.leonaid.test.release=web-only\n' "$web_image_tag" |
+  docker build --quiet --tag "$build_project-web:changed" - >/dev/null
+changed_web_image=$(docker image inspect --format '{{.Id}}' "$build_project-web:changed")
+web_release_manifest="$workspace/web-release-manifest.json"
+docker run --rm --user "$(id -u):$(id -g)" --volume "$workspace:/proof" \
+  --env "WEB_IMAGE=$changed_web_image" "$PYTHON_IMAGE" \
+  python -c 'import json,os,pathlib
+value=json.loads(pathlib.Path("/proof/release-manifest.json").read_text(encoding="utf-8"))
+value["images"]["web"]=os.environ["WEB_IMAGE"]
+pathlib.Path("/proof/web-release-manifest.json").write_text(json.dumps(value,sort_keys=True,indent=2)+"\n",encoding="utf-8")'
+containers_before=$(own_containers)
+web_upgrade_output=$(LEONAID_PILOT_TEST_COMPOSE_OVERLAY="$source_overlay" \
+  LEONAID_PILOT_TEST_DECISIONS_FILE="$accepted_decisions" \
+  LEONAID_PILOT_TEST_DOCTOR_NETWORK="container:$proxy_container" \
+  LEONAID_PILOT_TEST_CA_FILE="$ca_file" \
+  LEONAID_TEST_CORE_IMAGE="$core_image" \
+  LEONAID_TEST_WEB_IMAGE="$changed_web_image" \
+  LEONAID_TEST_PWA_IMAGE="$pwa_image" \
+  LEONAID_TEST_PUBLIC_IMAGE="$public_image" \
+  "$root/leonaid" upgrade \
+    --env-file "$env_file" \
+    --backup-manifest "$backup_manifest" \
+    --release-manifest "$web_release_manifest" \
+    --password-file "$restic_password_file" \
+    --credentials-file "$backup_credentials_file" 2>&1) || {
+  printf '%s\n' "$web_upgrade_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: the upgrade that changes one image failed" >&2
+  exit 1
+}
+web_recreated=$(recreated "$containers_before" "$(own_containers)")
+[ "$web_recreated" = "web " ] || {
+  printf '%s\n' "$web_upgrade_output" | grep -E 'plan:|timing:' >&2
+  echo "pilot-deployment-test: ERROR: a release that changes only web recreated: '${web_recreated}' (expected only web)" >&2
+  exit 1
+}
+for expected in \
+  "upgrade: plan: images changed: web; unchanged: core, pwa, public, proxy, survey-validator" \
+  "pilot-deploy: timing: recreated 1; kept running: "; do
+  printf '%s\n' "$web_upgrade_output" | grep -Fq "$expected" || {
+    printf '%s\n' "$web_upgrade_output" | tail -n 40 >&2
+    echo "pilot-deployment-test: ERROR: the one-image upgrade lacks: $expected" >&2
+    exit 1
+  }
+done
+[ "$(docker inspect --format '{{.Image}}' "$(printf '%s\n' "$(own_containers)" | sed -n 's/^web //p')")" = "$changed_web_image" ]
+upgrade_durations "$web_upgrade_output" one-image
 # --full takes every step of the old path (Twenty stopped, started and
 # migrated, RustFS recreated) on the same installation. The offsite target
 # refuses its credentials here: the upgrade succeeds, says loudly that its

@@ -9,11 +9,18 @@ verify-assets  Check a downloaded GitHub release (a tag vYYYY.M.N[.P], the
                "VERSION COMMIT".
 merge-pins     Print the operator env file with the release pin lines
                replaced (missing ones appended). Every other line stays.
+               Images are written by digest alone (<repository>@sha256:...):
+               the tag of release-images.env (the version, or main on edge)
+               changes with every release, and Compose recreates a container
+               whose image reference changed even when the digest did not.
 targets        Print "service image" for the services whose change decides a
-               migration step, from the effective Compose configuration.
+               migration step or that run a LeonAid image, from the
+               effective Compose configuration.
 plan           Read "service installed-id target-id" lines and print one
-               "component=changed|unchanged" line per migration component.
-               Anything unknown counts as changed (fail safe: full path).
+               "component=changed|unchanged" line per migration component
+               and one "image-<name>=changed|unchanged" line per LeonAid
+               image the stack runs. Anything unknown counts as changed
+               (fail safe: full path).
 """
 
 from __future__ import annotations
@@ -35,9 +42,11 @@ TAG = re.compile(r"^v[0-9]{4}\.(1[0-2]|[1-9])\.[1-9][0-9]*(\.[1-9][0-9]*)?$")
 EDGE_VERSION = re.compile(r"^edge-([0-9a-f]{7,40})$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# Tag and digest; no shell or dotenv metacharacters can pass.
+# Digest with an optional tag; no shell or dotenv metacharacters can pass.
+# Releases write the tag (verifiers of older releases require it); the pins
+# in the operator env file carry the digest alone (digest_only).
 PINNED_IMAGE = re.compile(
-    r"^[a-z0-9][a-z0-9._/:-]*/[a-z0-9._-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$"
+    r"^[a-z0-9][a-z0-9._/:-]*/[a-z0-9._-]+(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$"
 )
 IMAGE_KEYS = (
     "LEONAID_CORE_IMAGE",
@@ -57,6 +66,18 @@ COMPONENTS: dict[str, tuple[str, ...]] = {
     "twenty": ("twenty-server", "twenty-worker", "twenty-postgres", "twenty-redis"),
     "rustfs": ("rustfs",),
     "cms": ("campaign-site",),
+}
+# The services that run each LeonAid release image (tools/release/
+# docker-bake.hcl). The plan lists which of them the release changes; Compose
+# recreates exactly those (and services whose configuration changed).
+IMAGES: dict[str, tuple[str, ...]] = {
+    "core": ("api", "worker"),
+    "web": ("web",),
+    "pwa": ("pwa",),
+    "public": ("public",),
+    "proxy": ("proxy",),
+    "survey-validator": ("survey-validator",),
+    "campaign-site": ("campaign-site",),
 }
 UNKNOWN = "-"
 
@@ -145,7 +166,7 @@ def verify_assets(directory: Path, release: str) -> tuple[str, str]:
     for key in IMAGE_KEYS:
         _require(
             PINNED_IMAGE.fullmatch(pins[key]) is not None,
-            f"{key} is not an image with tag and digest",
+            f"{key} is not an image pinned by digest",
         )
     for name in ("release-manifest.json", "release-manifest-cms.json"):
         try:
@@ -159,9 +180,31 @@ def verify_assets(directory: Path, release: str) -> tuple[str, str]:
     return (version if edge else release), commit
 
 
-def merge_pins(env_text: str, pins: dict[str, str]) -> str:
-    """Replace every pin line of the operator env; append missing pins."""
+def digest_only(image: str) -> str:
+    """<repository>[:tag]@sha256:<digest> -> <repository>@sha256:<digest>."""
 
+    name, separator, digest = image.partition("@")
+    if not separator:
+        return image
+    slash = name.rfind("/")
+    colon = name.rfind(":")
+    if colon > slash:
+        name = name[:colon]
+    return f"{name}@{digest}"
+
+
+def merge_pins(env_text: str, pins: dict[str, str]) -> str:
+    """Replace every pin line of the operator env; append missing pins.
+
+    Images are written by digest alone, so an image the release did not
+    change keeps exactly the reference its running container was created
+    with, and Compose leaves that container alone.
+    """
+
+    pins = {
+        key: digest_only(value) if key in IMAGE_KEYS else value
+        for key, value in pins.items()
+    }
     lines = env_text.splitlines()
     seen: set[str] = set()
     for index, line in enumerate(lines):
@@ -185,7 +228,7 @@ def compose_targets(configuration: dict[str, object]) -> dict[str, str]:
     _require(isinstance(services, dict), "Compose configuration has no services")
     assert isinstance(services, dict)
     targets: dict[str, str] = {}
-    for names in COMPONENTS.values():
+    for names in (*COMPONENTS.values(), *IMAGES.values()):
         for name in names:
             service = services.get(name)
             if isinstance(service, dict) and isinstance(service.get("image"), str):
@@ -207,6 +250,26 @@ def plan(states: dict[str, tuple[str, str]]) -> dict[str, bool]:
             result[component] = False
             continue
         result[component] = any(
+            name not in states
+            or UNKNOWN in states[name]
+            or states[name][0] != states[name][1]
+            for name in names
+        )
+    return result
+
+
+def image_plan(states: dict[str, tuple[str, str]]) -> dict[str, bool]:
+    """Map LeonAid image -> changed, for the images the stack runs.
+
+    An image is unchanged only when every service that runs it runs the
+    release's image already (same image ID); unknown counts as changed.
+    """
+
+    result: dict[str, bool] = {}
+    for image, names in IMAGES.items():
+        if not any(name in states for name in names):
+            continue
+        result[image] = any(
             name not in states
             or UNKNOWN in states[name]
             or states[name][0] != states[name][1]
@@ -258,8 +321,11 @@ def main() -> int:
             for service, image in sorted(compose_targets(configuration).items()):
                 print(service, image)
         else:
-            for component, changed in plan(parse_states(sys.stdin.read())).items():
+            states = parse_states(sys.stdin.read())
+            for component, changed in plan(states).items():
                 print(f"{component}={'changed' if changed else 'unchanged'}")
+            for image, changed in image_plan(states).items():
+                print(f"image-{image}={'changed' if changed else 'unchanged'}")
     except (OSError, UpgradeError, json.JSONDecodeError) as error:
         print(f"upgrade: BLOCKED: {error}", file=sys.stderr)
         return 1

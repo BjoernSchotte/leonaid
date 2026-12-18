@@ -9,10 +9,15 @@ any of the decisions due in `specs/leonaid-pilot/DECISIONS.md`.
 ## Roles and hard limits
 
 - The **release owner** starts a CalVer release with `./leonaid release`.
-  The `Release` workflow builds and publishes the six LeonAid images (core,
-  web, PWA, public, proxy and survey validator) with tag and digest and
-  attaches `release-images.env` and `release-manifest.json` to the GitHub
-  release (see `apps/docs/.../ops/how-to/release-a-version.md`).
+  The `Release` workflow promotes the seven LeonAid images (core, web, PWA,
+  public, proxy, survey validator and campaign site) that CI on `main`
+  built per input key (`<name>:inputs-<hash>`,
+  `tools/release/image_inputs.py`; pull requests push only
+  `branch-inputs-<hash>`, which no release resolves) and
+  attaches `release-images.env` and both release manifests to the GitHub
+  release (see `apps/docs/.../ops/how-to/release-a-version.md`). An image
+  whose build inputs did not change keeps its digest from release to
+  release.
 - The **operator** upgrades an installation to exactly this manifest, with
   an optional rehearsal on staging first.
 - The **functional approver** confirms the golden journey, invoice content
@@ -113,8 +118,9 @@ warm.
 It downloads the release's `release-images.env`, manifests and `SHA256SUMS`
 into `/var/lib/leonaid/releases/<version>/` and verifies them, checks out the
 tag (which must be the release commit), continues with that tag's own
-`leonaid`, writes the nine pin lines into the env file (the previous file
-stays as `operator.env.before` next to the assets) and selects
+`leonaid`, writes the nine pin lines into the env file, images by digest
+alone, so an unchanged image keeps its line and its containers (the previous
+file stays as `operator.env.before` next to the assets) and selects
 `release-manifest-cms.json` when the CMS is enabled. Then:
 
 1. **Pre-check, nothing changes yet.** The command verifies the manifest
@@ -125,7 +131,9 @@ stays as `operator.env.before` next to the assets) and selects
    before the downtime. A change plan compares the image IDs of the running
    services with the release's: Twenty with unchanged images keeps running
    and is not migrated, an unchanged RustFS is not recreated, an unchanged
-   CMS skips the migration controller. Anything it cannot compare (also a
+   CMS skips the migration controller. A second plan line names the LeonAid
+   images that change and those that do not (`upgrade: plan: images changed:
+   web; unchanged: core, …`). Anything it cannot compare (also a
    service without a running container) counts as changed; `--full` forces
    every step. Trade-off: an unchanged Twenty keeps accepting CRM edits
    during the upgrade; a restore to the recovery point loses them. Use
@@ -145,7 +153,9 @@ stays as `operator.env.before` next to the assets) and selects
    stops the upgrade: nothing was migrated.
 3. **Change.** It runs the RustFS, Twenty, Core and CMS migrations of the
    changed components, starts without a build (Compose recreates only
-   changed services), applies the Twenty schema (with
+   changed services; `pilot-deploy: timing:` lines show each recreated
+   service's time to ready and the services that kept running), applies the
+   Twenty schema (with
    `--twenty-bootstrap-file`) and lifts maintenance mode. A final doctor run
    checks the installation.
 4. **Offsite copy, after the downtime.** `restic copy` sends the recovery

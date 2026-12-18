@@ -2,15 +2,22 @@
 """Promote the images CI built for a commit to a release version, by digest.
 
 The CI Build job pushes every image of tools/release/docker-bake.hcl as
-<repository>:tree-<git tree of the commit> (tools/release/build_images.py);
-the pull request run that tested this tree used exactly these digests. This
-resolves all of them first, refuses a tag that already names another
-digest, points <repository>:<tag> at the same digest (docker buildx
+<repository>:inputs-<hash of its inputs at the commit>
+(tools/release/build_images.py, tools/release/image_inputs.py); the pull
+request run that tested this commit used exactly these digests. An image
+whose inputs did not change keeps its key and so its digest from release to
+release. This resolves all of them first, refuses a tag that already names
+another digest, points <repository>:<tag> at the same digest (docker buildx
 imagetools create), reads every tag back and writes release-images.env with
-<repository>:<tag>@<digest>.
+<repository>:<tag>@<digest>. The tag there is for people and for the
+verifier of installed releases (tools/pilot_release/upgrade.py of older
+releases requires one); ./leonaid upgrade writes the pins into the operator
+env file by digest alone (upgrade.py merge-pins), so the image reference of
+an unchanged image stays the same and Compose does not recreate its
+container.
 
   docker buildx bake --file tools/release/docker-bake.hcl --print > bake.json
-  promote.py --bake bake.json --source tree-<tree> --commit SHA --version V
+  promote.py --bake bake.json --commit SHA --version V
              [--tag T] --output images.env [--move | --dry-run]
              [--expect scanned.txt]
   promote.py ... --resolve --output scanned.txt
@@ -40,6 +47,8 @@ from typing import Any, Callable, Iterable, Protocol, TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+from tools.release.image_inputs import keys  # noqa: E402
+from tools.testing.image_tags import Unsupported  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     CALVER,
     COMMIT,
@@ -142,22 +151,27 @@ def variable(name: str) -> str:
     return f"LEONAID_{name.upper().replace('-', '_')}_IMAGE"
 
 
-def resolve(images: dict[str, str], registry: Registry, source: str) -> dict[str, str]:
-    """{image name: digest} of every <repository>:<source>; all must exist."""
+def resolve(
+    images: dict[str, str], registry: Registry, sources: dict[str, str]
+) -> dict[str, str]:
+    """{image name: digest} of every <repository>:<sources[name]>; all must exist."""
     names = list(images)
-    sources = dict(
+    digests = dict(
         zip(
             names,
-            parallel(lambda name: registry.digest(f"{images[name]}:{source}"), names),
+            parallel(
+                lambda name: registry.digest(f"{images[name]}:{sources[name]}"), names
+            ),
         )
     )
-    missing = [name for name, digest in sources.items() if digest is None]
+    missing = [name for name, digest in digests.items() if digest is None]
     if missing:
         raise ReleaseAssetError(
-            f"main's Build job has not pushed images (missing {source}: "
-            f"{', '.join(missing)}); wait for or rerun its CI run"
+            "main's Build job has not pushed images (missing "
+            + ", ".join(f"{name}:{sources[name]}" for name in missing)
+            + "); wait for or rerun its CI run"
         )
-    return {name: str(digest) for name, digest in sources.items()}
+    return {name: str(digest) for name, digest in digests.items()}
 
 
 def references(images: dict[str, str], digests: dict[str, str]) -> str:
@@ -171,7 +185,7 @@ def promote(
     images: dict[str, str],
     registry: Registry,
     *,
-    source: str,
+    sources: dict[str, str],
     commit: str,
     version: str,
     tag: str | None = None,
@@ -180,7 +194,7 @@ def promote(
     expect: str | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, str]:
-    """Tag every <repository>:<source> as <repository>:<tag>.
+    """Tag every <repository>:<sources[name]> as <repository>:<tag>.
 
     TAG defaults to VERSION. Returns the release env (LEONAID_SERVICE_VERSION,
     LEONAID_RELEASE_COMMIT and <repository>:<tag>@<digest> per image).
@@ -197,10 +211,10 @@ def promote(
         raise ReleaseAssetError("commit must be a full 40-character SHA")
     if EDGE.fullmatch(version) and not commit.startswith(version.removeprefix("edge-")):
         raise ReleaseAssetError(f"{version} is not a version of commit {commit}")
-    sources = resolve(images, registry, source)
-    if expect is not None and references(images, sources) != expect:
+    digests = resolve(images, registry, sources)
+    if expect is not None and references(images, digests) != expect:
         raise ReleaseAssetError(
-            f"the {source} images are not the digests the vulnerability gate "
+            "the commit's images are not the digests the vulnerability gate "
             "scanned; rerun the release"
         )
     pending = []
@@ -208,7 +222,7 @@ def promote(
     current = parallel(lambda name: registry.digest(f"{images[name]}:{tag}"), names)
     for name, existing in zip(names, current):
         repository = images[name]
-        if existing == sources[name]:
+        if existing == digests[name]:
             log(f"promote: {repository}:{tag} is promoted already")
         elif existing is None or move:
             pending.append(name)
@@ -221,12 +235,12 @@ def promote(
         repository = images[name]
         log(
             f"promote: {'would tag' if dry_run else 'tagging'} "
-            f"{repository}:{tag} = {repository}@{sources[name]}"
+            f"{repository}:{tag} = {repository}@{digests[name]}"
         )
     if not dry_run:
         parallel(
             lambda name: registry.tag(
-                f"{images[name]}@{sources[name]}", f"{images[name]}:{tag}"
+                f"{images[name]}@{digests[name]}", f"{images[name]}:{tag}"
             ),
             pending,
         )
@@ -235,21 +249,23 @@ def promote(
         )
         for name, promoted in zip(names, promoted_digests):
             repository = images[name]
-            if promoted != sources[name]:
+            if promoted != digests[name]:
                 raise ReleaseAssetError(
                     f"{repository}:{tag} reads back as {promoted}, "
-                    f"expected {sources[name]}"
+                    f"expected {digests[name]}"
                 )
     environment = {"LEONAID_SERVICE_VERSION": version, "LEONAID_RELEASE_COMMIT": commit}
     for name, repository in images.items():
-        environment[variable(name)] = f"{repository}:{tag}@{sources[name]}"
+        environment[variable(name)] = f"{repository}:{tag}@{digests[name]}"
     return environment
 
 
 def main(argv: list[str] | None = None, registry: Registry | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--bake", type=Path, required=True, help="bake --print JSON")
-    parser.add_argument("--source", required=True, help="tree-<git tree>")
+    parser.add_argument(
+        "--root", type=Path, default=Path(__file__).resolve().parents[2]
+    )
     parser.add_argument("--commit", required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--tag", help="image tag to set (default: the version)")
@@ -265,12 +281,14 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
     )
     arguments = parser.parse_args(argv)
     try:
-        images = release_images(json.loads(arguments.bake.read_text(encoding="utf-8")))
+        bake = json.loads(arguments.bake.read_text(encoding="utf-8"))
+        images = release_images(bake)
+        sources = keys(arguments.root, arguments.commit, bake)
         if arguments.resolve:
             arguments.output.write_text(
                 references(
                     images,
-                    resolve(images, registry or DockerRegistry(), arguments.source),
+                    resolve(images, registry or DockerRegistry(), sources),
                 ),
                 encoding="utf-8",
             )
@@ -279,7 +297,7 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
         environment = promote(
             images,
             registry or DockerRegistry(),
-            source=arguments.source,
+            sources=sources,
             commit=arguments.commit,
             version=arguments.version,
             tag=arguments.tag,
@@ -295,7 +313,14 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
             "".join(f"{key}={value}\n" for key, value in environment.items()),
             encoding="utf-8",
         )
-    except (OSError, json.JSONDecodeError, KeyError, ReleaseAssetError) as error:
+    except (
+        OSError,
+        json.JSONDecodeError,
+        KeyError,
+        subprocess.CalledProcessError,
+        ReleaseAssetError,
+        Unsupported,
+    ) as error:
         print(f"promote: ERROR: {error}", file=sys.stderr)
         return 1
     print(f"promote: OK: wrote {arguments.output}")
