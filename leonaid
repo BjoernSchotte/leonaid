@@ -3588,9 +3588,10 @@ pilot_release_failure_help() {
 upgrade: The backup taken right before the change is listed in
 upgrade:   $recovery_manifest
 upgrade: Either fix the cause, clear the failure marker (./leonaid upgrade
-upgrade: --clear-failed) and run the same upgrade again (every step is
-upgrade: repeatable), or go back to that backup: restore it into a new
-upgrade: project and start the previous release there:
+upgrade: --clear-failed) and run the upgrade again: it continues under
+upgrade: maintenance mode without a new backup, so this stays the recovery
+upgrade: point (every step is repeatable). Or go back to that backup: restore
+upgrade: it into a new project and start the previous release there:
 upgrade:   ./leonaid pilot-restore --env-file $env_file \\
 upgrade:     --backup-manifest $recovery_manifest \\
 upgrade:     --target-env-file RESTORE.env --password-file $password_file \\
@@ -3653,11 +3654,29 @@ stack_lock() {
 # A failed upgrade after maintenance mode started leaves a marker next to the
 # backup manifest: upgrade-failed names the recovery manifest and the restore
 # command. Every upgrade (both forms, the staging timer too) refuses while it
-# exists or while maintenance mode is on, so nothing upgrades over a broken
-# installation again and again. The operator restores or repairs, then
-# clears it: ./leonaid upgrade --clear-failed (or deletes the file).
+# exists, so nothing upgrades over a broken installation again and again.
+# ./leonaid upgrade --clear-failed is the operator's acknowledgement: it
+# removes the marker and writes the resume note upgrade-resume with the
+# recovery manifest of the failed attempt. While maintenance mode is on, an
+# upgrade runs only with that note: it resumes under maintenance and takes no
+# new backup (the database is past the recovery point already; a backup now
+# would make half-migrated data the recovery point), and every failure message
+# names the recorded recovery manifest. Success deletes the note.
 upgrade_failed_marker() {
   printf '%s/upgrade-failed\n' "$(dirname -- "$1")"
+}
+
+upgrade_resume_note() {
+  printf '%s/upgrade-resume\n' "$(dirname -- "$1")"
+}
+
+# The newest kept recovery point next to BACKUP_MANIFEST, if any.
+upgrade_newest_recovery_manifest() {
+  newest_manifest=
+  for candidate_manifest in "${1%.json}".pre-upgrade-*.json; do
+    [ -f "$candidate_manifest" ] && newest_manifest=$candidate_manifest
+  done
+  printf '%s\n' "$newest_manifest"
 }
 
 upgrade_maintenance_enabled() {
@@ -3676,10 +3695,21 @@ upgrade_refuse_broken() {
     echo "upgrade: Restore that recovery point or repair the installation, then clear the marker: ./leonaid upgrade --clear-failed (or rm $refuse_marker)." >&2
     exit 1
   fi
+  upgrade_resume_manifest=
   if upgrade_maintenance_enabled "$2"; then
-    echo "upgrade: BLOCKED: maintenance mode is on for $2; an earlier upgrade did not finish." >&2
-    echo "upgrade: Restore the recovery point its log names (the pre-upgrade manifests next to $1), or finish the repair and run infra/upgrade/maintenance.sh disable; then upgrade again." >&2
-    exit 1
+    refuse_note=$(upgrade_resume_note "$1")
+    if [ -f "$refuse_note" ]; then
+      upgrade_resume_manifest=$(head -n 1 "$refuse_note")
+      [ -f "$upgrade_resume_manifest" ] || {
+        echo "upgrade: BLOCKED: the resume note $refuse_note names no kept recovery manifest ($upgrade_resume_manifest)" >&2
+        exit 1
+      }
+      echo "upgrade: RESUME: maintenance mode is on and the failure was cleared; continuing without a new backup, recovery point $upgrade_resume_manifest"
+    else
+      echo "upgrade: BLOCKED: maintenance mode is on for $2; an earlier upgrade did not finish." >&2
+      echo "upgrade: To continue that upgrade (after fixing the cause), acknowledge it first: ./leonaid upgrade --clear-failed; then run the upgrade again. To go back instead, restore the newest pre-upgrade manifest next to $1." >&2
+      exit 1
+    fi
   fi
   upgrade_checked_broken=$1
 }
@@ -3850,13 +3880,19 @@ upgrade_release() {
   pilot_compose_config "$project" "$env_file" "$config_file"
   pilot_verify_release_manifest \
     "$release_manifest" "$config_file" "$release_commit"
-  (
-    set -e
-    pilot_doctor \
-      --env-file "$env_file" \
-      --backup-manifest "$backup_manifest" \
-      --gate upgrade
-  )
+  if [ -n "${upgrade_resume_manifest:-}" ]; then
+    # The failed attempt passed this doctor; the stack it would probe is the
+    # broken one this run repairs. The final doctor runs as always.
+    echo "upgrade: resume: the pre-check doctor is skipped (the running stack is the failed attempt's)"
+  else
+    (
+      set -e
+      pilot_doctor \
+        --env-file "$env_file" \
+        --backup-manifest "$backup_manifest" \
+        --gate upgrade
+    )
+  fi
   # Every image of the release (monitoring included) is local before the
   # downtime starts; later steps only use what is there (--pull missing).
   upgrade_phase pull
@@ -3896,37 +3932,48 @@ upgrade_release() {
   maintenance_disabled=false
   maintenance_overlay_secondary=
   recovery_manifest=
+  if [ -n "${upgrade_resume_manifest:-}" ]; then
+    # Maintenance is on since the failed attempt: any failure from here on
+    # leaves it on and names that attempt's recovery point.
+    maintenance_attempted=true
+    recovery_manifest=$upgrade_resume_manifest
+  fi
   set +e
   # The fresh recovery point: an encrypted backup with a structural restic
   # check, tagged pre-upgrade so the nightly retention keeps it. The full data
   # read (check --read-data) and the prune run with every nightly backup
   # (leonaid-backup.timer).
-  upgrade_phase backup
-  (
-    set -e
-    LEONAID_BACKUP_READ_DATA=false
-    LEONAID_BACKUP_PRUNE=false
-    LEONAID_BACKUP_PRE_UPGRADE=true
-    export LEONAID_BACKUP_READ_DATA LEONAID_BACKUP_PRUNE LEONAID_BACKUP_PRE_UPGRADE
-    if [ -n "$credentials_file" ]; then
-      pilot_backup \
-        --env-file "$env_file" \
-        --backup-manifest "$backup_manifest" \
-        --password-file "$password_file" \
-        --credentials-file "$credentials_file"
-    else
-      pilot_backup \
-        --env-file "$env_file" \
-        --backup-manifest "$backup_manifest" \
-        --password-file "$password_file"
-    fi
-  )
-  status=$?
-  if [ "$status" -eq 0 ]; then
-    # Keep this recovery point: the next nightly backup rewrites the manifest.
-    recovery_manifest="${backup_manifest%.json}.pre-upgrade-$(date -u '+%Y%m%dT%H%M%SZ').json"
-    cp -p "$backup_manifest" "$recovery_manifest"
+  if [ -n "${upgrade_resume_manifest:-}" ]; then
+    echo "upgrade: resume: no new backup; the recovery point stays $recovery_manifest"
+    status=0
+  else
+    upgrade_phase backup
+    (
+      set -e
+      LEONAID_BACKUP_READ_DATA=false
+      LEONAID_BACKUP_PRUNE=false
+      LEONAID_BACKUP_PRE_UPGRADE=true
+      export LEONAID_BACKUP_READ_DATA LEONAID_BACKUP_PRUNE LEONAID_BACKUP_PRE_UPGRADE
+      if [ -n "$credentials_file" ]; then
+        pilot_backup \
+          --env-file "$env_file" \
+          --backup-manifest "$backup_manifest" \
+          --password-file "$password_file" \
+          --credentials-file "$credentials_file"
+      else
+        pilot_backup \
+          --env-file "$env_file" \
+          --backup-manifest "$backup_manifest" \
+          --password-file "$password_file"
+      fi
+    )
     status=$?
+    if [ "$status" -eq 0 ]; then
+      # Keep this recovery point: the next nightly backup rewrites the manifest.
+      recovery_manifest="${backup_manifest%.json}.pre-upgrade-$(date -u '+%Y%m%dT%H%M%SZ').json"
+      cp -p "$backup_manifest" "$recovery_manifest"
+      status=$?
+    fi
   fi
   if [ "$status" -eq 0 ]; then
     upgrade_phase maintenance-on
@@ -4050,6 +4097,7 @@ upgrade_release() {
     fi
     return "$status"
   fi
+  rm -f "$(upgrade_resume_note "$backup_manifest")"
   echo "upgrade: OK: $project runs the release; recovery point: $recovery_manifest"
 }
 
@@ -4277,13 +4325,35 @@ upgrade_to_release() {
       exit 64
     }
     clear_marker=$(upgrade_failed_marker "$backup_manifest")
-    if [ ! -e "$clear_marker" ]; then
+    clear_note=$(upgrade_resume_note "$backup_manifest")
+    clear_recovery=
+    if [ -e "$clear_marker" ]; then
+      sed 's/^/upgrade: cleared: /' "$clear_marker"
+      clear_recovery=$(sed -n 's/^recovery manifest: //p' "$clear_marker" | head -n 1)
+      rm -f "$clear_marker"
+    elif [ -n "$env_file" ] && [ -f "$env_file" ] &&
+      upgrade_maintenance_enabled "$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")"; then
+      # No marker (an older leonaid failed, or it was deleted by hand), but
+      # maintenance is on: the newest kept recovery point is that attempt's.
+      clear_recovery=$(upgrade_newest_recovery_manifest "$backup_manifest")
+      [ -n "$clear_recovery" ] || {
+        echo "upgrade: BLOCKED: maintenance mode is on, but no pre-upgrade manifest is next to $backup_manifest; restore a backup instead" >&2
+        exit 1
+      }
+      echo "upgrade: maintenance mode is on without a failure marker; using the newest recovery point"
+    else
       echo "upgrade: no failed upgrade is recorded ($clear_marker)"
       return 0
     fi
-    sed 's/^/upgrade: cleared: /' "$clear_marker"
-    rm -f "$clear_marker"
-    echo "upgrade: OK: the failure marker is cleared; upgrades run again"
+    if [ -n "$clear_recovery" ] && [ -f "$clear_recovery" ]; then
+      printf '%s\n' "$clear_recovery" >"$clear_note"
+      echo "upgrade: resume note $clear_note: recovery point $clear_recovery"
+      echo "upgrade: The next upgrade continues under maintenance mode without a new backup; that stays the recovery point."
+    else
+      rm -f "$clear_note"
+      echo "upgrade: NOTE: no kept recovery manifest is recorded; while maintenance mode is on, upgrades stay blocked" >&2
+    fi
+    echo "upgrade: OK: the failure marker is cleared; run the upgrade again"
     return 0
   fi
   for upgrade_required in "env file:$env_file" "backup manifest:$backup_manifest" "restic password file:$password_file"; do

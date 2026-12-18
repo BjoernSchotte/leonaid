@@ -4,8 +4,8 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 12
-reviewedRevision: 12
+contentRevision: 13
+reviewedRevision: 13
 verifiedAgainst: aa7dd97827f4c6ee6e43109c4f77df8558836b56
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -224,15 +224,32 @@ Scheitert ein Upgrade nach dem Backup, bleibt der Wartungsmodus an, und der
 Befehl gibt die aufbewahrte Manifest-Kopie und den fertigen
 `./leonaid pilot-restore`-Befehl aus. Er schreibt dieselben zwei Angaben
 außerdem nach `/var/lib/leonaid/evidence/upgrade-failed` (neben das
-Backup-Manifest). Solange diese Datei existiert oder der Wartungsmodus an ist,
-verweigert jedes Upgrade, auch der Staging-Timer; so läuft kein Upgrade immer
-wieder über eine kaputte Installation. Behebe entweder die Ursache, oder gehe
-auf dieses Backup zurück. Quittiere danach den Fehler und führe nach einer
-Behebung dasselbe Upgrade erneut aus (jeder Schritt ist wiederholbar):
+Backup-Manifest). Solange diese Datei existiert, verweigert jedes Upgrade,
+auch der Staging-Timer; so läuft kein Upgrade immer wieder über eine kaputte
+Installation.
+
+Um vorwärts zu gehen, behebe die Ursache (zum Beispiel mit einem korrigierten
+Build), quittiere dann den Fehler und führe das Upgrade erneut aus:
 
 ```sh
-./leonaid upgrade --clear-failed   # oder: rm /var/lib/leonaid/evidence/upgrade-failed
+./leonaid upgrade --clear-failed
+./leonaid upgrade v2026.12.6        # auf Staging: --channel edge
 ```
+
+`--clear-failed` entfernt die Markierung und schreibt die Fortsetzungsnotiz
+`/var/lib/leonaid/evidence/upgrade-resume` mit dem Recovery-Manifest des
+gescheiterten Versuchs. Fehlt die Markierung, ist aber der Wartungsmodus an,
+nimmt er das neueste `….pre-upgrade-*.json`. Bei eingeschaltetem
+Wartungsmodus läuft ein Upgrade nur mit dieser Notiz, auch der Staging-Timer.
+Es setzt fort: Der Wartungsmodus bleibt an, es entsteht kein neues Backup
+(die Datenbank ist schon über den Recovery Point hinaus), und Migrationen,
+Deploy und Healthcheck laufen erneut. Jede Fehlermeldung nennt den
+gespeicherten Recovery Point, und ein Erfolg löscht die Notiz. Führe vorher
+nicht `infra/upgrade/maintenance.sh disable` aus: Das braucht gesunde Dienste,
+die das gescheiterte Release nicht hochgebracht hat.
+
+Um stattdessen zurückzugehen, spiele das Backup wie unten beschrieben zurück.
+Quittiere die Markierung danach genauso.
 
 Die Image-Pins der vorherigen Version stehen in
 `/var/lib/leonaid/releases/<version>/operator.env.before`; nimm diese Datei
@@ -299,8 +316,9 @@ Der CMS-Verkehr schließt, sobald der Wartungsmodus beginnt; die Redaktion
 kann nach dem Wiederherstellungspunkt des Releases nichts mehr ändern.
 Scheitert der CMS-Schritt, bleibt der CMS-Verkehr geschlossen und das CMS
 gestoppt; eine scheiternde EmDash-Migration wird vollständig zurückgerollt.
-Hebe zuerst den Wartungsmodus auf und starte `upgrade` erneut (es nimmt
-das geschlossene CMS an, wenn keine Migrationssperre übrig ist). Scheitert
+Führe zuerst `./leonaid upgrade --clear-failed` und dann `upgrade` erneut
+aus: Es setzt im Wartungsmodus fort und nimmt das geschlossene CMS an, wenn
+keine Migrationssperre übrig ist. Scheitert
 auch das, rolle aus dem Wiederherstellungspunkt des Releases zurück, wie im
 Release-Runbook beschrieben (`infra/pilot/RELEASE-RUNBOOK.md`, „Failure and
 rollback“); starte nie das vorherige CMS-Image auf einer migrierten

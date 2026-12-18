@@ -198,13 +198,21 @@ On a failure the command says where it stopped:
 
 In both later cases the command writes `upgrade-failed` next to the backup
 manifest (recovery manifest and restore command). Every upgrade, the staging
-timer too, refuses while it exists or maintenance mode is on. Clear it after
-the restore or the fix with `./leonaid upgrade --clear-failed` (or delete the
-file). Backup, upgrade and restore share one lock
+timer too, refuses while it exists. `./leonaid upgrade --clear-failed` is the
+acknowledgement. It removes the marker and writes `upgrade-resume`, which
+holds the failed attempt's recovery manifest. Without a marker but with
+maintenance mode on, it takes the newest `*.pre-upgrade-*.json` instead.
+While maintenance mode is on, an upgrade (by hand or the staging timer) runs
+only with that note. It resumes under maintenance mode, skips the pre-check
+doctor and the backup (the database is past the recovery point already),
+names the recorded recovery manifest in every failure message, and deletes
+the note on success. Do not lift maintenance mode by hand first:
+`maintenance.sh disable` needs the services that the failed release left
+unhealthy. Backup, upgrade and restore share one lock
 (`/var/lib/leonaid/stack.lock`, `LEONAID_STACK_LOCK`), so none of them runs
 while another works on the host.
 
-Then either fix the cause, clear the marker and run the same `upgrade` again
+Then either fix the cause, run `--clear-failed` and run the `upgrade` again
 (every step is repeatable; see the CMS notes below), or go back:
 
 1. Stop the faulty project. Do not correct data manually.
@@ -228,8 +236,9 @@ EmDash migration rolls back completely (one transaction), so the database
 keeps the previous state.
 
 1. **Retry forward first** when the cause is transient or fixed (a pull or
-   network error, a timeout, a corrected release image): lift maintenance as
-   after any failed release and run `upgrade` again. It accepts the
+   network error, a timeout, a corrected release image): run
+   `./leonaid upgrade --clear-failed` and then `upgrade` again; it resumes
+   under maintenance mode without a new backup. It accepts the
    closed CMS when no `<project>-cms-migration-lock` container exists, and
    reopens traffic only after the migrated state verifies. A failure before
    the CMS step (backup, maintenance, Core migration) changed no CMS data:
