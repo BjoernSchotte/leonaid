@@ -51,3 +51,13 @@ def test_platform_identity_enforces_stable_contract_versions() -> None:
         )
 
     assert captured.value.code == "service_name_invalid"
+
+
+def test_platform_identity_accepts_releases_and_edge_builds_only() -> None:
+    for release in ("2026.12.5", "0.0.0", "edge-6a8cc33", "edge-" + "a" * 40):
+        assert PlatformIdentity("leonaid-api", release, "v1").release == release
+
+    for release in ("next", "edge-", "edge-XYZ1234", "edge-abc", "1.2", "v2026.12.5"):
+        with raises(DomainInvariantError) as captured:
+            PlatformIdentity("leonaid-api", release, "v1")
+        assert captured.value.code == "release_version_invalid"
