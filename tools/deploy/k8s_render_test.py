@@ -41,7 +41,10 @@ def find(objects: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:
 
 
 def container(objects: list[dict[str, Any]], kind: str, name: str) -> dict[str, Any]:
-    return find(objects, kind, name)["spec"]["template"]["spec"]["containers"][0]
+    result: dict[str, Any] = find(objects, kind, name)["spec"]["template"]["spec"][
+        "containers"
+    ][0]
+    return result
 
 
 class RendererTest(unittest.TestCase):

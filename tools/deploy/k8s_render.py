@@ -134,7 +134,7 @@ class ExtraJob:
     service_account: str | None = None
 
 
-EXTRA_JOBS = (
+EXTRA_JOBS: tuple[ExtraJob, ...] = (
     # First sync: create the Twenty workspace schema, roles and integration
     # key and store the key; later syncs apply the schema of the release
     # (the twenty-schema phase of ./leonaid upgrade). api and worker read the
