@@ -17,7 +17,7 @@ keeps its image lines and `upgrade` rewrites them from `release-images.env`
 reach every reader of the env file (doctor, backup timer, maintenance, CMS
 migration, restore, systemd units); one file keeps all of them correct. The
 staging pull model is `infra/pilot/systemd/leonaid-auto-upgrade.timer`:
-`upgrade --channel edge` every five minutes follows the `edge` pre-release
+`upgrade --channel edge` every minute follows the `edge` pre-release
 (build of the newest `main` commit) and is a no-op while that commit is
 installed. Safety rails (2026-12-18): the edge channel needs
 `LEONAID_UPGRADE_CHANNEL=edge` in `upgrade.env` and never goes back to an

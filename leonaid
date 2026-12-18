@@ -4106,7 +4106,9 @@ upgrade_release() {
 # (specs/release-updates, operator docs "Upgrade and roll back").
 #   1. download the release's assets from GitHub (curl, public release) and
 #      verify SHA256SUMS, the pins and the manifests (upgrade.py); --latest
-#      and --channel edge stop here when that release is installed already;
+#      (after one REST API request) and --channel edge (after downloading
+#      only the edge release-images.env) stop before that, with one line,
+#      when that release is installed already;
 #   2. check out the release commit after git fetch: a tag must be that
 #      commit, an edge build must be on main. Then re-execute the release's
 #      own leonaid, so the target release's upgrade logic runs;
@@ -4157,6 +4159,22 @@ upgrade_download_release() {
     }
   done
   printf '%s\n' "$download_directory"
+}
+
+# The commit of the current edge build: only its release-images.env, from the
+# release download URL (no GitHub REST API, so no rate limit of 60 requests
+# per hour). The staging timer asks every minute; an unchanged build costs
+# this one small download.
+upgrade_edge_commit() {
+  edge_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$1/releases/download}
+  edge_probe=$(mktemp "$2/.edge-probe.XXXXXX") || return 1
+  upgrade_curl --output "$edge_probe" "$edge_base/edge/release-images.env" || {
+    rm -f "$edge_probe"
+    echo "upgrade: BLOCKED: cannot download release-images.env of edge" >&2
+    return 1
+  }
+  pilot_environment_value LEONAID_RELEASE_COMMIT "$edge_probe"
+  rm -f "$edge_probe"
 }
 
 # Move a verified download to RELEASES/VERSION. Only the four release files
@@ -4406,6 +4424,13 @@ upgrade_to_release() {
         exit 64
       }
       release=edge
+      # Every minute on staging: an unchanged edge build prints this one
+      # line and nothing else.
+      edge_commit=$(upgrade_edge_commit "$repository" "$releases") || exit 1
+      if [ -n "$edge_commit" ] && [ "${installed#* }" = "$edge_commit" ]; then
+        echo "upgrade: OK: edge build $edge_commit is installed already; nothing to do"
+        return 0
+      fi
       ;;
     edge-*)
       [ "${LEONAID_UPGRADE_REEXEC:-}" = "$target" ] || {
@@ -4431,16 +4456,6 @@ upgrade_to_release() {
   else
     upgrade_phase download
     download=$(upgrade_download_release "$release" "$repository" "$releases")
-    if [ "$release" = edge ]; then
-      # Every few minutes on staging: an unchanged edge build costs four
-      # small downloads and nothing else.
-      edge_commit=$(pilot_environment_value LEONAID_RELEASE_COMMIT "$download/release-images.env")
-      if [ -n "$edge_commit" ] && [ "${installed#* }" = "$edge_commit" ]; then
-        rm -rf "$download"
-        echo "upgrade: OK: edge build $edge_commit is installed already; nothing to do"
-        return 0
-      fi
-    fi
     if ! verified=$(upgrade_verify_release "$download" "$release"); then
       # GitHub replaces the files of a release one by one (the edge build on
       # every main push); a download in between does not match. Try once more.

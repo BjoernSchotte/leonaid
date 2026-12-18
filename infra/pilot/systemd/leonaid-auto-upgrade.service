@@ -1,9 +1,9 @@
-# Staging only: follow main. Every few minutes leonaid-auto-upgrade.timer runs
+# Staging only: follow main. Every minute leonaid-auto-upgrade.timer runs
 # ./leonaid upgrade --channel edge, the pull model of an image updater: the
 # "edge" pre-release carries the build of the newest main commit. When that
-# build is installed already, the command only downloads four small files
-# and stops; otherwise it is the operator's upgrade with backup, maintenance
-# mode and health check. A failure leaves maintenance on and the journal
+# build is installed already, the command only downloads release-images.env,
+# logs one line and stops within seconds; otherwise it is the operator's
+# upgrade with backup, maintenance mode and health check. A failure leaves maintenance on and the journal
 # names the restore command, exactly as by hand. For released versions only,
 # use "upgrade --latest" instead of "--channel edge".
 # Never enable it on a production host: production upgrades are started by a
@@ -34,7 +34,13 @@ TimeoutStartSec=2h
 # follows main; elsewhere every run is skipped.
 ExecCondition=/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'
 # A run while a backup, restore or manual upgrade holds the stack lock ends
-# quietly; the next one comes a few minutes later.
+# quietly; the next one comes a minute later.
 Environment=LEONAID_STACK_LOCK_BUSY=skip
+# One journal line per idle run: the command's output is logged at notice,
+# and systemd's own info lines about each run (Starting, Finished,
+# Deactivated, consumed CPU) are dropped. Failures stay visible: systemd logs
+# them at warning or above.
+SyslogLevel=notice
+LogLevelMax=notice
 # $$ hands the variable to the shell unexpanded; it comes from upgrade.env.
 ExecStart=/bin/sh -eu -c 'cd "$$LEONAID_CHECKOUT" && exec ./leonaid upgrade --channel edge --config /etc/leonaid/upgrade.env'

@@ -763,9 +763,12 @@ never `releases/latest`). Staging installs it with
 while the commit is still the tip of `main` (one at a time; a rerun of an old
 run never moves edge backwards). It is outside the CI gate.
 
-Staging follows edge with `leonaid-auto-upgrade.timer` (every five minutes,
-only with `LEONAID_UPGRADE_CHANNEL=edge` in `/etc/leonaid/upgrade.env`), so a
-merge reaches staging without a release.
+Staging follows edge with `leonaid-auto-upgrade.timer` (every minute, only
+with `LEONAID_UPGRADE_CHANNEL=edge` in `/etc/leonaid/upgrade.env`), so a
+merge reaches staging without a release. An idle run downloads only the
+edge `release-images.env` (a release download URL, no REST API rate limit),
+logs one line and ends within seconds; systemd and the stack lock rule out
+overlapping runs.
 
 `ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
 tags are all `tree-*`/`sha-*`. A version that a release or `main` also tags is
