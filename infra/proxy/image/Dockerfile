@@ -10,6 +10,10 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -p=1 -trimpath -ldf
 FROM docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 COPY --from=build /out/caddy /usr/bin/caddy
 # Upstream caddy:2.11.9-alpine still ships OpenSSL 3.5.9-r0 (CVE-2026-107494,
-# CVE-2026-124709) and busybox 1.37.0-r31 (CVE-2026-140044); take the fixed
-# Alpine packages. Drop once the base image digest ships them.
-RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client
+# CVE-2026-124709) and busybox 1.37.0-r31 (CVE-2026-140044, CVE-2026-38754,
+# CVE-2026-124747); take the fixed Alpine packages. The minimum versions keep
+# a cached layer with older packages out of the image: raising one rebuilds
+# the layer, and a repository without it fails the build. Drop once the base
+# image digest ships them.
+RUN apk add --no-cache --upgrade 'libcrypto3>=3.5.10-r0' 'libssl3>=3.5.10-r0' \
+      'busybox>=1.37.0-r35' 'busybox-binsh>=1.37.0-r35' 'ssl_client>=1.37.0-r35'
