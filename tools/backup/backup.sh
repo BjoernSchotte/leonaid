@@ -474,5 +474,5 @@ if [ -n "$manifest_output" ]; then
 fi
 
 await_writers || exit 1
-step done
+step complete
 echo "backup: snapshot integrity verified in $target_repository"

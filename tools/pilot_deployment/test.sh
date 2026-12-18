@@ -742,6 +742,7 @@ if [ "$drift_status" -eq 0 ]; then
 fi
 if ! printf '%s' "$drift_output" |
   grep -Fq "manifest images differ"; then
+  printf '%s\n' "$drift_output" | tail -n 20 >&2
   echo "pilot-deployment-test: ERROR: manifest drift is not diagnosable" >&2
   exit 1
 fi
