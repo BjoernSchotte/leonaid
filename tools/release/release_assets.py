@@ -4,6 +4,8 @@
 render-env: production.env.example + images.env -> env file that resolves the
             pilot Compose topology, so the release manifest is created from
             exactly the configuration that pilot-deploy later verifies.
+            Images go in by digest alone, as ./leonaid upgrade writes them
+            (tools/pilot_release/upgrade.py merge-pins).
 """
 
 from __future__ import annotations
@@ -40,6 +42,28 @@ def render_environment(template: str, values: dict[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def digest_only(image: str) -> str:
+    """<repository>[:tag]@sha256:<digest> -> <repository>@sha256:<digest>."""
+
+    name, separator, digest = image.partition("@")
+    if not separator:
+        return image
+    if name.rfind(":") > name.rfind("/"):
+        name = name[: name.rfind(":")]
+    return f"{name}@{digest}"
+
+
+def image_pins(values: dict[str, str]) -> dict[str, str]:
+    """The release env with every LeonAid image pinned by digest alone."""
+
+    return {
+        key: digest_only(value)
+        if key.startswith("LEONAID_") and key.endswith("_IMAGE")
+        else value
+        for key, value in values.items()
+    }
+
+
 def read_dotenv(path: Path) -> dict[str, str]:
     values: dict[str, str] = {}
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -65,7 +89,7 @@ def main() -> int:
         arguments.output.write_text(
             render_environment(
                 arguments.template.read_text(encoding="utf-8"),
-                read_dotenv(arguments.images),
+                image_pins(read_dotenv(arguments.images)),
             ),
             encoding="utf-8",
         )

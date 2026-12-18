@@ -5,8 +5,9 @@
 #
 #   release-files.sh VERSION TAG [--move|--dry-run] [--expect FILE]
 #
-# Promotes the CI-built <image>:tree-<git tree of $REVISION> of every image of
-# tools/release/docker-bake.hcl to <image>:TAG by digest
+# Promotes the CI-built <image>:inputs-<hash> (tools/release/image_inputs.py,
+# at $REVISION) of every image of tools/release/docker-bake.hcl to <image>:TAG
+# by digest
 # (tools/release/promote.py; --move lets an existing TAG move, --dry-run tags
 # nothing, --expect refuses digests other than the scanned ones), renders infra/pilot/production.env.example with these images and
 # creates both release manifests from the effective pilot Compose
@@ -21,9 +22,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/infra/locks/images.env"
 mkdir -p "$OUT"
 
-source="tree-$(git -C "$root" rev-parse "$REVISION^{tree}")"
-TAG=$source docker buildx bake --file "$root/tools/release/docker-bake.hcl" --print >"$OUT/bake.json"
-python3 "$root/tools/release/promote.py" --bake "$OUT/bake.json" --source "$source" \
+docker buildx bake --file "$root/tools/release/docker-bake.hcl" --print >"$OUT/bake.json"
+python3 "$root/tools/release/promote.py" --bake "$OUT/bake.json" \
   --commit "$REVISION" --version "$version" --tag "$tag" \
   --output "$OUT/release-images.env" "$@"
 

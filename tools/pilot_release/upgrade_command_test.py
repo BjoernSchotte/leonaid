@@ -233,6 +233,11 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertIn("LEONAID_SECRET_KEY=keep-this-secret\n", env)
         for key, value in pins(VERSION, self.release_commit).items():
             self.assertEqual(env.count(f"{key}="), 1, key)
+            if key in IMAGE_KEYS:
+                # Pinned by digest alone: the release tag does not reach
+                # Compose, so an unchanged image keeps its container.
+                repository, digest = value.split("@")
+                value = f"{repository.rsplit(':', 1)[0]}@{digest}"
             self.assertIn(f"{key}={value}\n", env)
         self.assertEqual(self.env_file.stat().st_mode & 0o777, 0o600)
         before = self.releases / TAG / "operator.env.before"

@@ -222,8 +222,13 @@ def ignore_patterns(
     path = context / ".dockerignore"
     if not path.exists():
         return []
+    return parse_ignore(path.read_text(encoding="utf-8"))
+
+
+def parse_ignore(text: str) -> list[tuple[bool, re.Pattern[str]]]:
+    """.dockerignore text as (exclude?, regex) in file order."""
     result = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in text.splitlines():
         line = raw.strip()
         if not line or line.startswith("#"):
             continue

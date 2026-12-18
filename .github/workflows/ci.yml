@@ -376,8 +376,8 @@ jobs:
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Pushes this tree's images (tools/release/docker-bake.hcl) once as
-    # tree-<git tree>; every test job below uses exactly these, and
+    # Pushes each image (tools/release/docker-bake.hcl) once per input key as
+    # inputs-<hash>; every test job below uses exactly these, and
     # release.yml promotes them by digest. Fork pull requests cannot push:
     # their test jobs build from the registry layer cache instead.
     permissions:

@@ -10,7 +10,7 @@ inputs:
     description: The Build job's output images; the test harness pulls these instead of building
     default: ""
   push:
-    description: Build job only, with packages write; push every missing image as tree-<git tree>
+    description: Build job only, with packages write; push every missing image as inputs-<hash of its inputs>
     default: "false"
   write:
     description: Build job on main only; export the registry layer cache

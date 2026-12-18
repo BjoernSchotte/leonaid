@@ -1,9 +1,10 @@
 #!/bin/sh
 # Build the LeonAid images of tools/release/docker-bake.hcl in CI.
 #
-# bake.sh push   Make sure every image exists as <registry>/<name>:tree-<git
-#                tree of HEAD>, building only missing ones
-#                (tools/release/build_images.py; the Build job; CACHE_WRITE=true
+# bake.sh push   Make sure every image exists as <registry>/<name>:inputs-<hash
+#                of the files its build reads at HEAD>, building only missing
+#                ones (tools/release/build_images.py,
+#                tools/release/image_inputs.py; the Build job; CACHE_WRITE=true
 #                on main also exports the registry layer cache). Writes
 #                "images=<name>=<registry>/<name>@<digest>
 #                ..." to $GITHUB_OUTPUT and LEONAID_PREBUILT_IMAGES to
@@ -24,15 +25,15 @@ REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:l
 export REGISTRY
 case $mode in
   push)
-    # Content-addressed: the same tree (a pull request's merge commit and the
-    # main commit it becomes) reuses the same images; a tree tag never moves.
-    TAG="tree-$(git -C "$root" rev-parse 'HEAD^{tree}')"
+    # Content-addressed per image: a commit that leaves an image's inputs
+    # alone (docs, CI, another image) reuses that image and its digest; an
+    # input tag never moves.
     REVISION=$GITHUB_SHA
-    export TAG REVISION
+    export REVISION
     bake="$root/tools/release/docker-bake.hcl"
     docker buildx bake --file "$bake" --print >"$RUNNER_TEMP/bake.json"
     images=$(python3 "$root/tools/release/build_images.py" --file "$bake" \
-      --bake "$RUNNER_TEMP/bake.json" --tag "$TAG" \
+      --bake "$RUNNER_TEMP/bake.json" --revision HEAD \
       --metadata "$RUNNER_TEMP/bake-metadata.json")
     echo "images=$images" >>"$GITHUB_OUTPUT"
     echo "LEONAID_PREBUILT_IMAGES=$images" >>"$GITHUB_ENV"

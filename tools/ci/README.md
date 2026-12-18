@@ -24,7 +24,7 @@ inputs. Every other job took 4 to 6 minutes.
 |---|---|
 | `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate (blocks only targets the pull request touches, see [Vulnerability gate](#vulnerability-gate)); Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it reuses the images the pull request tested when the tree is the same, otherwise builds this tree's, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses every image whose input key the pull request built, builds only images whose inputs differ, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -250,18 +250,19 @@ repository); merges use merge commits. Each pull request tests its merge with
 the `main` of its last push; the nightly run on `main` tests the merged result
 (E-072).
 
-Build reuse on `main` depends on "Require branches to be up to date before
-merging" (ruleset 26444840, rule "Require status checks to pass", option
-`strict_required_status_checks_policy: true`). With it, a pull request merges
-only when its branch contains the current `main`; then the merge commit has
-the tree of the tested merge, the Build job of the push finds every
-`tree-<tree>` image and builds nothing, and the release promotes the digests
-the pull request tested. Without it, a pull request whose `main` moved since
-its last push merges into another tree, and `main` builds all seven images
-again (measured 2026-12-18: run 50256781194 built for 348 s; the seven runs
-that reused took 65 to 99 s). Nothing in the images stamps the commit: the
-bake file's `REVISION` is only an OCI label of images built for a missing
-tree, and `build_images.py` never replaces an existing tree tag.
+Build reuse on `main` works per image ([image keys](#image-keys)). With
+"Require branches to be up to date before merging" (ruleset 26444840, rule
+"Require status checks to pass", option
+`strict_required_status_checks_policy: true`) the merge commit has the
+content of the tested merge, the Build job of the push finds every
+`inputs-<hash>` image and builds nothing, and the release promotes the
+digests the pull request tested. A pull request whose `main` moved since its
+last push merges into other content; then `main` builds only the images whose
+inputs differ from the tested ones, not all seven (before per-image keys,
+measured 2026-12-18: run 50256781194 built all seven for 348 s; the seven
+runs that reused took 65 to 99 s). Nothing in the images stamps the commit:
+the bake file's `REVISION` is only an OCI label of images actually built, and
+`build_images.py` never replaces an existing input tag.
 
 ## Job layout and runner budget
 
@@ -279,7 +280,7 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `select`, `fixture` | 1 + 1 | Suite selection; synthetic fixture (a cache hit takes seconds) |
 | Lint and types | 1 | `tools/ci/lint-types.sh`: Python, proxy and frontend lanes in parallel |
 | Unit | 1 | `tools/ci/unit.sh`: every unit test once; the disclosure solver proof in six `pytest_shard` shards beside the rest |
-| Build | 1 | Builds and pushes every missing image as `tree-<git tree>` (the test jobs and the release use exactly these), runtime checks of the public and proxy images; the only job that writes the layer cache |
+| Build | 1 | Builds and pushes every missing image as `inputs-<hash>` (the test jobs and the release use exactly these; an image whose inputs did not change is reused), runtime checks of the public and proxy images; the only job that writes the layer cache |
 | Security | 1 | Policy lane (self-tests, pilot, release, pins, migrations, secret scan) beside the security stack test |
 | Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot; blocks only targets the change touches ([Vulnerability gate](#vulnerability-gate)) |
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
@@ -738,14 +739,41 @@ and in `doctor`; a stale stamp is an error in both.
 
 The Build job makes sure every image of `tools/release/docker-bake.hcl` (the
 one list of LeonAid images) exists as
-`ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, with provenance and SBOM
-attestations and the OCI labels (`org.opencontainers.image.version` is the
-tree tag, `revision` the commit that built it; the CalVer exists only as the
-promoted tag). The tag is content-addressed and immutable
-(`tools/release/build_images.py`): an existing tree tag is reused and never
-replaced, only missing images are built, pushed by digest and then tagged. A
-pull request's merge commit and the `main` commit it becomes have the same
-tree, so `main` and the release use the digests the pull request tested.
+`ghcr.io/<owner>/leonaid/<name>:inputs-<hash>`, with provenance and SBOM
+attestations and the OCI labels (`revision` is the commit that built it; the
+CalVer exists only as the promoted tag). The tag is content-addressed and
+immutable (`tools/release/build_images.py`): an existing input tag is reused
+and never replaced, only missing images are built, pushed by digest and then
+tagged. A pull request's merge commit and the `main` commit it becomes have
+the same content, so `main` and the release use the digests the pull request
+tested.
+
+### Image keys
+
+The key of an image (`tools/release/image_inputs.py`) is a hash of exactly
+the committed files its build reads, at the built commit: the bake file, the
+image's context and Dockerfile path, the Dockerfile text (base images and OS
+package minimums are pinned there), the context's `.dockerignore` and every
+file the Dockerfile copies from the context after `.dockerignore`, as path,
+git mode and git object id. The sources come from the Dockerfile itself (the
+parser of `tools/testing/image_tags.py`), so there is no second list to keep
+in step. Whatever the parser cannot account for (a `FROM` without digest,
+`ADD` of a URL, a variable in a source, a bind mount, a source that is not
+committed) fails the Build job instead of keeping a stale key.
+`tools/release/image_inputs_test.py` is the guard: it hashes the real
+Dockerfiles at `HEAD`, proves that docs, CI and test changes keep every key,
+and that a change rebuilds exactly the images that read it (for example
+`apps/web` only `web`, `packages/ui` the four images that copy it, `src/`
+only `core`; `core` copies no frontend sources).
+
+So a commit that touches only docs, CI or one app reuses every other image
+with its digest. The release pins the same digest again, `./leonaid upgrade`
+writes it by digest alone (`<name>@sha256:…`, no tag) and Compose leaves the
+service's container running; only changed images are recreated. The
+`main`/version tags stay registry tags for people. Change
+`VERSION` in `image_inputs.py` to rebuild every image once (a change of the
+key definition).
+
 Layers come
 from a registry cache, `<name>:buildcache` (`mode=max`), which only runs on
 `main` write (`tools/ci/bake.sh`, `.github/actions/build-cache`).
@@ -760,8 +788,9 @@ changes a build (EmDash proof images, alert sink) still builds locally. The
 Build job itself pulls its pushed images back for the runtime checks
 (`tools/ci/build.sh`), and the Vulnerability gate scans them.
 
-`release.yml` builds nothing: `tools/release/promote.py` resolves
-`tree-<tree of the tag commit>` of every image first, refuses a version tag
+`release.yml` builds nothing: `tools/release/promote.py` computes the input
+key of every image at the tag commit and resolves `inputs-<hash>` first,
+refuses a version tag
 that names another digest (the same digest counts as promoted, so a rerun
 resumes a partial promotion), tags `<name>:<version>` with `docker buildx imagetools create`
 from the digest and reads every tag back, after the full Vulnerability gate
@@ -806,7 +835,7 @@ logs one line and ends within seconds; systemd and the stack lock rule out
 overlapping runs.
 
 `ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
-tags are all `tree-*`/`sha-*`. A version that a release or `main` also tags is
+tags are all `inputs-*`/`tree-*`/`sha-*`. A version that a release or `main` also tags is
 kept; untagged versions (attestations, buildcache layers) are not touched.
 
 Fork pull requests cannot push: their Build job and test jobs warm a job-local
@@ -855,7 +884,7 @@ nightly, and only a change to the affected target, the nightly and a release
 must deal with it.
 
 The release refuses any unwaived finding: `release.yml` resolves the
-`tree-<tree>` digests (`promote.py --resolve`), and before any tag the full
+`inputs-<hash>` digests of the commit (`promote.py --resolve`), and before any tag the full
 gate must have passed on exactly those images and the pinned third-party
 images; the promotion refuses digests other than the resolved ones
 (`--expect`). `./leonaid release` already refuses while the
