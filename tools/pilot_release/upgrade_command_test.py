@@ -344,6 +344,17 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertEqual(cleared.returncode, 0, cleared.stdout + cleared.stderr)
         self.assertIn("the failure marker is cleared", cleared.stdout)
         self.assertFalse(marker.exists())
+        # The recorded recovery point is gone: no resume note.
+        self.assertFalse((self.tmp / "upgrade-resume").exists())
+
+    def test_clearing_a_failure_records_the_resume_note(self) -> None:
+        recovery = self.tmp / "backup.pre-upgrade-20261218T000000Z.json"
+        recovery.write_text("{}\n")
+        (self.tmp / "upgrade-failed").write_text(f"recovery manifest: {recovery}\n")
+        cleared = self.upgrade("--clear-failed")
+        self.assertEqual(cleared.returncode, 0, cleared.stdout + cleared.stderr)
+        self.assertIn(f"recovery point {recovery}", cleared.stdout)
+        self.assertEqual((self.tmp / "upgrade-resume").read_text(), f"{recovery}\n")
 
     def test_edge_channel_checks_out_the_main_commit(self) -> None:
         self.opt_in_to_edge()

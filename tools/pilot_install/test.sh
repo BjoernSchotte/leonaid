@@ -1323,12 +1323,17 @@ set -e
 # The documented rollback: the release's recovery point restores the CMS.
 cms_restore_drill pilot-cms-rollback
 echo "pilot-install-test: CMS release failure: maintenance kept, CMS closed and stopped, no lock, rollback restores"
-# Retry forward: lift maintenance as after any failed release, then release
-# the corrected image; upgrade accepts the closed CMS without a lock. The
-# failure marker blocks every upgrade until the operator clears it.
-maintenance disable
-leonaid_test upgrade --clear-failed --backup-manifest "$backup_manifest" |
-  grep -Fq "upgrade: OK: the failure marker is cleared"
+# Retry forward with maintenance still on: the failure marker blocks every
+# upgrade until the operator clears it; the clear records the failed
+# attempt's recovery point, and the next upgrade resumes without a backup.
+broken_recovery=$(sed -n 's/^recovery manifest: //p' "$(dirname -- "$backup_manifest")/upgrade-failed")
+[ -f "$broken_recovery" ]
+leonaid_test upgrade --clear-failed --backup-manifest "$backup_manifest" \
+  --env-file "$env_file" >"$workspace/clear-failed.log" 2>&1
+grep -Fq "upgrade: OK: the failure marker is cleared" "$workspace/clear-failed.log"
+grep -Fq "recovery point $broken_recovery" "$workspace/clear-failed.log"
+[ "$(cat "$(dirname -- "$backup_manifest")/upgrade-resume")" = "$broken_recovery" ]
+runtime_compose exec -T api test -f /run/leonaid-maintenance/enabled
 
 LEONAID_TEST_CAMPAIGN_SITE_IMAGE=$(docker image inspect --format '{{.Id}}' "$next_image_tag")
 export LEONAID_TEST_CAMPAIGN_SITE_IMAGE
@@ -1352,20 +1357,31 @@ set -e
   exit 1
 }
 
-# The release: backup before, maintenance, Core and CMS migrations under
-# closed CMS traffic on the verified release image, deploy, doctor.
+# The resumed release: no new backup (the failed attempt's recovery point
+# stays), maintenance kept, Core and CMS migrations under closed CMS traffic
+# on the verified release image, deploy, doctor.
 backup_before=$(sed -n 's/.*"createdAt": *"\([^"]*\)".*/\1/p' "$backup_manifest" | head -n 1)
+recovery_points_before=$(ls "${backup_manifest%.json}".pre-upgrade-*.json | wc -l)
 leonaid_test upgrade --env-file "$env_file" \
   --backup-manifest "$backup_manifest" --release-manifest "$next_manifest" \
   --password-file "$restic_password_file" \
   --credentials-file "$backup_credentials_file" 2>&1 | tee "$workspace/cms-release.log"
-grep -Fq "upgrade: OK: $project runs the release; recovery point: ${backup_manifest%.json}.pre-upgrade-" "$workspace/cms-release.log"
+grep -Fq "upgrade: OK: $project runs the release; recovery point: $broken_recovery" "$workspace/cms-release.log"
+grep -Fq "upgrade: RESUME: maintenance mode is on and the failure was cleared" "$workspace/cms-release.log"
+grep -Fq "upgrade: resume: no new backup; the recovery point stays $broken_recovery" "$workspace/cms-release.log"
+if grep -Fq "upgrade: phase: backup" "$workspace/cms-release.log"; then
+  echo "pilot-install-test: ERROR: the resumed upgrade took a new backup" >&2
+  exit 1
+fi
+[ "$(ls "${backup_manifest%.json}".pre-upgrade-*.json | wc -l)" = "$recovery_points_before" ]
+[ ! -e "$(dirname -- "$backup_manifest")/upgrade-resume" ]
 grep -Fq "upgrade: CMS: upgrade-emdash under closed CMS traffic" "$workspace/cms-release.log"
 grep -Fq "cms-migration: upgrade-emdash passed" "$workspace/cms-release.log"
 grep -Fq "upgrade: CMS traffic closed for the release" "$workspace/cms-release.log"
-# The recovery point of the release holds the CMS (taken before the migration).
+# The recovery point (the failed attempt's, taken before any migration)
+# holds the CMS; the resume wrote no backup.
 assert_cms_backup
-[ "$(sed -n 's/.*"createdAt": *"\([^"]*\)".*/\1/p' "$backup_manifest" | head -n 1)" != "$backup_before" ]
+[ "$(sed -n 's/.*"createdAt": *"\([^"]*\)".*/\1/p' "$backup_manifest" | head -n 1)" = "$backup_before" ]
 probe=$(runtime_compose exec -T core-postgres psql --username leonaid --dbname emdash \
   --tuples-only --no-align --command \
   "SELECT (to_regclass('public.leonaid_release_probe') IS NOT NULL)::text || ':' || count(*)::text FROM _emdash_migrations WHERE name = '999_leonaid_release_probe'")

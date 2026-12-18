@@ -4,9 +4,9 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 12
-reviewedRevision: 12
-verifiedAgainst: aa7dd97827f4c6ee6e43109c4f77df8558836b56
+contentRevision: 13
+reviewedRevision: 13
+verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -211,15 +211,31 @@ If an upgrade fails after the backup, maintenance mode stays on and the
 command prints the kept manifest copy and the complete `./leonaid
 pilot-restore` command. It also writes
 `/var/lib/leonaid/evidence/upgrade-failed` (next to the backup manifest) with
-the same two lines. While that file exists or maintenance mode is on, every
-upgrade refuses, the staging timer too, so nothing upgrades again and again
-over a broken installation. Either fix the cause or go back to that backup.
-Then clear the failure and, after a fix, run the same upgrade again (every
-step is repeatable):
+the same two lines. While that file exists, every upgrade refuses, the
+staging timer too, so nothing upgrades again and again over a broken
+installation.
+
+To go forward, fix the cause (for example, a corrected build), then
+acknowledge the failure and run the upgrade again:
 
 ```sh
-./leonaid upgrade --clear-failed   # or: rm /var/lib/leonaid/evidence/upgrade-failed
+./leonaid upgrade --clear-failed
+./leonaid upgrade v2026.12.6        # or --channel edge on staging
 ```
+
+`--clear-failed` removes the marker and writes the resume note
+`/var/lib/leonaid/evidence/upgrade-resume` with the recovery manifest of the
+failed attempt. If the marker is missing but maintenance mode is on, it takes
+the newest `….pre-upgrade-*.json`. With maintenance mode on, an upgrade runs
+only with that note, the staging timer too. It resumes: maintenance stays on,
+no new backup is taken (the database is already past the recovery point), and
+migrations, deploy and health check run again. Every failure message names
+the recorded recovery point, and success deletes the note. Do not run
+`infra/upgrade/maintenance.sh disable` first: it needs the healthy services
+that the failed release did not bring up.
+
+To go back instead, restore that backup as below. Then clear the marker in
+the same way.
 
 The image pins of the previous version are in
 `/var/lib/leonaid/releases/<version>/operator.env.before`; use that file for
@@ -282,8 +298,9 @@ verifies. `pilot-deploy` refuses such a release and points to
 CMS traffic closes as soon as maintenance starts, so editors cannot change
 anything after the release's recovery point. If the CMS step fails, CMS
 traffic stays closed and the CMS stays stopped; a failing EmDash migration
-rolls back completely. First lift maintenance and run `upgrade` again
-(it accepts the closed CMS when no migration lock remains). If that fails
+rolls back completely. First run `./leonaid upgrade --clear-failed` and
+`upgrade` again: it resumes under maintenance mode and accepts the closed CMS
+when no migration lock remains. If that fails
 too, roll back from the release's recovery point as in the release runbook
 (`infra/pilot/RELEASE-RUNBOOK.md`, "Failure and rollback"); never start the
 previous CMS image on a migrated database.
