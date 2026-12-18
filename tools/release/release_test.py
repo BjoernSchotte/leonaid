@@ -1052,6 +1052,45 @@ class GitHubAttestationsTest(unittest.TestCase):
             problem, "no attestation by main's Build job (Error: no attestations found)"
         )
 
+    def test_a_failed_trust_root_initialization_is_retried(self) -> None:
+        _, good = self.gh([self.entry()])
+        calls: list[list[str]] = []
+        sleeps: list[float] = []
+
+        def flaky(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+            calls.append(arguments)
+            if len(calls) == 1:
+                return subprocess.CompletedProcess(
+                    arguments,
+                    1,
+                    "",
+                    "Error: failed to choose verifier based on provided bundle issuer: "
+                    "public good verifier is not available (initialization may have failed)\n",
+                )
+            return good(arguments)
+
+        problem = provenance.GitHubAttestations("o/r", flaky, sleeps.append).verify(
+            self.image, SOURCE_DIGEST, SOURCE
+        )
+        self.assertIsNone(problem)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(sleeps, [2.0])
+
+    def test_a_definite_refusal_is_not_retried(self) -> None:
+        calls: list[list[str]] = []
+        _, refuse = self.gh([], 1, "Error: no attestations found\n")
+
+        def counted(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+            calls.append(arguments)
+            return refuse(arguments)
+
+        sleeps: list[float] = []
+        problem = provenance.GitHubAttestations("o/r", counted, sleeps.append).verify(
+            self.image, SOURCE_DIGEST, SOURCE
+        )
+        self.assertIsNotNone(problem)
+        self.assertEqual((len(calls), sleeps), (1, []))
+
     def test_needs_the_repository(self) -> None:
         environment = dict(os.environ)
         os.environ.pop("GITHUB_REPOSITORY", None)

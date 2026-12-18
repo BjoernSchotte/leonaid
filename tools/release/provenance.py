@@ -33,11 +33,18 @@ import json
 import os
 import subprocess
 import sys
+import time
 from typing import Callable, Iterable, Protocol
 
 PREDICATE_TYPE = "https://leonaid.org/attestations/image-inputs/v1"
 SIGNER_WORKFLOW = ".github/workflows/ci.yml"
 SOURCE_REF = "refs/heads/main"
+# gh fetches Sigstore's trust root on first use; that fetch fails now and then
+# ("public good verifier is not available (initialization may have failed)").
+# Such a failure says nothing about the image, so it is retried. A definite
+# answer ("no attestations found", a mismatch) is never retried.
+ATTEMPTS = 3
+DEFINITE = ("no attestations found", "verification failed", "does not match")
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
@@ -67,7 +74,12 @@ def predicate(
 class GitHubAttestations:
     """`gh attestation verify` against this repository's attestations."""
 
-    def __init__(self, repository: str | None = None, runner: Runner = run) -> None:
+    def __init__(
+        self,
+        repository: str | None = None,
+        runner: Runner = run,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
         slug: str = repository or os.environ.get("GITHUB_REPOSITORY") or ""
         if slug.count("/") != 1:
             raise ValueError(
@@ -76,9 +88,30 @@ class GitHubAttestations:
             )
         self.repository = slug
         self.runner = runner
+        self.sleep = sleep
 
     def verify(self, repository: str, digest: str, key: str) -> str | None:
-        result = self.runner(
+        for attempt in range(1, ATTEMPTS + 1):
+            result = self._gh_verify(repository, digest)
+            if result.returncode == 0 or attempt == ATTEMPTS:
+                break
+            if any(answer in result.stderr.lower() for answer in DEFINITE):
+                break
+            print(
+                f"provenance: gh attestation verify of {repository}@{digest} failed "
+                f"without an answer (attempt {attempt}/{ATTEMPTS}); retrying",
+                file=sys.stderr,
+            )
+            self.sleep(2.0 * attempt)
+        if result.returncode != 0:
+            reason = " ".join(result.stderr.split()) or f"exit {result.returncode}"
+            return f"no attestation by main's Build job ({reason})"
+        return self._match(result.stdout, repository, digest, key)
+
+    def _gh_verify(
+        self, repository: str, digest: str
+    ) -> subprocess.CompletedProcess[str]:
+        return self.runner(
             [
                 "gh",
                 "attestation",
@@ -97,11 +130,11 @@ class GitHubAttestations:
                 "json",
             ]
         )
-        if result.returncode != 0:
-            reason = " ".join(result.stderr.split()) or f"exit {result.returncode}"
-            return f"no attestation by main's Build job ({reason})"
+
+    @staticmethod
+    def _match(stdout: str, repository: str, digest: str, key: str) -> str | None:
         try:
-            verified = json.loads(result.stdout)
+            verified = json.loads(stdout)
         except json.JSONDecodeError as error:
             return f"unreadable gh output ({error})"
         wanted = {"repository": repository, "digest": digest, "key": key}
