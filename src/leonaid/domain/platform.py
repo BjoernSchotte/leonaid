@@ -1,4 +1,4 @@
-"""Platform identity as a framework-independent domain value."""
+"""Platform identity (service, release, API version) as a framework-independent domain value."""
 
 from __future__ import annotations
 
