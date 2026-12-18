@@ -100,6 +100,16 @@ backup, restore or manual upgrade. Edge is published right after CI's Build
 job, before the checks of that push finish: staging is an early warning, and
 a release still requires the green `CI gate` of its commit.
 
+`./leonaid upgrade --prepare v2026.12.5` (also `--latest`, `--channel edge`)
+does the slow part ahead of the maintenance window and changes nothing: it
+downloads and verifies the assets, fetches the tag, pulls every image and
+runs the pre-checks and the change plan from a temporary git worktree of the
+release with a temporary copy of the env file that carries the new pins. The
+checkout, the env file and the running stack stay as they are, so the
+nightly backup keeps working on the installed release. The upgrade itself
+then reuses the verified download, finds every image present and starts
+warm.
+
 It downloads the release's `release-images.env`, manifests and `SHA256SUMS`
 into `/var/lib/leonaid/releases/<version>/` and verifies them, checks out the
 tag (which must be the release commit), continues with that tag's own
@@ -120,20 +130,37 @@ stays as `operator.env.before` next to the assets) and selects
    every step. Trade-off: an unchanged Twenty keeps accepting CRM edits
    during the upgrade; a restore to the recovery point loses them. Use
    `--full` when that is not acceptable.
-2. **Backup.** It creates a fresh encrypted recovery point and keeps a copy
-   of its manifest next to the configured one
-   (`latest-backup-manifest.pre-upgrade-<time>.json`). Later nightly backups
-   rewrite the configured manifest, never this copy. A failed backup stops
-   the upgrade. This backup runs a structural `restic check` and carries the
-   restic tag `pre-upgrade`, which the nightly retention keeps (newest three,
-   all of the last 30 days); the nightly backup reads all data back
-   (`check --read-data`) and applies retention.
-3. **Change.** It enables maintenance mode, runs the RustFS, Twenty, Core
-   and CMS migrations of the changed components, starts without a build
-   (Compose recreates only changed services), applies the Twenty schema
-   (with `--twenty-bootstrap-file`) and lifts maintenance mode. A final doctor
-   run checks the installation. Every phase is logged with a time stamp and
-   the end lists the duration of each phase.
+2. **Maintenance and recovery point.** It enables maintenance mode and
+   closes CMS traffic first, so nothing is written after the recovery point.
+   Then it creates a fresh encrypted recovery point in the restic repository
+   on the host's own disk, `recovery-repository/` next to the configured
+   backup manifest (`/var/lib/leonaid/evidence/recovery-repository`; same
+   restic password, no network in the window), with a structural
+   `restic check`. It keeps a copy of the manifest
+   (`latest-backup-manifest.pre-upgrade-<time>.json`); later nightly backups
+   rewrite the configured manifest, never this copy. The writers are stopped
+   only for the dumps and archives (seconds) and restart while restic runs;
+   an unchanged Twenty is frozen (`docker pause`) instead of restarted. A
+   failed backup ends maintenance mode again on the unchanged containers and
+   stops the upgrade: nothing was migrated.
+3. **Change.** It runs the RustFS, Twenty, Core and CMS migrations of the
+   changed components, starts without a build (Compose recreates only
+   changed services), applies the Twenty schema (with
+   `--twenty-bootstrap-file`) and lifts maintenance mode. A final doctor run
+   checks the installation.
+4. **Offsite copy, after the downtime.** `restic copy` sends the recovery
+   point (and any earlier one whose copy failed) to the offsite repository
+   (`RESTIC_REPOSITORY`) with its tags `pre-upgrade` and
+   `manifest-<sha256>`; the nightly retention keeps those snapshots (newest
+   three, all of the last 30 days). Then the host keeps the newest three
+   recovery points. If the copy fails, the upgrade has still succeeded: it
+   prints a framed `WARNING` and ends with `recovery point: … (on this host
+   only: the offsite copy failed)`. Every nightly `pilot-backup` copies what
+   is missing; it also reads all offsite data back (`check --read-data`) and
+   applies the retention.
+
+Every phase is logged with a time stamp, and the end lists the duration of
+each phase.
 
 The long form takes the paths as options for a checkout that the operator
 switched and whose env file already carries the pins:
@@ -169,9 +196,8 @@ With `LEONAID_CMS_ENABLED=true` the release manifest is the CMS manifest
 (`release-manifest-cms.json`), and `upgrade` also migrates the CMS, in
 maintenance mode after Core and before the deploy. It closes CMS traffic as
 soon as maintenance starts, so editors (who write without Core) cannot change
-anything after the recovery point; from the backup to that moment the window
-of release spec R8 applies. Its recovery point (taken
-before maintenance) holds the CMS database, setup state and media. The
+anything after the recovery point. Its recovery point (taken under
+maintenance, after the close) holds the CMS database, setup state and media. The
 command recreates `campaign-site` on the release image without starting it,
 and `tools/pilot_release/migrate-cms.sh` verifies that image against the
 checkout, closes CMS traffic and runs `upgrade-emdash` when the image brings
@@ -192,19 +218,29 @@ survives the release.
 
 On a failure the command says where it stopped:
 
-- **Before maintenance mode** (download, pre-check or backup): the
-  installation keeps running on its images. With `upgrade VERSION` the
-  checkout and the env file name the new release already; fix the cause and
-  run the same command again, or put `operator.env.before` back and check
-  out the previous tag.
+- **Before maintenance mode** (download, pre-check): the installation keeps
+  running on its images. With `upgrade VERSION` the checkout and the env
+  file name the new release already; fix the cause and run the same command
+  again, or put `operator.env.before` back and check out the previous tag.
+- **The backup** (under maintenance): nothing was migrated. The command ends
+  maintenance mode again on the unchanged containers and reports
+  `the recovery point could not be taken`; then as above. Only if ending
+  maintenance fails too, it stays on and the marker says
+  `recovery manifest: none`; `--clear-failed` and the same upgrade then
+  continue under maintenance and take a new recovery point.
 - **After the backup**: maintenance mode stays on, so nobody changes data.
   The command prints the kept manifest copy and the complete
   `./leonaid pilot-restore` command for it.
 - **The final doctor run** after maintenance mode ended: reported as such;
   users may already have written again.
 
-In both later cases the command writes `upgrade-failed` next to the backup
-manifest (recovery manifest and restore command). Every upgrade, the staging
+In the last two cases the command writes `upgrade-failed` next to the backup
+manifest (recovery manifest and restore command). The recovery point of a
+failed upgrade exists on the host only (the offsite copy follows a
+successful upgrade): keep `recovery-repository/`. `pilot-restore` takes the
+snapshot whose tag matches the manifest's SHA-256, from that repository first
+and else from the offsite one, so a kept pre-upgrade manifest restores
+exactly its recovery point even after newer backups. Every upgrade, the staging
 timer too, refuses while it exists. `./leonaid upgrade --clear-failed` is the
 acknowledgement. It removes the marker and writes `upgrade-resume`, which
 holds the failed attempt's recovery manifest. Without a marker but with
@@ -227,7 +263,7 @@ Then either fix the cause, run `--clear-failed` and run the `upgrade` again
    [`../upgrade/README.md`](../upgrade/README.md), restore all stateful
    components together from the kept recovery point into an explicitly
    confirmed `leonaid-restore-*` project, with the printed `pilot-restore`
-   command.
+   command (it reads the recovery repository on the host).
 3. Start the previous release there with its unchanged manifest and
    `pilot-deploy` (no build).
 4. Check readiness, the golden journey and documents, then switch the

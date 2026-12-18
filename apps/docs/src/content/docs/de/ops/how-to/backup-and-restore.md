@@ -4,9 +4,9 @@ description: LeonAid-Daten verschlüsselt sichern und einen kontrollierten Fresh
 docId: DOC-P023
 audience: [ops]
 diataxis: how-to
-contentRevision: 5
-reviewedRevision: 5
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
+contentRevision: 6
+reviewedRevision: 6
+verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -48,6 +48,17 @@ CMS-Datenbank mit dem geprüften `campaign-site`-Image des Ziels wieder her, pr�
 gestoppt („application remains stopped pending release verification“). Starte
 es mit `./leonaid pilot-deploy` und `release-manifest-cms.json`; der Deploy
 prüft den CMS-Stand, bevor etwas startet.
+
+Jeder Snapshot trägt den SHA-256 seines Manifests als Restic-Tag
+`manifest-<sha256>`. `pilot-restore` stellt genau den Snapshot des
+übergebenen Manifests wieder her, auch wenn neuere Backups existieren; ältere
+Snapshots ohne dieses Tag fallen auf den neuesten zurück, der zum Manifest
+passen muss. Der Recovery Point von `./leonaid upgrade` entsteht zuerst im
+Restic-Repository `recovery-repository/` neben dem Backup-Manifest auf dem
+Server und wird nach dem Upgrade extern kopiert. `pilot-restore` sucht dort
+zuerst und stellt so auch einen Recovery Point wieder her, dessen externe
+Kopie noch fehlt. Jedes nächtliche `pilot-backup` kopiert solche Recovery
+Points nach extern.
 
 Der Restore überschreibt keine bestehende Umgebung. Umfragedaten erfordern
 zusätzlich das unabhängig aufbewahrte Löschverzeichnis samt gefordertem

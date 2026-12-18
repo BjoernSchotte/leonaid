@@ -12,6 +12,10 @@ compose_overlay=${LEONAID_MAINTENANCE_COMPOSE_OVERLAY:-}
 compose_overlay_secondary=${LEONAID_MAINTENANCE_COMPOSE_OVERLAY_SECONDARY:-}
 env_file=${LEONAID_ENV_FILE:-"$root/.env.local"}
 no_build=${LEONAID_MAINTENANCE_NO_BUILD:-false}
+# disable with no_recreate=true starts the stopped containers as they are:
+# ./leonaid upgrade ends maintenance that way when its backup failed, before
+# anything migrated, while the env file names the new release's images.
+no_recreate=${LEONAID_MAINTENANCE_NO_RECREATE:-false}
 state_volume="${project}_maintenance-state"
 # The writers that maintenance stops; ./leonaid upgrade keeps an unchanged
 # Twenty running and stops only the Core worker.
@@ -98,7 +102,11 @@ case "$action" in
     ;;
   disable)
     volume_exists || fail "Maintenance volume is missing"
-    if [ "$no_build" = "true" ]; then
+    if [ "$no_recreate" = "true" ]; then
+      # shellcheck disable=SC2086 # one word per service
+      compose up --detach --no-build --no-recreate --pull never \
+        --wait --wait-timeout 420 $services >/dev/null
+    elif [ "$no_build" = "true" ]; then
       # shellcheck disable=SC2086 # one word per service
       compose up --detach --no-build --pull missing --wait --wait-timeout 420 \
         $services >/dev/null

@@ -4,9 +4,9 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 15
-reviewedRevision: 15
-verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
+contentRevision: 16
+reviewedRevision: 16
+verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -133,17 +133,32 @@ Der Befehl:
    unveränderte Kampagnenseite überspringt die CMS-Migration. Was er nicht
    vergleichen kann, gilt als geändert. `--full` nimmt trotzdem jeden
    Schritt.
-6. Verschlüsseltes Backup mit strukturellem `restic check`. Scheitert es,
-   bricht das Upgrade ab. Eine Kopie des Backup-Manifests
-   (`….pre-upgrade-<Zeit>.json`) bleibt liegen; spätere nächtliche Backups
-   überschreiben sie nicht. Der Snapshot trägt das Restic-Tag `pre-upgrade`:
-   Die nächtliche Aufbewahrung behält die neuesten drei davon und alle der
-   letzten 30 Tage. Das nächtliche Backup liest weiterhin alle Daten zurück
-   (`restic check --read-data`) und räumt alte Stände auf.
-7. Wartungsmodus (der Core-Worker stoppt, Twenty nur, wenn es sich ändert)
-   und gesperrter CMS-Verkehr, Migrationen, CMS-Verkehr wieder offen, Start
-   (Compose erzeugt nur geänderte Dienste neu), Healthcheck, Wartungsmodus
-   aus, abschließender Doctor.
+6. Wartungsmodus (der Core-Worker stoppt, Twenty nur, wenn es sich ändert)
+   und gesperrter CMS-Verkehr. Ab hier schreibt niemand mehr.
+7. Recovery Point im Wartungsmodus: ein verschlüsseltes Backup in das
+   Restic-Repository auf der eigenen Platte des Servers,
+   `/var/lib/leonaid/evidence/recovery-repository` (neben dem
+   Backup-Manifest, gleiches Restic-Passwort), mit strukturellem
+   `restic check`. Es läuft ohne Netzwerk und dauert deshalb Sekunden statt
+   Minuten. Die schreibenden Dienste stoppen nur für Dumps und Archive und
+   starten wieder, während Restic läuft; ein unverändertes Twenty wird
+   eingefroren (`docker pause`) statt neu gestartet. Eine Kopie des
+   Backup-Manifests (`….pre-upgrade-<Zeit>.json`) bleibt liegen; spätere
+   nächtliche Backups überschreiben sie nicht. Scheitert das Backup, beendet
+   der Befehl den Wartungsmodus auf den unveränderten Containern wieder und
+   bricht ab: Nichts wurde migriert.
+8. Migrationen, CMS-Verkehr wieder offen, Start (Compose erzeugt nur
+   geänderte Dienste neu), Wartungsmodus aus, abschließender Doctor.
+9. Nach der Ausfallzeit schickt `restic copy` den Recovery Point in das
+   externe Repository (`RESTIC_REPOSITORY`); danach behält der Server die
+   neuesten drei Recovery Points. Der Snapshot behält die Restic-Tags
+   `pre-upgrade` und `manifest-<sha256>`: Die nächtliche Aufbewahrung behält
+   die neuesten drei Pre-Upgrade-Snapshots und alle der letzten 30 Tage.
+   Scheitert die Kopie, ist das Upgrade trotzdem gelungen; es gibt aber eine
+   umrahmte `WARNING` aus und endet mit `(on this host only: the offsite copy
+   failed)`. Das nächste nächtliche Backup kopiert, was fehlt. Es liest
+   außerdem alle externen Daten zurück (`restic check --read-data`) und räumt
+   alte Stände auf.
 
 Abwägung des Änderungsplans: Ein unverändertes Twenty läuft während des
 Upgrades weiter, CRM-Änderungen bleiben also nach dem Recovery Point möglich.
@@ -152,7 +167,24 @@ Scheitert das Upgrade und spielst du diesen Recovery Point zurück, gehen diese
 des Upgrades niemand das CRM ändern darf.
 
 Jede Phase beginnt mit einem Zeitstempel (`[14:02:31] upgrade: phase:
-backup`), und am Ende steht, wie lange jede Phase gedauert hat.
+backup`), und am Ende steht, wie lange jede Phase gedauert hat. Das Backup
+stempelt zusätzlich seine Schritte (`backup: step: dumps`).
+
+### Vor dem Wartungsfenster vorbereiten
+
+`./leonaid upgrade --prepare v2026.12.6` (auch `--latest` oder
+`--channel edge`) erledigt den langsamen Teil vorher und ändert nichts: Es
+lädt und prüft die Release-Dateien, holt den Tag, lädt jedes Image und führt
+Vorprüfung und Änderungsplan aus einem temporären Checkout des Release aus
+(ein Git-Worktree unter `/var/lib/leonaid/releases/<version>/`, danach
+entfernt). Checkout, Umgebungsdatei und laufende Dienste bleiben, wie sie
+sind. Das Upgrade selbst nimmt dann den geprüften Download und findet jedes
+Image schon vor:
+
+```sh
+./leonaid upgrade --prepare v2026.12.6   # beliebig vorher
+./leonaid upgrade v2026.12.6             # im Wartungsfenster
+```
 
 `./leonaid upgrade --latest` nimmt die neueste veröffentlichte Version und tut
 nichts, wenn sie schon installiert ist. `./leonaid upgrade --channel edge`
@@ -232,7 +264,18 @@ besitzen, GitHub erreichen und Docker benutzen dürfen.
 
 Scheitert ein Upgrade nach dem Backup, bleibt der Wartungsmodus an, und der
 Befehl gibt die aufbewahrte Manifest-Kopie und den fertigen
-`./leonaid pilot-restore`-Befehl aus. Er schreibt dieselben zwei Angaben
+`./leonaid pilot-restore`-Befehl aus. Der Recovery Point eines gescheiterten
+Upgrades liegt nur in `/var/lib/leonaid/evidence/recovery-repository` auf dem
+Server, denn die externe Kopie folgt erst einem erfolgreichen Upgrade;
+bewahre dieses Verzeichnis auf. `pilot-restore` nimmt den Snapshot mit dem
+SHA-256 des Manifests, zuerst aus diesem Repository und sonst aus dem
+externen. So stellt ein aufbewahrtes Pre-Upgrade-Manifest genau seinen
+Recovery Point wieder her, auch nach neueren nächtlichen Backups. Scheitert
+das Backup selbst, wurde nichts migriert: Der Befehl beendet den
+Wartungsmodus wieder. Nur wenn auch das scheitert, bleibt er an, und die
+Markierung nennt `recovery manifest: none`; nach `--clear-failed` setzt
+dasselbe Upgrade im Wartungsmodus fort und erstellt zuerst einen neuen
+Recovery Point. Der Befehl schreibt dieselben zwei Angaben
 außerdem nach `/var/lib/leonaid/evidence/upgrade-failed` (neben das
 Backup-Manifest). Solange diese Datei existiert, verweigert jedes Upgrade,
 auch der Staging-Timer; so läuft kein Upgrade immer wieder über eine kaputte
@@ -297,7 +340,7 @@ MinIO-Daten (`.minio.sys`) um und läuft auf einem RustFS-Volume nicht. Der
 Image-Benutzer (UID 10001), der Entrypoint, der Pfad `/data` und die
 Umgebungsvariablen, die LeonAid setzt, bleiben unverändert.
 
-`upgrade` erstellt das Backup, aktiviert den Wartungsmodus und erzeugt
+`upgrade` aktiviert den Wartungsmodus, erstellt das Backup und erzeugt
 `rustfs` dann mit dem neuen Image neu, bevor Twenty und Core migrieren.
 `./leonaid test-upgrade` und `./leonaid test-pilot-release` starten beta.11
 mit Golden Data, hashen jede Objektversion vor und nach dem Imagewechsel und

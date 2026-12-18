@@ -179,10 +179,19 @@ if [ "$reserve_test_networks" = true ]; then
   compose config --format json >"$stage/compose.json"
 fi
 
+# restic reads restic_repository: the configured (offsite) repository, or
+# the host-local recovery repository of ./leonaid upgrade when that holds the
+# confirmed manifest's snapshot (select_snapshot below).
+restic_repository=$repository
 local_repository=false
-case "$repository" in
-  /*) local_repository=true ;;
-esac
+use_restic_repository() {
+  restic_repository=$1
+  case "$restic_repository" in
+    /*) local_repository=true ;;
+    *) local_repository=false ;;
+  esac
+}
+use_restic_repository "$repository"
 
 restic_run() {
   restic_command=$1
@@ -198,7 +207,7 @@ restic_run() {
         --env-file "$credentials_file" \
         -v "$password_file:/run/secrets/restic-password:ro" \
         -v "$stage:/restore" \
-        -v "$repository:/repository" \
+        -v "$restic_repository:/repository" \
         "$RESTIC_IMAGE" "$restic_command" "$@"
     else
       docker run --rm \
@@ -208,7 +217,7 @@ restic_run() {
         -e RESTIC_REPOSITORY=/repository \
         -v "$password_file:/run/secrets/restic-password:ro" \
         -v "$stage:/restore" \
-        -v "$repository:/repository" \
+        -v "$restic_repository:/repository" \
         "$RESTIC_IMAGE" "$restic_command" "$@"
     fi
   else
@@ -217,7 +226,7 @@ restic_run() {
       # host-write-user: restic restores the recorded owners, which needs root
       docker run --rm \
         -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
-        -e "RESTIC_REPOSITORY=$repository" \
+        -e "RESTIC_REPOSITORY=$restic_repository" \
         --env-file "$credentials_file" \
         -v "$password_file:/run/secrets/restic-password:ro" \
         -v "$stage:/restore" \
@@ -226,7 +235,7 @@ restic_run() {
       # host-write-user: restic restores the recorded owners, which needs root
       docker run --rm \
         -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
-        -e "RESTIC_REPOSITORY=$repository" \
+        -e "RESTIC_REPOSITORY=$restic_repository" \
         -v "$password_file:/run/secrets/restic-password:ro" \
         -v "$stage:/restore" \
         "$RESTIC_IMAGE" "$restic_command" "$@"
@@ -234,9 +243,39 @@ restic_run() {
   fi
 }
 
+# Every snapshot since this release carries the SHA-256 of its manifest as a
+# tag (backup.sh): the restore takes exactly the confirmed manifest's
+# snapshot, also when newer backups exist. The upgrade's recovery point may
+# exist on this host only (its offsite copy follows the upgrade), and a
+# local restore is faster anyway: the recovery repository comes first.
+# Older snapshots have no such tag; then the newest snapshot is taken, and
+# the manifest comparison below refuses a mismatch as before.
+snapshot_tags="leonaid-$source_project"
+has_snapshot() {
+  restic_run snapshots --json --host "$source_project" --tag "$1" 2>/dev/null |
+    grep -q '"id"'
+}
+if [ -n "${LEONAID_RESTORE_EXPECTED_MANIFEST:-}" ]; then
+  manifest_tag="manifest-$(sha256sum "$LEONAID_RESTORE_EXPECTED_MANIFEST" | cut -d ' ' -f 1)"
+  recovery_repository=${LEONAID_RESTORE_RECOVERY_REPOSITORY:-}
+  if [ -n "$recovery_repository" ] && [ -f "$recovery_repository/config" ]; then
+    use_restic_repository "$recovery_repository"
+    if has_snapshot "leonaid-$source_project,$manifest_tag"; then
+      snapshot_tags="leonaid-$source_project,$manifest_tag"
+      echo "restore: the recovery point is in the local recovery repository $recovery_repository"
+    else
+      use_restic_repository "$repository"
+    fi
+  fi
+  if [ "$snapshot_tags" = "leonaid-$source_project" ] &&
+    has_snapshot "leonaid-$source_project,$manifest_tag"; then
+    snapshot_tags="leonaid-$source_project,$manifest_tag"
+    echo "restore: the recovery point is in the offsite repository"
+  fi
+fi
 restic_run restore latest \
   --host "$source_project" \
-  --tag "leonaid-$source_project" \
+  --tag "$snapshot_tags" \
   --target /restore
 
 backup_root=$(find "$stage" -type f -name manifest.json -print | head -n 1)
