@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.release.promote import (  # noqa: E402
     DockerRegistry,
     Registry,
+    parallel,
     release_images,
 )
 from tools.release.release_assets import DIGEST, ReleaseAssetError  # noqa: E402
@@ -49,8 +50,11 @@ def ensure(
     """{name: digest} of every <repository>:<tag>, building only missing tags."""
     digests: dict[str, str] = {}
     missing = []
-    for name, repository in images.items():
-        digest = registry.digest(f"{repository}:{tag}")
+    names = list(images)
+    # One registry round trip per image, all at once (about 1 s each).
+    existing = parallel(lambda name: registry.digest(f"{images[name]}:{tag}"), names)
+    for name, digest in zip(names, existing):
+        repository = images[name]
         if digest is None:
             missing.append(name)
         else:

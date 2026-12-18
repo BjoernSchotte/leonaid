@@ -8,6 +8,8 @@
 #                "images=<name>=<registry>/<name>@<digest>
 #                ..." to $GITHUB_OUTPUT and LEONAID_PREBUILT_IMAGES to
 #                $GITHUB_ENV (tools/testing/image_tags.py pulls from it).
+#                CACHE_REFRESH=true (nightly) re-exports the layer cache
+#                even when every image was reused.
 # bake.sh warm [TARGET...]
 #                Without push rights (fork pull requests): only fill this job's
 #                builder from the registry cache, so the Compose builds of the
@@ -35,6 +37,14 @@ case $mode in
     echo "images=$images" >>"$GITHUB_OUTPUT"
     echo "LEONAID_PREBUILT_IMAGES=$images" >>"$GITHUB_ENV"
     printf '%s\n' $images
+    # A push to main mostly reuses the images its pull request built, so it
+    # builds and exports nothing and the layer cache would go stale. The
+    # nightly run (CACHE_REFRESH=true) re-exports it: a cache-only bake from
+    # the current cache; nothing is pushed or tagged.
+    if [ "${CACHE_REFRESH:-false}" = true ] && [ "${CACHE_WRITE:-false}" = true ]; then
+      docker buildx bake --file "$bake" --provenance=false --sbom=false \
+        --set '*.output=type=cacheonly' >&2
+    fi
     ;;
   warm)
     docker buildx bake --file "$root/tools/release/docker-bake.hcl" \

@@ -4,10 +4,10 @@ description: Ein CalVer-Release erzeugen, das digest-gebundene Images und ein Re
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 86b4e396de4569cbc7dbd03cdb2153a8698bb0d1
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 LeonAid-Versionen folgen CalVer. Ein Release heißt `vYYYY.M.N`: Jahr und Monat
@@ -24,12 +24,21 @@ wiederverwendet.
    die Notizen, gruppiert nach den Conventional Commits seit dem letzten
    Release.
 3. `./leonaid release` ausführen. Es prüft einen sauberen Arbeitsbaum,
-   `HEAD` gleich `origin/main`, grüne CI und eine `gh`-Anmeldung und pusht
-   dann den Tag.
+   `HEAD` gleich `origin/main`, grüne CI mit erfolgreichem Check `CI gate`
+   auf `HEAD`, kein offenes `security-remediation`-Issue und eine
+   `gh`-Anmeldung und pusht dann den Tag.
 4. Der Tag startet den Workflow `Release`. Er baut nichts. Der Build-Job der
    CI hat die sieben LeonAid-Images des Inhalts des getaggten Commits als
    `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>` gepusht, und die CI hat
-   genau diese getestet. Der Tree-Tag ändert sich nach dem Push nie. Der Workflow taggt jedes als `<name>:<version>` mit
+   genau diese getestet. Der Tree-Tag ändert sich nach dem Push nie. Der
+   Workflow verlangt zuerst noch einmal das erfolgreiche `CI gate` des
+   getaggten Commits. Dann muss das volle Vulnerability-Gate auf genau diesen
+   Digests bestanden sein: Der Workflow übernimmt den Scan-Nachweis des
+   Pre-Release `edge`, wenn er denselben Commit-Inhalt und dieselben Digests
+   nennt, bestanden hat und höchstens 24 Stunden alt ist (die
+   Job-Zusammenfassung meldet "reusing the edge scan record"); sonst scannt
+   er die Images selbst, was etwa drei Minuten länger dauert. Der Workflow
+   taggt jedes als `<name>:<version>` mit
    demselben Digest, liest jeden Tag zurück und veröffentlicht das
    GitHub-Release mit vier Dateien:
    - `release-images.env`: Version, Commit und die sieben Image-Referenzen mit
@@ -37,7 +46,10 @@ wiederverwendet.
    - `release-manifest.json`: das Release-Manifest für Produktion;
    - `release-manifest-cms.json`: das Manifest für Installationen mit
      Kampagnenseiten;
-   - `SHA256SUMS` für diese drei Dateien.
+   - `SHA256SUMS` für diese drei Dateien;
+   - `vulnerability-scan.json`: der Nachweis des vollen Scans, auf dem das
+     Release beruht (nicht in `SHA256SUMS`; `./leonaid upgrade` liest ihn
+     nicht).
 
 Fehlt ein Image des Commits, hält der Workflow an, bevor er etwas taggt
 ("main's Build job has not pushed images for <commit>"): auf den CI-Lauf des
@@ -51,11 +63,16 @@ Job-Zusammenfassung; er taggt und veröffentlicht nichts.
 
 ## Edge-Kanal
 
-Jeder Push auf `main` mit grüner CI veröffentlicht zusätzlich das GitHub-Pre-Release `edge`
-für Staging. Es hat dieselben vier Dateien wie ein Release, mit der Version
-`edge-<kurzer Commit>` und Images mit dem Tag `main`, per Digest gebunden. Es
-wandert mit jedem Push und ist nie das neueste Release. Produktion installiert
-nur CalVer-Releases.
+Jeder Push auf `main` veröffentlicht zusätzlich das GitHub-Pre-Release `edge`
+für Staging, etwa zwei Minuten nach dem Push: direkt nach dem Build-Job der
+CI, bevor die übrigen Prüfungen fertig sind. Edge ist eine Frühwarnung, kein
+geprüfter Build; ein roter Check auf `main` bleibt im CI-Lauf und im
+Watchdog-Issue sichtbar, und ein Release verlangt weiterhin das grüne
+`CI gate` seines Commits. Edge hat dieselben vier Dateien wie ein Release,
+mit der Version `edge-<kurzer Commit>` und Images mit dem Tag `main`, per
+Digest gebunden, und einige Minuten später `vulnerability-scan.json`, sobald
+das Vulnerability-Gate des Pushs fertig ist. Es wandert mit jedem Push und ist
+nie das neueste Release. Produktion installiert nur CalVer-Releases.
 
 ## Fix-Release
 
