@@ -292,6 +292,17 @@
       ]
     },
     {
+      "id": "alpine-git",
+      "version": "2.56.1",
+      "image": "docker.io/alpine/git:v2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1",
+      "digest": "sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1",
+      "license": "GPL-2.0-only",
+      "upstream": "https://github.com/alpine-docker/git",
+      "roles": [
+        "edge-job-checkout"
+      ]
+    },
+    {
       "id": "listmonk",
       "version": "5.0.3",
       "image": "docker.io/listmonk/listmonk:v5.0.3@sha256:d8f1a7fe7852a529139389564f32a914c278d394c75cb72bcde55bb2324f182e",
