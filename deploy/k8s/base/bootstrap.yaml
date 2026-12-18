@@ -1,0 +1,40 @@
+# The twenty-provision Job (tools/deploy/edge_twenty.py) creates the Secret
+# leonaid-twenty-key once and reads it back; nothing else in the namespace
+# gets an API token.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: leonaid-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: leonaid-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+rules:
+  # create cannot be limited to a resource name.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [leonaid-twenty-key]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: leonaid-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: leonaid-bootstrap
+subjects:
+  - kind: ServiceAccount
+    name: leonaid-bootstrap

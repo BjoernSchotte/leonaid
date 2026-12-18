@@ -1,0 +1,9 @@
+# Edge stack on Kubernetes (specs/edge-argocd). stack.yaml is generated from
+# the pilot Compose stack (tools/deploy/render.sh); bootstrap.yaml is the
+# only hand-written part: the account the twenty-provision Job uses to store
+# the integration key it mints on the first sync.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - stack.yaml
+  - bootstrap.yaml
