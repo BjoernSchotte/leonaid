@@ -7,7 +7,8 @@
 # names the restore command, exactly as by hand. For released versions only,
 # use "upgrade --latest" instead of "--channel edge".
 # Never enable it on a production host: production upgrades are started by a
-# person (./leonaid upgrade VERSION).
+# person (./leonaid upgrade VERSION). Without LEONAID_UPGRADE_CHANNEL=edge in
+# upgrade.env both the unit and ./leonaid upgrade --channel edge refuse.
 # Install on staging: copy both units to /etc/systemd/system/, create
 # /etc/leonaid/upgrade.env from upgrade.env.example and run
 #   systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
@@ -29,7 +30,11 @@ UMask=0077
 NoNewPrivileges=yes
 Nice=10
 TimeoutStartSec=2h
-# Skip this run while the nightly backup works on the same stack.
-ExecCondition=/bin/sh -c '! systemctl is-active --quiet leonaid-backup.service'
+# Only a host that opted in (LEONAID_UPGRADE_CHANNEL=edge in upgrade.env)
+# follows main; elsewhere every run is skipped.
+ExecCondition=/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'
+# A run while a backup, restore or manual upgrade holds the stack lock ends
+# quietly; the next one comes a few minutes later.
+Environment=LEONAID_STACK_LOCK_BUSY=skip
 # $$ hands the variable to the shell unexpanded; it comes from upgrade.env.
 ExecStart=/bin/sh -eu -c 'cd "$$LEONAID_CHECKOUT" && exec ./leonaid upgrade --channel edge --config /etc/leonaid/upgrade.env'

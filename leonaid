@@ -3026,6 +3026,7 @@ pilot_backup() {
   if [ -n "$credentials_file" ]; then
     credentials_file=$(pilot_absolute_file pilot-backup "$credentials_file")
   fi
+  stack_lock pilot-backup
   project=$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")
   repository=$(pilot_environment_value RESTIC_REPOSITORY "$env_file")
   configured_manifest=$(
@@ -3586,7 +3587,8 @@ pilot_release_failure_help() {
   cat >&2 <<HELP
 upgrade: The backup taken right before the change is listed in
 upgrade:   $recovery_manifest
-upgrade: Either fix the cause and run the same upgrade again (every step is
+upgrade: Either fix the cause, clear the failure marker (./leonaid upgrade
+upgrade: --clear-failed) and run the same upgrade again (every step is
 upgrade: repeatable), or go back to that backup: restore it into a new
 upgrade: project and start the previous release there:
 upgrade:   ./leonaid pilot-restore --env-file $env_file \\
@@ -3599,6 +3601,87 @@ HELP
   if [ -n "${upgrade_env_before:-}" ]; then
     echo "upgrade: The env file of the previous release (its image pins) is $upgrade_env_before." >&2
   fi
+}
+
+# One operation at a time on a host: pilot-backup, upgrade (both forms) and
+# pilot-restore take one shared lock, flock on LEONAID_STACK_LOCK (default
+# /var/lib/leonaid/stack.lock; an absolute path, the same for every account
+# that runs them). Calls inside a locked operation (the upgrade's backup) run
+# under the caller's lock, and upgrade hands its lock on file descriptor 9 to
+# the release's leonaid when it re-executes. A busy lock fails a manual run
+# (exit 75); the systemd units set LEONAID_STACK_LOCK_BUSY=skip, so a timer
+# run ends quietly with status 0 instead.
+stack_locked=false
+stack_lock() {
+  [ "$stack_locked" = false ] || return 0
+  lock_file=${LEONAID_STACK_LOCK:-/var/lib/leonaid/stack.lock}
+  case "$lock_file" in
+    /*) ;;
+    *)
+      echo "$1: ERROR: LEONAID_STACK_LOCK must be an absolute path" >&2
+      exit 64
+      ;;
+  esac
+  command -v flock >/dev/null 2>&1 || {
+    echo "$1: BLOCKED: flock (util-linux) is missing; it keeps backup, upgrade and restore apart" >&2
+    exit 1
+  }
+  # The release's leonaid inherits the lock of the leonaid that re-executed
+  # it on descriptor 9; flock on the same open file succeeds again.
+  if ! { [ -e "$lock_file" ] && [ "$lock_file" -ef "/proc/$$/fd/9" ]; }; then
+    mkdir -p "$(dirname -- "$lock_file")" 2>/dev/null || true
+    if [ ! -e "$lock_file" ]; then
+      : 2>/dev/null >>"$lock_file" || true
+    fi
+    if [ ! -f "$lock_file" ] || [ ! -r "$lock_file" ]; then
+      echo "$1: BLOCKED: cannot read the lock file $lock_file; create it (readable for every operator account) or set LEONAID_STACK_LOCK" >&2
+      exit 1
+    fi
+    exec 9<"$lock_file"
+  fi
+  if ! flock -n 9; then
+    if [ "${LEONAID_STACK_LOCK_BUSY:-fail}" = skip ]; then
+      echo "$1: another backup, upgrade or restore runs on this host ($lock_file); skipping this run"
+      exit 0
+    fi
+    echo "$1: BLOCKED: another backup, upgrade or restore holds $lock_file; run this again when it has finished" >&2
+    exit 75
+  fi
+  stack_locked=true
+}
+
+# A failed upgrade after maintenance mode started leaves a marker next to the
+# backup manifest: upgrade-failed names the recovery manifest and the restore
+# command. Every upgrade (both forms, the staging timer too) refuses while it
+# exists or while maintenance mode is on, so nothing upgrades over a broken
+# installation again and again. The operator restores or repairs, then
+# clears it: ./leonaid upgrade --clear-failed (or deletes the file).
+upgrade_failed_marker() {
+  printf '%s/upgrade-failed\n' "$(dirname -- "$1")"
+}
+
+upgrade_maintenance_enabled() {
+  docker volume inspect "${1}_maintenance-state" >/dev/null 2>&1 &&
+    docker run --rm --network none -v "${1}_maintenance-state:/state:ro" \
+      "$ALPINE_IMAGE" test -f /state/enabled
+}
+
+# upgrade_refuse_broken BACKUP_MANIFEST PROJECT
+upgrade_refuse_broken() {
+  [ "${upgrade_checked_broken:-}" != "$1" ] || return 0
+  refuse_marker=$(upgrade_failed_marker "$1")
+  if [ -e "$refuse_marker" ]; then
+    echo "upgrade: BLOCKED: an earlier upgrade failed after maintenance mode started ($refuse_marker):" >&2
+    sed 's/^/upgrade:   /' "$refuse_marker" >&2 || true
+    echo "upgrade: Restore that recovery point or repair the installation, then clear the marker: ./leonaid upgrade --clear-failed (or rm $refuse_marker)." >&2
+    exit 1
+  fi
+  if upgrade_maintenance_enabled "$2"; then
+    echo "upgrade: BLOCKED: maintenance mode is on for $2; an earlier upgrade did not finish." >&2
+    echo "upgrade: Restore the recovery point its log names (the pre-upgrade manifests next to $1), or finish the repair and run infra/upgrade/maintenance.sh disable; then upgrade again." >&2
+    exit 1
+  fi
+  upgrade_checked_broken=$1
 }
 
 # Upgrade log: every phase starts with a "[HH:MM:SS] upgrade: phase: NAME"
@@ -3668,6 +3751,31 @@ upgrade_change_plan() {
     python -I /upgrade/upgrade.py plan
 }
 
+# Called by upgrade_release after a failure past maintenance-on.
+upgrade_mark_failed() {
+  failed_marker=$(upgrade_failed_marker "$backup_manifest")
+  if ! {
+    echo "failed: $(date -u '+%Y-%m-%dT%H:%M:%SZ'), upgrade of $project to commit $release_commit"
+    echo "recovery manifest: $recovery_manifest"
+    echo "restore: ./leonaid pilot-restore --env-file $env_file --backup-manifest $recovery_manifest --target-env-file RESTORE.env --password-file $password_file --confirm RESTORE:leonaid-restore-NAME"
+  } >"$failed_marker"; then
+    echo "upgrade: ERROR: cannot write $failed_marker; do not upgrade again before the installation is restored or repaired" >&2
+    return 0
+  fi
+  echo "upgrade: Every further upgrade refuses until the marker is cleared: ./leonaid upgrade --clear-failed (or rm $failed_marker)." >&2
+}
+
+# Reopen the CMS traffic that cms-close closed, when the CMS needs no
+# migration.
+pilot_release_cms_reopen() (
+  set -e
+  pilot_cms_enabled "$2" || exit 0
+  pilot_compose_command "$1" "$2" \
+    run --rm --no-deps --pull missing --entrypoint rmdir campaign-site \
+    /app/bootstrap-state/cms-maintenance
+  echo "upgrade: CMS traffic open again"
+)
+
 upgrade_release() {
   require_docker
   env_file=
@@ -3730,6 +3838,8 @@ upgrade_release() {
     credentials_file=$(pilot_absolute_file upgrade "$credentials_file")
   fi
   project=$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")
+  stack_lock upgrade
+  upgrade_refuse_broken "$backup_manifest" "$project"
 
   upgrade_phase pre-checks
   release_commit=$(git -C "$root" rev-parse HEAD)
@@ -3774,6 +3884,9 @@ upgrade_release() {
   pilot_cms_enabled "$env_file" || upgrade_cms=absent
   echo "upgrade: plan: twenty=$upgrade_twenty rustfs=$upgrade_rustfs cms=$upgrade_cms (core always migrates)"
   # Maintenance stops the Core worker always and Twenty only when it changes.
+  # An unchanged Twenty keeps serving and accepting CRM edits during the
+  # upgrade; a restore to the recovery point loses those edits. --full stops
+  # Twenty too.
   maintenance_services="worker twenty-worker twenty-server"
   if [ "$upgrade_twenty" = unchanged ]; then
     maintenance_services=worker
@@ -3785,14 +3898,16 @@ upgrade_release() {
   recovery_manifest=
   set +e
   # The fresh recovery point: an encrypted backup with a structural restic
-  # check. The full data read (check --read-data) and the retention prune run
-  # with every nightly backup (leonaid-backup.timer).
+  # check, tagged pre-upgrade so the nightly retention keeps it. The full data
+  # read (check --read-data) and the prune run with every nightly backup
+  # (leonaid-backup.timer).
   upgrade_phase backup
   (
     set -e
     LEONAID_BACKUP_READ_DATA=false
     LEONAID_BACKUP_PRUNE=false
-    export LEONAID_BACKUP_READ_DATA LEONAID_BACKUP_PRUNE
+    LEONAID_BACKUP_PRE_UPGRADE=true
+    export LEONAID_BACKUP_READ_DATA LEONAID_BACKUP_PRUNE LEONAID_BACKUP_PRE_UPGRADE
     if [ -n "$credentials_file" ]; then
       pilot_backup \
         --env-file "$env_file" \
@@ -3828,9 +3943,10 @@ upgrade_release() {
       /bin/sh "$root/infra/upgrade/maintenance.sh" enable "$root"
     status=$?
   fi
-  if [ "$status" -eq 0 ] && [ "$upgrade_cms" = changed ]; then
+  if [ "$status" -eq 0 ] && [ "$upgrade_cms" != absent ]; then
     # CMS editors write without Core; close their traffic with maintenance,
-    # so nothing is written after the release's recovery point.
+    # so nothing is written after the release's recovery point. A changed CMS
+    # reopens after its migration, an unchanged one before maintenance ends.
     upgrade_phase cms-close
     (
       set -e
@@ -3855,7 +3971,7 @@ upgrade_release() {
     )
     status=$?
   elif [ "$status" -eq 0 ] && [ "$upgrade_cms" = unchanged ]; then
-    echo "upgrade: the CMS runs the release's image already: traffic stays open, no CMS migration"
+    echo "upgrade: the CMS runs the release's image already: no CMS migration; traffic reopens before maintenance ends"
   fi
   if [ "$status" -eq 0 ]; then
     # Compose recreates only the services whose image or configuration
@@ -3877,6 +3993,14 @@ upgrade_release() {
     (
       set -e
       pilot_release_twenty_schema "$project" "$env_file" "$twenty_bootstrap_file"
+    )
+    status=$?
+  fi
+  if [ "$status" -eq 0 ] && [ "$upgrade_cms" = unchanged ]; then
+    upgrade_phase cms-reopen
+    (
+      set -e
+      pilot_release_cms_reopen "$project" "$env_file"
     )
     status=$?
   fi
@@ -3918,9 +4042,11 @@ upgrade_release() {
     elif [ "$maintenance_disabled" = true ]; then
       echo "upgrade: FAILED: the health check after the upgrade failed; maintenance mode had already ended" >&2
       pilot_release_failure_help "$env_file" "$recovery_manifest" "$password_file"
+      upgrade_mark_failed
     else
       echo "upgrade: FAILED: maintenance mode stays on, so nobody can change data" >&2
       pilot_release_failure_help "$env_file" "$recovery_manifest" "$password_file"
+      upgrade_mark_failed
     fi
     return "$status"
   fi
@@ -4036,16 +4162,30 @@ upgrade_write_pins() {
     cp -p "$pins_env" "$pins_release/operator.env.before"
     chmod 600 "$pins_release/operator.env.before"
   fi
-  pins_mode=$(stat -c %a "$pins_env" 2>/dev/null || stat -f %Lp "$pins_env")
+  # Atomic replace (temporary file + rename) with the file's mode and owner.
+  # Only root can hand a file to another owner; anyone else replaces only a
+  # file of their own in a directory they may write. Otherwise the file is
+  # rewritten in place, which keeps owner and mode as they are.
+  pins_mode=$(stat -c %a "$pins_env")
+  pins_owner=$(stat -c %u:%g "$pins_env")
   pins_directory=$(dirname -- "$pins_env")
-  if [ -w "$pins_directory" ]; then
+  if [ -w "$pins_directory" ] &&
+    { [ "$(id -u)" -eq 0 ] || [ "${pins_owner%%:*}" = "$(id -u)" ]; }; then
     pins_next=$(mktemp "$pins_directory/.$(basename -- "$pins_env").XXXXXX") || return
-    cat "$pins_merged" >"$pins_next"
-    chmod "$pins_mode" "$pins_next"
-    mv "$pins_next" "$pins_env"
+    cat "$pins_merged" >"$pins_next" &&
+      chmod "$pins_mode" "$pins_next" &&
+      chown "$pins_owner" "$pins_next" &&
+      mv -f "$pins_next" "$pins_env" || {
+      rm -f "$pins_next" "$pins_merged"
+      echo "upgrade: BLOCKED: cannot replace $pins_env; it is unchanged" >&2
+      return 1
+    }
   else
-    # The directory belongs to root: rewrite the file in place (owner, mode).
-    cat "$pins_merged" >"$pins_env"
+    cat "$pins_merged" >"$pins_env" || {
+      rm -f "$pins_merged"
+      echo "upgrade: BLOCKED: cannot rewrite $pins_env; put $pins_release/operator.env.before back" >&2
+      return 1
+    }
   fi
   rm -f "$pins_merged"
   echo "upgrade: wrote the release pins into $pins_env (before: $pins_release/operator.env.before)"
@@ -4101,6 +4241,10 @@ upgrade_to_release() {
         ;;
     esac
   done
+  if [ "$target" = --clear-failed ] && [ -n "$full_option" ]; then
+    echo "upgrade: ERROR: --clear-failed takes no --full" >&2
+    exit 64
+  fi
   if [ -f "$config" ]; then
     config=$(pilot_absolute_file upgrade "$config")
   elif [ "$config_given" = true ]; then
@@ -4125,6 +4269,23 @@ upgrade_to_release() {
   releases=${releases:-/var/lib/leonaid/releases}
   repository=$(upgrade_setting "" LEONAID_RELEASE_REPOSITORY)
   repository=${repository:-BjoernSchotte/leonaid}
+  if [ "$target" = --clear-failed ]; then
+    # The operator restored or repaired the installation after a failed
+    # upgrade (upgrade_refuse_broken).
+    [ -n "$backup_manifest" ] || {
+      echo "upgrade: ERROR: the backup manifest is not configured: pass --backup-manifest or --config" >&2
+      exit 64
+    }
+    clear_marker=$(upgrade_failed_marker "$backup_manifest")
+    if [ ! -e "$clear_marker" ]; then
+      echo "upgrade: no failed upgrade is recorded ($clear_marker)"
+      return 0
+    fi
+    sed 's/^/upgrade: cleared: /' "$clear_marker"
+    rm -f "$clear_marker"
+    echo "upgrade: OK: the failure marker is cleared; upgrades run again"
+    return 0
+  fi
   for upgrade_required in "env file:$env_file" "backup manifest:$backup_manifest" "restic password file:$password_file"; do
     [ -n "${upgrade_required#*:}" ] || {
       echo "upgrade: ERROR: the ${upgrade_required%%:*} is not configured: create /etc/leonaid/upgrade.env from infra/pilot/systemd/upgrade.env.example or pass the long options" >&2
@@ -4141,6 +4302,20 @@ upgrade_to_release() {
     exit 1
   }
   releases=$(CDPATH='' cd -- "$releases" && pwd)
+  backup_manifest=$(pilot_absolute_path upgrade "$backup_manifest")
+
+  # Edge builds follow main untested by a person: a host must opt in.
+  if [ "$target" = --channel ]; then
+    opt_in=${LEONAID_UPGRADE_CHANNEL:-$(upgrade_setting "" LEONAID_UPGRADE_CHANNEL)}
+    [ "$opt_in" = edge ] || {
+      echo "upgrade: BLOCKED: --channel edge needs LEONAID_UPGRADE_CHANNEL=edge in /etc/leonaid/upgrade.env (staging only; production installs release versions)" >&2
+      exit 1
+    }
+  fi
+
+  stack_lock upgrade
+  upgrade_refuse_broken "$backup_manifest" \
+    "$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")"
 
   # The release to install: a tag (vX), or an edge build (edge-<shortsha>)
   # only when the previous leonaid hands it over after its checkout.
@@ -4215,6 +4390,29 @@ upgrade_to_release() {
   commit=${verified#* }
 
   head=$(git -C "$root" rev-parse HEAD)
+  case "$version" in
+    edge-*)
+      if [ "${LEONAID_UPGRADE_REEXEC:-}" != "$version" ]; then
+        # An edge build is a commit on main, not a tag.
+        git -C "$root" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
+        git -C "$root" cat-file -e "$commit^{commit}" 2>/dev/null || {
+          echo "upgrade: BLOCKED: the edge commit $commit is not in the repository" >&2
+          exit 1
+        }
+        git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main || {
+          echo "upgrade: BLOCKED: the edge commit $commit is not on main" >&2
+          exit 1
+        }
+        # Never back: a migrated database does not run older code.
+        from_commit=${installed#* }
+        [ -n "$installed" ] || from_commit=$head
+        git -C "$root" merge-base --is-ancestor "$from_commit" "$commit" 2>/dev/null || {
+          echo "upgrade: BLOCKED: the edge commit $commit does not descend from the installed commit $from_commit (a downgrade)" >&2
+          exit 1
+        }
+      fi
+      ;;
+  esac
   if [ "$head" != "$commit" ]; then
     [ "${LEONAID_UPGRADE_REEXEC:-}" != "$version" ] || {
       echo "upgrade: BLOCKED: the checkout is not at $version after the checkout" >&2
@@ -4226,18 +4424,7 @@ upgrade_to_release() {
       exit 1
     }
     case "$version" in
-      edge-*)
-        # An edge build is a commit on main, not a tag.
-        git -C "$root" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main
-        git -C "$root" cat-file -e "$commit^{commit}" 2>/dev/null || {
-          echo "upgrade: BLOCKED: the edge commit $commit is not in the repository" >&2
-          exit 1
-        }
-        git -C "$root" merge-base --is-ancestor "$commit" refs/remotes/origin/main || {
-          echo "upgrade: BLOCKED: the edge commit $commit is not on main" >&2
-          exit 1
-        }
-        ;;
+      edge-*) ;; # fetched and checked above
       *)
         git -C "$root" fetch --quiet --tags origin
         tag_commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
@@ -4261,6 +4448,7 @@ upgrade_to_release() {
     [ -z "$full_option" ] || set -- "$@" "$full_option"
     # The new script replaced this file; exec its own upgrade from the start.
     # Every setting is on the command line now, so it reads no configuration.
+    # The stack lock stays held: descriptor 9 survives exec.
     exec env LEONAID_UPGRADE_REEXEC="$version" LEONAID_UPGRADE_PHASES="$upgrade_phases" \
       LEONAID_UPGRADE_CONFIG=/nonexistent "$root/leonaid" "$@"
   fi
@@ -4395,6 +4583,7 @@ pilot_restore() {
   if [ -n "$credentials_file" ]; then
     credentials_file=$(pilot_absolute_file pilot-restore "$credentials_file")
   fi
+  stack_lock pilot-restore
   source_project=$(pilot_environment_value LEONAID_COMPOSE_PROJECT "$env_file")
   target_project=$(
     pilot_environment_value LEONAID_COMPOSE_PROJECT "$target_env_file"
@@ -5651,7 +5840,7 @@ case "$command" in
   upgrade)
     shift
     case "${1:-}" in
-      v[0-9]*|edge-*|--latest|--channel) upgrade_to_release "$@" ;;
+      v[0-9]*|edge-*|--latest|--channel|--clear-failed) upgrade_to_release "$@" ;;
       *) upgrade_release "$@" ;;
     esac
     ;;

@@ -108,14 +108,19 @@ stays as `operator.env.before` next to the assets) and selects
    before the downtime. A change plan compares the image IDs of the running
    services with the release's: Twenty with unchanged images keeps running
    and is not migrated, an unchanged RustFS is not recreated, an unchanged
-   CMS keeps its traffic and skips the migration controller. Anything it
-   cannot compare counts as changed; `--full` forces every step.
+   CMS skips the migration controller. Anything it cannot compare (also a
+   service without a running container) counts as changed; `--full` forces
+   every step. Trade-off: an unchanged Twenty keeps accepting CRM edits
+   during the upgrade; a restore to the recovery point loses them. Use
+   `--full` when that is not acceptable.
 2. **Backup.** It creates a fresh encrypted recovery point and keeps a copy
    of its manifest next to the configured one
    (`latest-backup-manifest.pre-upgrade-<time>.json`). Later nightly backups
    rewrite the configured manifest, never this copy. A failed backup stops
-   the upgrade. This backup runs a structural `restic check`; the nightly
-   backup reads all data back (`check --read-data`) and applies retention.
+   the upgrade. This backup runs a structural `restic check` and carries the
+   restic tag `pre-upgrade`, which the nightly retention keeps (newest three,
+   all of the last 30 days); the nightly backup reads all data back
+   (`check --read-data`) and applies retention.
 3. **Change.** It enables maintenance mode, runs the RustFS, Twenty, Core
    and CMS migrations of the changed components, starts without a build
    (Compose recreates only changed services), applies the Twenty schema
@@ -168,9 +173,9 @@ state verifies; the deploy then starts the CMS. `pilot-deploy` refuses a
 release with pending CMS migrations and points to `upgrade`.
 
 When the release does not change the `campaign-site` image, `upgrade`
-leaves CMS traffic open and runs no CMS migration: the editors keep working,
-and their edits after the recovery point are lost only if that release has to
-be restored (release spec R8).
+runs no CMS migration, but CMS traffic is closed from maintenance-on until
+the deploy and the Twenty schema step passed, so nothing is written to the
+CMS after the recovery point.
 
 `upgrade` and `pilot-deploy` start the monitoring profile (exporter,
 Prometheus, Alertmanager) with every deploy, so the watchdog heartbeat
@@ -191,8 +196,16 @@ On a failure the command says where it stopped:
 - **The final doctor run** after maintenance mode ended: reported as such;
   users may already have written again.
 
-Then either fix the cause and run the same `upgrade` again (every step is
-repeatable; see the CMS notes below), or go back:
+In both later cases the command writes `upgrade-failed` next to the backup
+manifest (recovery manifest and restore command). Every upgrade, the staging
+timer too, refuses while it exists or maintenance mode is on. Clear it after
+the restore or the fix with `./leonaid upgrade --clear-failed` (or delete the
+file). Backup, upgrade and restore share one lock
+(`/var/lib/leonaid/stack.lock`, `LEONAID_STACK_LOCK`), so none of them runs
+while another works on the host.
+
+Then either fix the cause, clear the marker and run the same `upgrade` again
+(every step is repeatable; see the CMS notes below), or go back:
 
 1. Stop the faulty project. Do not correct data manually.
 2. Following the boundaries in

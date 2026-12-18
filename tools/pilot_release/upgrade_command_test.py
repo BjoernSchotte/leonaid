@@ -148,6 +148,11 @@ class UpgradeCommandTests(unittest.TestCase):
             f"LEONAID_RESTIC_PASSWORD_FILE={self.tmp / 'restic-password'}\n"
             f"LEONAID_RELEASES_DIRECTORY={self.releases}\n"
         )
+        self.lock = self.tmp / "stack.lock"
+
+    def opt_in_to_edge(self) -> None:
+        with self.config.open("a") as handle:
+            handle.write("LEONAID_UPGRADE_CHANNEL=edge\n")
 
     def publish(
         self, values: dict[str, str], *, tamper: bool = False, tag: str = TAG
@@ -178,7 +183,9 @@ class UpgradeCommandTests(unittest.TestCase):
             with (directory / "release-manifest.json").open("a") as handle:
                 handle.write(" ")
 
-    def upgrade(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+    def upgrade(
+        self, *arguments: str, extra: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         environment = {
             key: value
             for key, value in os.environ.items()
@@ -187,6 +194,8 @@ class UpgradeCommandTests(unittest.TestCase):
         environment["LEONAID_RELEASE_DOWNLOAD_URL"] = f"file://{self.published}"
         environment["LEONAID_RELEASE_API_URL"] = f"file://{self.tmp / 'latest.json'}"
         environment["LEONAID_UPGRADE_RETRY_SECONDS"] = "0"
+        environment["LEONAID_STACK_LOCK"] = str(self.lock)
+        environment.update(extra or {})
         return subprocess.run(
             [
                 str(self.checkout / "leonaid"),
@@ -267,7 +276,77 @@ class UpgradeCommandTests(unittest.TestCase):
         self.publish(pins(version, commit), tag="edge")
         return version
 
+    def test_edge_channel_needs_the_opt_in(self) -> None:
+        self.publish_edge(self.release_commit)
+        result = self.upgrade("--channel", "edge")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("needs LEONAID_UPGRADE_CHANNEL=edge", result.stderr)
+        self.assertEqual(self.head(), self.installed)
+        self.assertFalse(self.releases.joinpath("edge").exists())
+
+    def test_edge_channel_refuses_a_downgrade(self) -> None:
+        self.opt_in_to_edge()
+        self.publish_edge(self.installed)
+        self.releases.mkdir()
+        (self.releases / "installed-release").write_text(
+            f"edge-{self.release_commit[:7]} {self.release_commit}\n"
+        )
+        result = self.upgrade("--channel", "edge")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("a downgrade", result.stderr)
+        self.assertEqual(self.head(), self.installed)
+        self.assertEqual(self.env_file.read_text(), self.original_env)
+
+    def hold_lock(self) -> subprocess.Popen[bytes]:
+        self.lock.touch()
+        holder = subprocess.Popen(
+            ["flock", str(self.lock), "sleep", "60"],
+        )
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        for _ in range(50):
+            probe = subprocess.run(["flock", "-n", str(self.lock), "true"])
+            if probe.returncode != 0:
+                return holder
+            subprocess.run(["sleep", "0.1"], check=True)
+        self.fail("the test could not take the stack lock")
+
+    def test_a_held_lock_fails_a_manual_run_and_skips_a_timer_run(self) -> None:
+        self.hold_lock()
+        result = self.upgrade(TAG)
+        self.assertEqual(result.returncode, 75, result.stdout + result.stderr)
+        self.assertIn("another backup, upgrade or restore holds", result.stderr)
+        skipped = self.upgrade(TAG, extra={"LEONAID_STACK_LOCK_BUSY": "skip"})
+        self.assertEqual(skipped.returncode, 0, skipped.stdout + skipped.stderr)
+        self.assertIn("skipping this run", skipped.stdout)
+        self.assertEqual(self.head(), self.installed)
+        self.assertFalse((self.releases / TAG).exists())
+
+    def test_the_lock_is_held_across_the_reexec(self) -> None:
+        # The release's leonaid (after the checkout) must not wait for or
+        # lose the lock of the leonaid that re-executed it.
+        result = self.upgrade(TAG)
+        output = result.stdout + result.stderr
+        self.assertIn("upgrade: phase: pre-checks", output)
+        self.assertNotIn("holds", output)
+
+    def test_a_failed_upgrade_blocks_until_it_is_cleared(self) -> None:
+        marker = self.tmp / "upgrade-failed"
+        marker.write_text("recovery manifest: /x/pre-upgrade.json\n")
+        result = self.upgrade(TAG)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("an earlier upgrade failed", result.stderr)
+        self.assertIn("recovery manifest: /x/pre-upgrade.json", result.stderr)
+        self.assertIn("--clear-failed", result.stderr)
+        self.assertEqual(self.head(), self.installed)
+        self.assertFalse((self.releases / TAG).exists())
+        cleared = self.upgrade("--clear-failed")
+        self.assertEqual(cleared.returncode, 0, cleared.stdout + cleared.stderr)
+        self.assertIn("the failure marker is cleared", cleared.stdout)
+        self.assertFalse(marker.exists())
+
     def test_edge_channel_checks_out_the_main_commit(self) -> None:
+        self.opt_in_to_edge()
         version = self.publish_edge(self.release_commit)
         result = self.upgrade("--channel", "edge")
         output = result.stdout + result.stderr
@@ -286,6 +365,7 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertEqual(before.read_text(), self.original_env)
 
     def test_edge_channel_does_nothing_when_installed(self) -> None:
+        self.opt_in_to_edge()
         version = self.publish_edge(self.release_commit)
         self.releases.mkdir()
         (self.releases / "installed-release").write_text(
@@ -298,6 +378,7 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertEqual(self.env_file.read_text(), self.original_env)
 
     def test_edge_channel_refuses_an_unknown_commit(self) -> None:
+        self.opt_in_to_edge()
         self.publish_edge("f" * 40)
         result = self.upgrade("--channel", "edge")
         self.assertNotEqual(result.returncode, 0)

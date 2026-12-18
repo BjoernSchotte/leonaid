@@ -36,6 +36,7 @@ ALLOWED = {
             "IOSchedulingClass",
             "IOSchedulingPriority",
             "TimeoutStartSec",
+            "Environment",
             "ExecCondition",
             "ExecStart",
         },
@@ -306,10 +307,15 @@ def check_auto_upgrade(root: Path) -> None:
         "/etc/leonaid/upgrade.env",
     ]:
         raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --channel edge")
+    # Production never follows main: only an explicit opt-in starts a run.
     if settings.get("ExecCondition") != (
-        "/bin/sh -c '! systemctl is-active --quiet leonaid-backup.service'"
+        """/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'"""
     ):
-        raise UnitError(f"{name} must skip while leonaid-backup.service runs")
+        raise UnitError(f"{name} must run only with LEONAID_UPGRADE_CHANNEL=edge")
+    if "LEONAID_UPGRADE_CHANNEL" in environment:
+        raise UnitError("upgrade.env.example must not opt in to the edge channel")
+    if settings.get("Environment") != "LEONAID_STACK_LOCK_BUSY=skip":
+        raise UnitError(f"{name} must skip quietly while the stack lock is held")
     timer = parse_unit(directory / "leonaid-auto-upgrade.timer", "timer")
     schedule = timer.get("Timer", {})
     if schedule.get("Unit") != name:
@@ -356,6 +362,8 @@ def check(root: Path) -> None:
     # into containers from the Docker daemon; the allowlist keeps them out.
     if time_span(settings["TimeoutStartSec"]) < timedelta(hours=1):
         raise UnitError("TimeoutStartSec is too short for a full backup")
+    if settings.get("Environment") != "LEONAID_STACK_LOCK_BUSY=skip":
+        raise UnitError("leonaid-backup.service must skip quietly while locked")
 
     command = shlex.split(settings["ExecStart"])
     if command[:3] != ["/bin/sh", "-eu", "-c"] or len(command) != 4:
@@ -547,10 +555,25 @@ def main() -> None:
             "\nPersistent=false\n",
             "\nPersistent=true\n",
         ),
-        "auto-upgrade during the backup": (
+        "auto-upgrade without the opt-in": (
             "leonaid-auto-upgrade.service",
-            "ExecCondition=/bin/sh -c '! systemctl is-active --quiet leonaid-backup.service'\n",
+            """ExecCondition=/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'\n""",
             "",
+        ),
+        "auto-upgrade fails while locked": (
+            "leonaid-auto-upgrade.service",
+            "Environment=LEONAID_STACK_LOCK_BUSY=skip\n",
+            "",
+        ),
+        "backup fails while locked": (
+            "leonaid-backup.service",
+            "Environment=LEONAID_STACK_LOCK_BUSY=skip\n",
+            "",
+        ),
+        "example opts in to edge": (
+            "upgrade.env.example",
+            "LEONAID_CHECKOUT=/opt/leonaid",
+            "LEONAID_CHECKOUT=/opt/leonaid\nLEONAID_UPGRADE_CHANNEL=/edge",
         ),
         "hourly auto-upgrade": (
             "leonaid-auto-upgrade.timer",

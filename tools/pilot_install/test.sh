@@ -43,6 +43,9 @@ admin_port=$3
 # Twenty admin port of the CMS restore drill's target project.
 restore_admin_port=$4
 workspace=$(mktemp -d)
+# backup, upgrade and restore share one lock (default /var/lib/leonaid).
+LEONAID_STACK_LOCK="$workspace/stack.lock"
+export LEONAID_STACK_LOCK
 mkdir -p "$workspace/evidence" "$workspace/session" "$root/.artifacts"
 overlay_directory=$(mktemp -d "$root/.artifacts/pilot-install.XXXXXX")
 overlay="$overlay_directory/overlay.yml"

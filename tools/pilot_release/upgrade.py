@@ -194,18 +194,23 @@ def compose_targets(configuration: dict[str, object]) -> dict[str, str]:
 
 
 def plan(states: dict[str, tuple[str, str]]) -> dict[str, bool]:
-    """Map component -> changed. Unknown or missing ids count as changed."""
+    """Map component -> changed.
+
+    A component none of whose services is in the stack (no CMS) has nothing
+    to migrate. Otherwise every one of its services decides: a service
+    without a state line, an unknown id or a different id counts as changed.
+    """
 
     result: dict[str, bool] = {}
     for component, names in COMPONENTS.items():
-        present = [name for name in names if name in states]
-        if not present:
-            # Not part of this stack (e.g. no CMS): nothing to migrate.
+        if not any(name in states for name in names):
             result[component] = False
             continue
         result[component] = any(
-            installed == UNKNOWN or target == UNKNOWN or installed != target
-            for installed, target in (states[name] for name in present)
+            name not in states
+            or UNKNOWN in states[name]
+            or states[name][0] != states[name][1]
+            for name in names
         )
     return result
 

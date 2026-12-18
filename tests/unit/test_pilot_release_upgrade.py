@@ -194,6 +194,15 @@ def test_plan_without_a_component_has_nothing_to_migrate() -> None:
     assert plan(parse_states("rustfs sha256:r sha256:r\n"))["cms"] is False
 
 
+def test_plan_treats_a_missing_service_line_as_changed() -> None:
+    states = parse_states(
+        "twenty-server sha256:t sha256:t\n"
+        "twenty-worker sha256:t sha256:t\n"
+        "twenty-postgres sha256:pg sha256:pg\n"
+    )
+    assert plan(states)["twenty"] is True
+
+
 def test_parse_states_refuses_malformed_lines() -> None:
     with pytest.raises(UpgradeError):
         parse_states("api sha256:a\n")

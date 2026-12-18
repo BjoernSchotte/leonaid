@@ -39,6 +39,9 @@ restore_admin_port=$6
 export LEONAID_PILOT_TEST_HTTP_PORT="$http_port"
 export LEONAID_PILOT_TEST_HTTPS_PORT="$https_port"
 workspace=$(mktemp -d)
+# backup, upgrade and restore share one lock (default /var/lib/leonaid).
+LEONAID_STACK_LOCK="$workspace/stack.lock"
+export LEONAID_STACK_LOCK
 manifest_proof_directory=$(mktemp -d)
 config="$workspace/compose.json"
 env_file="$workspace/production.env"
@@ -971,6 +974,45 @@ if printf '%s' "$unknown_schema_output" | grep -Fq "maintenance"; then
   echo "pilot-deployment-test: ERROR: the refused upgrade touched maintenance mode" >&2
   exit 1
 fi
+# One operation at a time: an upgrade refuses while another holds the lock.
+: >>"$LEONAID_STACK_LOCK"
+exec 8<"$LEONAID_STACK_LOCK"
+flock -n 8
+set +e
+locked_output=$(upgrade_operator 2>&1)
+locked_status=$?
+set -e
+exec 8<&-
+[ "$locked_status" -eq 75 ] &&
+  printf '%s' "$locked_output" | grep -Fq "BLOCKED: another backup, upgrade or restore holds" || {
+  printf '%s\n' "$locked_output" | tail -n 20 >&2
+  echo "pilot-deployment-test: ERROR: an upgrade ran while the stack lock was held" >&2
+  exit 1
+}
+# A failed upgrade's marker stops every upgrade until the operator clears it.
+failed_marker="$(dirname -- "$backup_manifest")/upgrade-failed"
+echo "recovery manifest: /nonexistent/pre-upgrade.json" >"$failed_marker"
+set +e
+marker_output=$(upgrade_operator 2>&1)
+marker_status=$?
+set -e
+[ "$marker_status" -ne 0 ] &&
+  printf '%s' "$marker_output" | grep -Fq "upgrade: BLOCKED: an earlier upgrade failed" || {
+  printf '%s\n' "$marker_output" | tail -n 20 >&2
+  echo "pilot-deployment-test: ERROR: an upgrade ran over a failed one" >&2
+  exit 1
+}
+"$root/leonaid" upgrade --clear-failed --backup-manifest "$backup_manifest" \
+  --config /nonexistent-upgrade.env 2>/dev/null && {
+  echo "pilot-deployment-test: ERROR: a missing --config was accepted" >&2
+  exit 1
+}
+"$root/leonaid" upgrade --clear-failed --backup-manifest "$backup_manifest" |
+  grep -Fq "upgrade: OK: the failure marker is cleared"
+[ ! -e "$failed_marker" ] || {
+  echo "pilot-deployment-test: ERROR: --clear-failed left the marker" >&2
+  exit 1
+}
 upgrade_output=$(upgrade_operator 2>&1) || {
   printf '%s\n' "$upgrade_output" | tail -n 40 >&2
   echo "pilot-deployment-test: ERROR: the operator upgrade failed" >&2

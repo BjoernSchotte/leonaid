@@ -19,7 +19,13 @@ migration, restore, systemd units); one file keeps all of them correct. The
 staging pull model is `infra/pilot/systemd/leonaid-auto-upgrade.timer`:
 `upgrade --channel edge` every five minutes follows the `edge` pre-release
 (build of the newest `main` commit) and is a no-op while that commit is
-installed.
+installed. Safety rails (2026-12-18): the edge channel needs
+`LEONAID_UPGRADE_CHANNEL=edge` in `upgrade.env` and never goes back to an
+older commit; backup, upgrade and restore share one `flock`
+(`/var/lib/leonaid/stack.lock`); a failure after maintenance-on writes
+`upgrade-failed` next to the backup manifest and every upgrade refuses until
+`./leonaid upgrade --clear-failed`; the recovery point carries the restic tag
+`pre-upgrade`, which the nightly retention keeps.
 
 ## 1. Context and terms
 

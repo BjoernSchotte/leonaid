@@ -4,8 +4,8 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 11
-reviewedRevision: 11
+contentRevision: 12
+reviewedRevision: 12
 verifiedAgainst: f2eec43d51bcf02654ae220cba8e9ccd6530befe
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -118,16 +118,24 @@ The command:
    first.
 5. Change plan: it compares the image of every running service with the new
    one. Twenty with unchanged images keeps running and is not migrated; an
-   unchanged RustFS is not recreated; an unchanged campaign site keeps its
-   traffic and skips the CMS migration. Whatever it cannot compare counts as
-   changed. `--full` takes every step anyway.
+   unchanged RustFS is not recreated; an unchanged campaign site skips the CMS
+   migration. Whatever it cannot compare counts as changed. `--full` takes
+   every step anyway.
 6. Encrypted backup with a structural `restic check`. If it fails, the
    upgrade stops. A copy of the backup manifest (`….pre-upgrade-<time>.json`)
-   is kept; later nightly backups do not overwrite it. The nightly backup
-   still reads all data back (`restic check --read-data`) and prunes.
-7. Maintenance mode (the Core worker stops, Twenty only when it changes),
-   migrations, start (Compose recreates only changed services), health check,
-   maintenance off, final doctor.
+   is kept; later nightly backups do not overwrite it. The snapshot carries
+   the restic tag `pre-upgrade`: the nightly retention keeps the newest three
+   of those and all of the last 30 days. The nightly backup still reads all
+   data back (`restic check --read-data`) and prunes.
+7. Maintenance mode (the Core worker stops, Twenty only when it changes) and
+   closed CMS traffic, migrations, start (Compose recreates only changed
+   services), CMS traffic open again, health check, maintenance off, final
+   doctor.
+
+Trade-off of the change plan: an unchanged Twenty keeps running during the
+upgrade, so CRM edits stay possible after the recovery point. If the upgrade
+fails and you restore that recovery point, those edits (a few minutes at most)
+are lost. Use `--full` when nobody may edit the CRM during the upgrade.
 
 Every phase starts with a time stamp (`[14:02:31] upgrade: phase: backup`),
 and the end lists how long each phase took.
@@ -136,10 +144,17 @@ and the end lists how long each phase took.
 nothing when it is installed already. `./leonaid upgrade --channel edge`
 takes the build of the newest `main` commit (the `edge` pre-release; its
 version is `edge-<shortsha>`) and checks out that commit, which must be on
-`main`; it is meant for staging. Production stays on explicit versions. The long form with
+`main` and descend from the installed commit (no downgrade). It refuses
+unless `/etc/leonaid/upgrade.env` contains `LEONAID_UPGRADE_CHANNEL=edge`, which
+only a staging host sets. Production stays on explicit versions. The long form with
 `--release-manifest` still works for a checkout that you switched yourself:
 then copy the pin lines of `release-images.env` into the environment file
 first.
+
+Backup, upgrade and restore never run at the same time on one host: they
+share the lock `/var/lib/leonaid/stack.lock` (another path with
+`LEONAID_STACK_LOCK`). A command started by hand while another holds it stops
+with exit code 75; the systemd timers skip their run quietly.
 
 ### The first upgrade from a version without this command
 
@@ -163,12 +178,14 @@ the register.
 A staging host can follow `main` by itself, as an image updater does:
 `leonaid-auto-upgrade.timer` runs `./leonaid upgrade --channel edge` every
 five minutes. When the newest edge build is installed already, it only
-downloads four small files and stops. While the nightly backup runs, the run
-is skipped. To follow released versions only, change the unit's command to
-`upgrade --latest`. A
-failure leaves maintenance mode on, like a failed upgrade by hand; the
-journal (`journalctl -u leonaid-auto-upgrade`) names the restore command.
-Never enable the timer on a production host.
+downloads four small files and stops. While a backup or restore holds the
+lock, the run is skipped. The unit runs only when `/etc/leonaid/upgrade.env`
+contains `LEONAID_UPGRADE_CHANNEL=edge`. To follow released versions only,
+change the unit's command to `upgrade --latest`. A failure leaves maintenance
+mode on, like a failed upgrade by hand, and every later run refuses until you
+clear the failure (see "Roll back"); the journal
+(`journalctl -u leonaid-auto-upgrade`) names the restore command. Never
+enable the timer on a production host.
 
 On the staging host, as root:
 
@@ -176,7 +193,8 @@ On the staging host, as root:
 cp /opt/leonaid/infra/pilot/systemd/leonaid-auto-upgrade.* /etc/systemd/system/
 install -o leonaid -g leonaid -m 0600 \
   /opt/leonaid/infra/pilot/systemd/upgrade.env.example /etc/leonaid/upgrade.env
-# adjust the paths in /etc/leonaid/upgrade.env (staging env file)
+# in /etc/leonaid/upgrade.env: point LEONAID_ENV_FILE at the staging env
+# file (e.g. /etc/leonaid/staging.env) and add LEONAID_UPGRADE_CHANNEL=edge
 systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
 ```
 
@@ -187,10 +205,21 @@ The account `leonaid` must own `/opt/leonaid` and
 
 If an upgrade fails after the backup, maintenance mode stays on and the
 command prints the kept manifest copy and the complete `./leonaid
-pilot-restore` command. Either fix the cause and run the same upgrade again
-(every step is repeatable), or go back to that backup. The image pins of the
-previous version are in `/var/lib/leonaid/releases/<version>/operator.env.before`;
-use that file for the environment of the restored project.
+pilot-restore` command. It also writes
+`/var/lib/leonaid/evidence/upgrade-failed` (next to the backup manifest) with
+the same two lines. While that file exists or maintenance mode is on, every
+upgrade refuses, the staging timer too, so nothing upgrades again and again
+over a broken installation. Either fix the cause or go back to that backup.
+Then clear the failure and, after a fix, run the same upgrade again (every
+step is repeatable):
+
+```sh
+./leonaid upgrade --clear-failed   # or: rm /var/lib/leonaid/evidence/upgrade-failed
+```
+
+The image pins of the previous version are in
+`/var/lib/leonaid/releases/<version>/operator.env.before`; use that file for
+the environment of the restored project.
 
 After the first schema write, rollback means restore. Never start an older
 image against a forward-migrated database. Keep writes blocked, stop the
