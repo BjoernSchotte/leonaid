@@ -1,3 +1,4 @@
+// Leitsystem shell: routing, session and the top-level layout of the web app.
 import { useQuery } from "@tanstack/react-query";
 import {
   SignOutWarning,
