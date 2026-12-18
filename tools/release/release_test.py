@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
-from tools.release import build_images, image_inputs, promote  # noqa: E402
+from tools.release import build_images, image_inputs, promote, provenance  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     ReleaseAssetError,
     image_pins,
@@ -361,6 +361,35 @@ class FakeRegistry:
         self.tags[target] = source.split("@", 1)[1]
 
 
+class Attested:
+    """What main's Build job attested: (repository, digest, key) triples."""
+
+    def __init__(self, subjects: object = ()) -> None:
+        self.subjects: set[tuple[str, str, str]] = set(subjects)  # type: ignore[call-overload]
+        self.checked: list[tuple[str, str, str]] = []
+
+    def verify(self, repository: str, digest: str, key: str) -> str | None:
+        self.checked.append((repository, digest, key))
+        if (repository, digest, key) in self.subjects:
+            return None
+        return "no attestation by main's Build job"
+
+    @classmethod
+    def tags(cls, registry: FakeRegistry) -> "Attested":
+        """Every inputs-<hash> tag of REGISTRY as if main had built it."""
+        return cls(
+            (reference.rsplit(":", 1)[0], digest, reference.rsplit(":", 1)[1])
+            for reference, digest in registry.tags.items()
+            if ":inputs-" in reference
+        )
+
+    def sign(self, predicate_file: Path) -> None:
+        """The attest job: sign what build_images.py --attest wrote."""
+        text = predicate_file.read_text(encoding="utf-8")
+        for image in json.loads(text)["images"] if text else []:
+            self.subjects.add((image["repository"], image["digest"], image["key"]))
+
+
 def bake_print(names: tuple[str, ...]) -> dict[str, object]:
     """The shape of `docker buildx bake --print` for the release file."""
     return {
@@ -423,11 +452,17 @@ class PromoteTest(unittest.TestCase):
         tags = {f"{REPOSITORY}/{name}:{SOURCE}": SOURCE_DIGEST for name in self.names}
         return FakeRegistry({**tags, **extra})
 
+    def provenance(self) -> Attested:
+        return Attested(
+            (f"{REPOSITORY}/{name}", SOURCE_DIGEST, SOURCE) for name in self.names
+        )
+
     def run_promote(self, registry: FakeRegistry, **options: object) -> dict[str, str]:
         return promote.promote(
             self.images(),
             registry,
             sources=sources(self.names),
+            provenance=self.provenance(),
             commit=COMMIT,
             version="2026.11.1",
             log=lambda _: None,
@@ -495,6 +530,7 @@ class PromoteTest(unittest.TestCase):
             self.images(),
             registry,
             sources=sources(self.names),
+            provenance=self.provenance(),
             commit=COMMIT,
             version="edge-aaaaaaa",
             tag="main",
@@ -514,6 +550,7 @@ class PromoteTest(unittest.TestCase):
                 self.images(),
                 self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST}),
                 sources=sources(self.names),
+                provenance=self.provenance(),
                 commit=COMMIT,
                 version="edge-aaaaaaa",
                 tag="main",
@@ -524,6 +561,7 @@ class PromoteTest(unittest.TestCase):
                 self.images(),
                 self.pushed(),
                 sources=sources(self.names),
+                provenance=self.provenance(),
                 commit=COMMIT,
                 version="edge-bbbbbbb",
             )
@@ -538,6 +576,46 @@ class PromoteTest(unittest.TestCase):
         with self.assertRaisesRegex(ReleaseAssetError, "reads back"):
             self.run_promote(registry)
 
+    def test_refuses_unattested_digests_before_any_tag(self) -> None:
+        registry = self.pushed()
+        attested = self.provenance()
+        attested.subjects.discard((f"{REPOSITORY}/core", SOURCE_DIGEST, SOURCE))
+        for options in ({}, {"move": True, "tag": "main", "version": "edge-aaaaaaa"}):
+            with self.subTest(options=options):
+                with self.assertRaisesRegex(
+                    ReleaseAssetError,
+                    f"did not attest .*{REPOSITORY}/core@{SOURCE_DIGEST} \\({SOURCE}\\)",
+                ):
+                    promote.promote(
+                        self.images(),
+                        registry,
+                        sources=sources(self.names),
+                        provenance=attested,
+                        commit=COMMIT,
+                        version=str(options.get("version", "2026.11.1")),
+                        tag=options.get("tag"),  # type: ignore[arg-type]
+                        move=bool(options.get("move")),
+                        log=lambda _: None,
+                    )
+                self.assertEqual(registry.created, [])
+        # Attested under another key (an older main image retagged) fails too.
+        other = Attested(
+            (f"{REPOSITORY}/{name}", SOURCE_DIGEST, "inputs-" + "0" * 40)
+            for name in self.names
+        )
+        with self.assertRaisesRegex(ReleaseAssetError, "did not attest"):
+            promote.resolve(self.images(), registry, sources(self.names), other)
+
+    def test_resolve_verifies_every_image(self) -> None:
+        attested = self.provenance()
+        promote.resolve(self.images(), self.pushed(), sources(self.names), attested)
+        self.assertEqual(
+            sorted(attested.checked),
+            sorted(
+                (f"{REPOSITORY}/{name}", SOURCE_DIGEST, SOURCE) for name in self.names
+            ),
+        )
+
     def test_rejects_malformed_version_or_commit(self) -> None:
         for version, commit, message in (
             ("v2026.11.1", COMMIT, "neither CalVer"),
@@ -550,6 +628,7 @@ class PromoteTest(unittest.TestCase):
                         self.images(),
                         self.pushed(),
                         sources=sources(self.names),
+                        provenance=self.provenance(),
                         commit=commit,
                         version=version,
                     )
@@ -597,13 +676,18 @@ class PromoteTest(unittest.TestCase):
                 "--output",
                 str(output),
             ]
-            self.assertEqual(promote.main(arguments, self.keyed(repository, commit)), 0)
+            registry = self.keyed(repository, commit)
+            self.assertEqual(
+                promote.main(arguments, registry, Attested.tags(registry)), 0
+            )
             self.assertIn(
                 f"LEONAID_CORE_IMAGE={REPOSITORY}/core:2026.11.1@{SOURCE_DIGEST}\n",
                 output.read_text(encoding="utf-8"),
             )
             empty = FakeRegistry({})
-            self.assertEqual(promote.main(arguments, empty), 1)
+            self.assertEqual(promote.main(arguments, empty, Attested()), 1)
+            # Pushed under the key but not attested (a pull request build).
+            self.assertEqual(promote.main(arguments, registry, Attested()), 1)
 
     def test_promotes_only_the_digests_the_vulnerability_gate_scanned(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -625,7 +709,9 @@ class PromoteTest(unittest.TestCase):
             registry = self.keyed(repository, commit)
             self.assertEqual(
                 promote.main(
-                    [*common, "--resolve", "--output", str(scanned)], registry
+                    [*common, "--resolve", "--output", str(scanned)],
+                    registry,
+                    Attested.tags(registry),
                 ),
                 0,
             )
@@ -643,9 +729,11 @@ class PromoteTest(unittest.TestCase):
                     for reference, digest in registry.tags.items()
                 }
             )
-            self.assertEqual(promote.main(release, moved), 1)
+            self.assertEqual(promote.main(release, moved, Attested.tags(moved)), 1)
             self.assertEqual(moved.created, [])
-            self.assertEqual(promote.main(release, registry), 0)
+            self.assertEqual(
+                promote.main(release, registry, Attested.tags(registry)), 0
+            )
             self.assertEqual(len(registry.created), 2)
 
 
@@ -664,45 +752,121 @@ class BuildImagesTest(unittest.TestCase):
 
         return calls, build
 
-    def test_reuses_existing_input_tags_and_builds_only_the_missing(self) -> None:
-        registry = FakeRegistry({f"{REPOSITORY}/core:{SOURCE}": OTHER_DIGEST})
-        calls, build = self.builder(SOURCE_DIGEST)
-        digests = build_images.ensure(
-            self.images(), registry, sources(self.names), build, log=lambda _: None
+    def ensure(
+        self,
+        registry: FakeRegistry,
+        build: build_images.Builder,
+        attested: Attested,
+        untrusted: bool = False,
+        log: list[str] | None = None,
+    ) -> tuple[dict[str, str], list[str]]:
+        lines = log if log is not None else []
+        return build_images.ensure(
+            self.images(),
+            registry,
+            sources(self.names),
+            build,
+            attested,
+            log=lines.append,
+            untrusted=untrusted,
         )
+
+    def test_reuses_attested_input_tags_and_builds_only_the_missing(self) -> None:
+        registry = FakeRegistry({f"{REPOSITORY}/core:{SOURCE}": OTHER_DIGEST})
+        attested = Attested({(f"{REPOSITORY}/core", OTHER_DIGEST, SOURCE)})
+        calls, build = self.builder(SOURCE_DIGEST)
+        digests, built = self.ensure(registry, build, attested)
         self.assertEqual(calls, [["web", "proxy"]])
+        self.assertEqual(built, ["web", "proxy"])
         self.assertEqual(
             digests,
             {"core": OTHER_DIGEST, "web": SOURCE_DIGEST, "proxy": SOURCE_DIGEST},
         )
         self.assertEqual(registry.tags[f"{REPOSITORY}/core:{SOURCE}"], OTHER_DIGEST)
-        # A second run with the same inputs builds nothing.
+        # Once the attest job signed them, the same inputs build nothing.
+        for name in built:
+            attested.subjects.add((f"{REPOSITORY}/{name}", SOURCE_DIGEST, SOURCE))
         calls, build = self.builder(SOURCE_DIGEST)
-        again = build_images.ensure(
-            self.images(), registry, sources(self.names), build, log=lambda _: None
-        )
-        self.assertEqual((calls, again), ([], digests))
+        self.assertEqual(self.ensure(registry, build, attested), (digests, []))
+        self.assertEqual(calls, [])
 
-    def test_a_tag_another_run_set_meanwhile_is_kept_and_used(self) -> None:
+    def test_main_rebuilds_and_replaces_an_unattested_input_tag(self) -> None:
+        # A pull request build pushed web under main's key.
+        registry = FakeRegistry({f"{REPOSITORY}/web:{SOURCE}": OTHER_DIGEST})
+        attested = Attested(
+            (f"{REPOSITORY}/{name}", OTHER_DIGEST, SOURCE) for name in ("core", "proxy")
+        )
+        registry.tags[f"{REPOSITORY}/core:{SOURCE}"] = OTHER_DIGEST
+        registry.tags[f"{REPOSITORY}/proxy:{SOURCE}"] = OTHER_DIGEST
+        calls, build = self.builder(SOURCE_DIGEST)
+        log: list[str] = []
+        digests, built = self.ensure(registry, build, attested, log=log)
+        self.assertEqual((calls, built), ([["web"]], ["web"]))
+        self.assertEqual(digests["web"], SOURCE_DIGEST)
+        self.assertEqual(registry.tags[f"{REPOSITORY}/web:{SOURCE}"], SOURCE_DIGEST)
+        warnings = [line for line in log if line.startswith("::warning")]
+        self.assertTrue(warnings)
+        self.assertIn(f"{REPOSITORY}/web:{SOURCE} = {OTHER_DIGEST}", warnings[0])
+
+    def test_main_keeps_an_attested_tag_a_concurrent_main_run_set(self) -> None:
         registry = FakeRegistry({})
+        attested = Attested({(f"{REPOSITORY}/web", OTHER_DIGEST, SOURCE)})
 
         def build(names: list[str]) -> dict[str, str]:
-            # A concurrent run tags web while this one builds.
+            # A concurrent main run tags web while this one builds.
             registry.tags[f"{REPOSITORY}/web:{SOURCE}"] = OTHER_DIGEST
             return {name: SOURCE_DIGEST for name in names}
 
-        digests = build_images.ensure(
-            self.images(), registry, sources(self.names), build, log=lambda _: None
-        )
+        digests, built = self.ensure(registry, build, attested)
         self.assertEqual(digests["web"], OTHER_DIGEST)
         self.assertEqual(digests["core"], SOURCE_DIGEST)
+        self.assertNotIn("web", built)
         self.assertNotIn(f"{REPOSITORY}/web:{SOURCE}", registry.created)
+
+    def test_main_replaces_an_unattested_tag_pushed_while_it_builds(self) -> None:
+        registry = FakeRegistry({})
+
+        def build(names: list[str]) -> dict[str, str]:
+            registry.tags[f"{REPOSITORY}/web:{SOURCE}"] = OTHER_DIGEST
+            return {name: SOURCE_DIGEST for name in names}
+
+        digests, built = self.ensure(registry, build, Attested())
+        self.assertEqual(digests["web"], SOURCE_DIGEST)
+        self.assertIn("web", built)
+        self.assertEqual(registry.tags[f"{REPOSITORY}/web:{SOURCE}"], SOURCE_DIGEST)
+
+    def test_untrusted_build_ignores_unattested_main_tags_and_never_writes_them(
+        self,
+    ) -> None:
+        registry = FakeRegistry(
+            {
+                f"{REPOSITORY}/core:{SOURCE}": OTHER_DIGEST,
+                f"{REPOSITORY}/web:{SOURCE}": OTHER_DIGEST,
+            }
+        )
+        attested = Attested({(f"{REPOSITORY}/core", OTHER_DIGEST, SOURCE)})
+        calls, build = self.builder(SOURCE_DIGEST)
+        digests, built = self.ensure(registry, build, attested, untrusted=True)
+        self.assertEqual(calls, [["web", "proxy"]])
+        self.assertEqual(built, [])
+        self.assertEqual(digests["core"], OTHER_DIGEST)
+        self.assertEqual(digests["web"], SOURCE_DIGEST)
+        self.assertEqual(
+            sorted(registry.created),
+            sorted(f"{REPOSITORY}/{name}:branch-{SOURCE}" for name in ("web", "proxy")),
+        )
+        self.assertEqual(registry.tags[f"{REPOSITORY}/web:{SOURCE}"], OTHER_DIGEST)
+        # The branch's own image of the key is reused on its next run.
+        calls, build = self.builder(SOURCE_DIGEST)
+        self.ensure(registry, build, attested, untrusted=True)
+        self.assertEqual(calls, [])
 
     def test_cli_builds_only_images_whose_inputs_changed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             repository = ImageRepository(Path(directory), self.names)
             bake = Path(directory) / "bake.json"
             bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
+            predicate = Path(directory) / "attest.json"
             arguments = [
                 "--file",
                 "unused.hcl",
@@ -713,12 +877,16 @@ class BuildImagesTest(unittest.TestCase):
                 "--metadata",
                 str(Path(directory) / "metadata.json"),
             ]
+            trusted = [*arguments, "--attest", str(predicate)]
+            attested = Attested()
             # A pull request's build pushes tags main and the release never
             # resolve; it does not satisfy the trusted build below.
             untrusted = FakeRegistry({})
             calls, build = self.builder(OTHER_DIGEST)
             with contextlib.redirect_stdout(io.StringIO()):
-                code = build_images.main([*arguments, "--untrusted"], untrusted, build)
+                code = build_images.main(
+                    [*arguments, "--untrusted"], untrusted, build, attested
+                )
             self.assertEqual(code, 0)
             self.assertTrue(
                 all(":branch-inputs-" in reference for reference in untrusted.created)
@@ -727,9 +895,22 @@ class BuildImagesTest(unittest.TestCase):
             calls, build = self.builder(SOURCE_DIGEST)
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                code = build_images.main(arguments, registry, build)
+                code = build_images.main(trusted, registry, build, attested)
             self.assertEqual(code, 0)
             self.assertEqual(calls, [list(self.names)])
+            statement = json.loads(predicate.read_text(encoding="utf-8"))
+            self.assertEqual(
+                statement["commit"], git(repository.path, "rev-parse", "HEAD")
+            )
+            self.assertEqual(
+                [(image["name"], image["digest"]) for image in statement["images"]],
+                [(name, SOURCE_DIGEST) for name in self.names],
+            )
+            self.assertTrue(
+                all(image["key"].startswith("inputs-") for image in statement["images"])
+            )
+            # Unsigned, the next main build would rebuild everything.
+            attested.sign(predicate)
             self.assertEqual(
                 output.getvalue().split(),
                 [f"{name}={REPOSITORY}/{name}@{SOURCE_DIGEST}" for name in self.names],
@@ -746,14 +927,20 @@ class BuildImagesTest(unittest.TestCase):
             repository.commit()
             calls, build = self.builder(OTHER_DIGEST)
             with contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(build_images.main(arguments, registry, build), 0)
+                self.assertEqual(
+                    build_images.main(trusted, registry, build, attested), 0
+                )
             self.assertEqual(calls, [])
+            self.assertEqual(predicate.read_text(encoding="utf-8"), "")
             repository.write("web/main.txt", "changed")
             repository.commit()
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                self.assertEqual(build_images.main(arguments, registry, build), 0)
+                self.assertEqual(
+                    build_images.main(trusted, registry, build, attested), 0
+                )
             self.assertEqual(calls, [["web"]])
+            attested.sign(predicate)
             self.assertIn(f"web={REPOSITORY}/web@{OTHER_DIGEST}", output.getvalue())
             self.assertIn(f"core={REPOSITORY}/core@{SOURCE_DIGEST}", output.getvalue())
             # A pull request of the same content reads main's images and
@@ -761,7 +948,9 @@ class BuildImagesTest(unittest.TestCase):
             created = list(registry.created)
             calls, build = self.builder(OTHER_DIGEST)
             with contextlib.redirect_stdout(io.StringIO()):
-                code = build_images.main([*arguments, "--untrusted"], registry, build)
+                code = build_images.main(
+                    [*arguments, "--untrusted"], registry, build, attested
+                )
             self.assertEqual(code, 0)
             self.assertEqual(calls, [])
             self.assertEqual(registry.created, created)
@@ -771,7 +960,107 @@ class BuildImagesTest(unittest.TestCase):
 
             repository.write("core/main.txt", "changed")
             repository.commit()
-            self.assertEqual(build_images.main(arguments, registry, broken), 1)
+            self.assertEqual(build_images.main(trusted, registry, broken, attested), 1)
+
+
+class GitHubAttestationsTest(unittest.TestCase):
+    """provenance.GitHubAttestations against a gh that answers like gh 2.85."""
+
+    image = f"{REPOSITORY}/core"
+
+    def gh(
+        self,
+        images: list[dict[str, str]],
+        code: int = 0,
+        stderr: str = "",
+        predicate_type: str = provenance.PREDICATE_TYPE,
+    ) -> tuple[list[list[str]], provenance.Runner]:
+        calls: list[list[str]] = []
+        output = [
+            {
+                "attestation": {},
+                "verificationResult": {
+                    "statement": {
+                        "_type": "https://in-toto.io/Statement/v1",
+                        "subject": [
+                            {
+                                "name": image["repository"],
+                                "digest": {"sha256": "b" * 64},
+                            }
+                            for image in images
+                        ],
+                        "predicateType": predicate_type,
+                        "predicate": provenance.predicate(
+                            COMMIT,
+                            [
+                                (i["name"], i["repository"], i["digest"], i["key"])
+                                for i in images
+                            ],
+                        ),
+                    }
+                },
+            }
+        ]
+
+        def run(arguments: list[str]) -> subprocess.CompletedProcess[str]:
+            calls.append(arguments)
+            stdout = json.dumps(output) if code == 0 else ""
+            return subprocess.CompletedProcess(arguments, code, stdout, stderr)
+
+        return calls, run
+
+    def entry(self, key: str = SOURCE, digest: str = SOURCE_DIGEST) -> dict[str, str]:
+        return {"name": "core", "repository": self.image, "digest": digest, "key": key}
+
+    def test_verifies_main_signer_and_the_key(self) -> None:
+        calls, run = self.gh([self.entry()])
+        checker = provenance.GitHubAttestations("BjoernSchotte/leonaid", run)
+        self.assertIsNone(checker.verify(self.image, SOURCE_DIGEST, SOURCE))
+        command = calls[0]
+        self.assertEqual(
+            command[:4],
+            ["gh", "attestation", "verify", f"oci://{self.image}@{SOURCE_DIGEST}"],
+        )
+        for flag, value in (
+            ("--repo", "BjoernSchotte/leonaid"),
+            ("--signer-workflow", "BjoernSchotte/leonaid/.github/workflows/ci.yml"),
+            ("--source-ref", "refs/heads/main"),
+            ("--predicate-type", provenance.PREDICATE_TYPE),
+            ("--format", "json"),
+        ):
+            self.assertEqual(command[command.index(flag) + 1], value)
+        self.assertIn("--deny-self-hosted-runners", command)
+
+    def test_refuses_another_key_digest_or_predicate(self) -> None:
+        for images, predicate_type in (
+            ([self.entry(key="inputs-" + "0" * 40)], provenance.PREDICATE_TYPE),
+            ([self.entry(digest=OTHER_DIGEST)], provenance.PREDICATE_TYPE),
+            ([self.entry()], "https://slsa.dev/provenance/v1"),
+        ):
+            with self.subTest(images=images, predicate_type=predicate_type):
+                _, run = self.gh(images, predicate_type=predicate_type)
+                checker = provenance.GitHubAttestations("o/r", run)
+                problem = checker.verify(self.image, SOURCE_DIGEST, SOURCE)
+                self.assertIsNotNone(problem)
+
+    def test_a_failed_gh_verification_is_reported(self) -> None:
+        _, run = self.gh([], 1, "Error: no attestations found\n")
+        problem = provenance.GitHubAttestations("o/r", run).verify(
+            self.image, SOURCE_DIGEST, SOURCE
+        )
+        self.assertEqual(
+            problem, "no attestation by main's Build job (Error: no attestations found)"
+        )
+
+    def test_needs_the_repository(self) -> None:
+        environment = dict(os.environ)
+        os.environ.pop("GITHUB_REPOSITORY", None)
+        try:
+            with self.assertRaisesRegex(ValueError, "GITHUB_REPOSITORY"):
+                provenance.GitHubAttestations()
+        finally:
+            os.environ.clear()
+            os.environ.update(environment)
 
 
 class ReleaseAssetsTest(unittest.TestCase):

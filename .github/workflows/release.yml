@@ -43,6 +43,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
+      # gh attestation verify (tools/release/provenance.py).
+      attestations: read
       checks: read
       contents: write
       packages: write
@@ -109,10 +111,16 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      # The digests CI built and tested for this commit; the gate below scans
-      # exactly these and the promotion refuses any other (--expect).
-      - name: Resolve this commit's CI images
+      # The digests main's Build job built for this commit, each verified
+      # against its attestation (signed by ci.yml on refs/heads/main, naming
+      # the digest and input key; tools/release/provenance.py) before
+      # anything else: verify, then reuse the scan record or scan, then
+      # promote (which verifies again and refuses any other digest,
+      # --expect).
+      - name: Resolve and verify this commit's CI images
         id: images
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           docker buildx bake --file tools/release/docker-bake.hcl --print >"$OUT/bake.json"
           python3 tools/release/promote.py --bake "$OUT/bake.json" \
@@ -192,6 +200,8 @@ jobs:
       # configuration (the same script publishes the edge channel, ci.yml job
       # edge).
       - name: Promote the tested images and create the release files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
           sh tools/release/release-files.sh "$VERSION" "$VERSION" \

@@ -6,8 +6,9 @@ The CI Build job pushes every image of tools/release/docker-bake.hcl as
 (tools/release/build_images.py, tools/release/image_inputs.py); the pull
 request run that tested this commit used exactly these digests. An image
 whose inputs did not change keeps its key and so its digest from release to
-release. This resolves all of them first, refuses a tag that already names
-another digest, points <repository>:<tag> at the same digest (docker buildx
+release. This resolves all of them first, refuses any digest that main's
+Build job did not attest (tools/release/provenance.py: a pull request build
+could have pushed the tag), refuses a tag that already names another digest, points <repository>:<tag> at the same digest (docker buildx
 imagetools create), reads every tag back and writes release-images.env with
 <repository>:<tag>@<digest>. The tag there is for people and for the
 verifier of installed releases (tools/pilot_release/upgrade.py of older
@@ -23,7 +24,7 @@ container.
   promote.py ... --resolve --output scanned.txt
 
 --resolve only writes "<name>=<repository>@<digest>" per image (the words of
-LEONAID_PREBUILT_IMAGES): release.yml runs the full vulnerability gate on
+LEONAID_PREBUILT_IMAGES), after the same attestation check: release.yml runs the full vulnerability gate on
 exactly these digests and hands the file back with --expect, so a release
 promotes nothing but the scanned digests.
 
@@ -31,7 +32,8 @@ A release uses its CalVer as version and tag. The edge channel uses version
 edge-<short sha> and the moving tag main (--move). --dry-run resolves and
 checks everything but tags nothing. A rerun after a partial promotion resumes:
 a tag that already names the same digest is kept. Stdlib only; tools/release/release-files.sh
-runs it on the runner's Python beside the Docker CLI.
+runs it on the runner's Python beside the Docker CLI and gh (GH_TOKEN,
+GITHUB_REPOSITORY).
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ from typing import Any, Callable, Iterable, Protocol, TypeVar
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.release.image_inputs import keys  # noqa: E402
+from tools.release.provenance import GitHubAttestations, Provenance  # noqa: E402
 from tools.testing.image_tags import Unsupported  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     CALVER,
@@ -71,6 +74,19 @@ def parallel(function: Callable[[Item], Result], items: Iterable[Item]) -> list[
     """FUNCTION over ITEMS at once, results in order; the first error raises."""
     with ThreadPoolExecutor(max_workers=PARALLEL) as pool:
         return list(pool.map(function, items))
+
+
+def verify_all(
+    provenance: Provenance, subjects: list[tuple[str, str, str]]
+) -> list[str | None]:
+    """provenance.verify() of every (repository, digest, key), results in order.
+
+    The first runs alone: it fills gh's Sigstore trust root cache, which
+    parallel first runs would write at once."""
+    if not subjects:
+        return []
+    first = provenance.verify(*subjects[0])
+    return [first, *parallel(lambda subject: provenance.verify(*subject), subjects[1:])]
 
 
 class Registry(Protocol):
@@ -152,9 +168,15 @@ def variable(name: str) -> str:
 
 
 def resolve(
-    images: dict[str, str], registry: Registry, sources: dict[str, str]
+    images: dict[str, str],
+    registry: Registry,
+    sources: dict[str, str],
+    provenance: Provenance,
 ) -> dict[str, str]:
-    """{image name: digest} of every <repository>:<sources[name]>; all must exist."""
+    """{image name: digest} of every <repository>:<sources[name]>.
+
+    All must exist, and main's Build job must have attested each digest
+    under its key (tools/release/provenance.py)."""
     names = list(images)
     digests = dict(
         zip(
@@ -171,7 +193,23 @@ def resolve(
             + ", ".join(f"{name}:{sources[name]}" for name in missing)
             + "); wait for or rerun its CI run"
         )
-    return {name: str(digest) for name, digest in digests.items()}
+    resolved = {name: str(digest) for name, digest in digests.items()}
+    problems = verify_all(
+        provenance,
+        [(images[name], resolved[name], sources[name]) for name in names],
+    )
+    unverified = [
+        f"{images[name]}@{resolved[name]} ({sources[name]}): {problem}"
+        for name, problem in zip(names, problems)
+        if problem is not None
+    ]
+    if unverified:
+        raise ReleaseAssetError(
+            "refusing images that main's Build job did not attest (a pull "
+            "request build may have pushed the tag; the next Build run on main "
+            "rebuilds and attests them): " + "; ".join(unverified)
+        )
+    return resolved
 
 
 def references(images: dict[str, str], digests: dict[str, str]) -> str:
@@ -186,6 +224,7 @@ def promote(
     registry: Registry,
     *,
     sources: dict[str, str],
+    provenance: Provenance,
     commit: str,
     version: str,
     tag: str | None = None,
@@ -198,7 +237,8 @@ def promote(
 
     TAG defaults to VERSION. Returns the release env (LEONAID_SERVICE_VERSION,
     LEONAID_RELEASE_COMMIT and <repository>:<tag>@<digest> per image).
-    Nothing is tagged unless every source exists and, without MOVE (the edge
+    Nothing is tagged unless every source exists and main's Build job
+    attested it (PROVENANCE), and, without MOVE (the edge
     channel's moving tag), no TAG names another digest, and, with EXPECT
     (references() of the scanned images), every source is the scanned one.
     """
@@ -211,7 +251,7 @@ def promote(
         raise ReleaseAssetError("commit must be a full 40-character SHA")
     if EDGE.fullmatch(version) and not commit.startswith(version.removeprefix("edge-")):
         raise ReleaseAssetError(f"{version} is not a version of commit {commit}")
-    digests = resolve(images, registry, sources)
+    digests = resolve(images, registry, sources, provenance)
     if expect is not None and references(images, digests) != expect:
         raise ReleaseAssetError(
             "the commit's images are not the digests the vulnerability gate "
@@ -260,7 +300,11 @@ def promote(
     return environment
 
 
-def main(argv: list[str] | None = None, registry: Registry | None = None) -> int:
+def main(
+    argv: list[str] | None = None,
+    registry: Registry | None = None,
+    provenance: Provenance | None = None,
+) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--bake", type=Path, required=True, help="bake --print JSON")
     parser.add_argument(
@@ -284,11 +328,12 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
         bake = json.loads(arguments.bake.read_text(encoding="utf-8"))
         images = release_images(bake)
         sources = keys(arguments.root, arguments.commit, bake)
+        provenance = provenance or GitHubAttestations()
         if arguments.resolve:
             arguments.output.write_text(
                 references(
                     images,
-                    resolve(images, registry or DockerRegistry(), sources),
+                    resolve(images, registry or DockerRegistry(), sources, provenance),
                 ),
                 encoding="utf-8",
             )
@@ -298,6 +343,7 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
             images,
             registry or DockerRegistry(),
             sources=sources,
+            provenance=provenance,
             commit=arguments.commit,
             version=arguments.version,
             tag=arguments.tag,
@@ -320,6 +366,7 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
         subprocess.CalledProcessError,
         ReleaseAssetError,
         Unsupported,
+        ValueError,
     ) as error:
         print(f"promote: ERROR: {error}", file=sys.stderr)
         return 1

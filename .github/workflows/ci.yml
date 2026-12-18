@@ -382,12 +382,17 @@ jobs:
     # which main never reuses (tools/ci/README.md "Trust: only main builds").
     # Every test job below uses the images of this run. Fork pull requests
     # cannot push: their test jobs build from the registry layer cache.
+    # An existing inputs-<hash> image is reused only if main's Build job
+    # attested it (attestations: read; tools/release/provenance.py); on main
+    # the job attest below signs the images this run built (output attest).
     # This job is part of every image key (tools/release/image_inputs.py).
     permissions:
+      attestations: read
       contents: read
       packages: write
     outputs:
       images: ${{ steps.images.outputs.images }}
+      attest: ${{ steps.images.outputs.attest }}
     env:
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/build
     steps:
@@ -425,6 +430,39 @@ jobs:
           path: .artifacts/ci/build
           if-no-files-found: error
           retention-days: 14
+
+  attest:
+    # Signs, for the images main's Build job built in this run, a GitHub
+    # artifact attestation (Sigstore) whose certificate names ci.yml and
+    # refs/heads/main and whose predicate names each image's repository,
+    # digest and input key (tools/release/provenance.py). Only images with
+    # such an attestation are reused by main's Build job and promoted by
+    # edge and release.yml; a pull request build, which also holds
+    # packages: write, cannot obtain one. The only job with id-token: write
+    # and attestations: write, and only on main (the trusted path of
+    # tools/ci/bake.sh). Outside the CI gate; edge waits for it.
+    name: Attest images
+    needs: [build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.attest != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      attestations: write
+      id-token: write
+    steps:
+      - name: List the built images as subjects
+        env:
+          PREDICATE: ${{ needs.build.outputs.attest }}
+        run: |
+          printf '%s' "$PREDICATE" |
+            jq -r '.images[] | "\(.digest | ltrimstr("sha256:"))  \(.repository)"' >"$RUNNER_TEMP/subjects.txt"
+          cat "$RUNNER_TEMP/subjects.txt"
+      - name: Attest that main's Build job built them
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/subjects.txt
+          predicate-type: https://leonaid.org/attestations/image-inputs/v1
+          predicate: ${{ needs.build.outputs.attest }}
 
   golden-parts:
     needs: [select, fixture, build]
@@ -713,18 +751,21 @@ jobs:
     # Unit, Security and the Vulnerability gate still run on main and stay
     # visible, but they do not hold edge back, so staging may receive a build
     # whose checks fail. A release requires the CI gate of its commit
-    # (release.sh, release.yml) and the full vulnerability gate.
+    # (release.sh, release.yml) and the full vulnerability gate. It waits
+    # for the attest job (skipped when the Build job built nothing) and
+    # promotes only digests main's Build job attested (promote.py).
     name: Edge channel
-    needs: [build]
+    needs: [build, attest]
     # !cancelled(): a cancelled run never publishes; build success is
     # required explicitly.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:
       group: leonaid-edge
       cancel-in-progress: false
     permissions:
+      attestations: read
       contents: write
       packages: write
     steps:
@@ -749,6 +790,9 @@ jobs:
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
       - name: Move the main tags and create the edge release files
         if: steps.tip.outputs.current == 'true'
+        env:
+          # gh attestation verify of every digest before any tag moves.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           REGISTRY="ghcr.io/$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')/leonaid"
           REVISION=$GITHUB_SHA

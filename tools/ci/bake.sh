@@ -11,7 +11,11 @@
 #                ..." to $GITHUB_OUTPUT and LEONAID_PREBUILT_IMAGES to
 #                $GITHUB_ENV (tools/testing/image_tags.py pulls from it).
 #                CACHE_REFRESH=true (nightly) re-exports the layer cache
-#                even when every image was reused.
+#                even when every image was reused. An inputs-<hash> image is
+#                reused only if main's Build job attested it
+#                (tools/release/provenance.py; needs GH_TOKEN). On main it
+#                also writes "attest=<predicate JSON>" for the images it built
+#                (empty if none); the attest job of ci.yml signs it.
 # bake.sh warm [TARGET...]
 #                Without push rights (fork pull requests): only fill this job's
 #                builder from the registry cache, so the Compose builds of the
@@ -42,17 +46,22 @@ case $mode in
     trust=--untrusted
     if [ "${GITHUB_EVENT_NAME:-}" != pull_request ]; then
       case "${GITHUB_REF:-}" in
-        refs/heads/main) trust= ;;
+        refs/heads/main) trust="--attest $RUNNER_TEMP/attest.json" ;;
       esac
     fi
+    rm -f "$RUNNER_TEMP/attest.json"
     bake="$root/tools/release/docker-bake.hcl"
     docker buildx bake --file "$bake" --print >"$RUNNER_TEMP/bake.json"
-    # shellcheck disable=SC2086 # empty or one flag
+    # shellcheck disable=SC2086 # one flag, or one option with its value
     images=$(python3 "$root/tools/release/build_images.py" --file "$bake" \
       --bake "$RUNNER_TEMP/bake.json" --revision HEAD $trust \
       --metadata "$RUNNER_TEMP/bake-metadata.json")
     echo "images=$images" >>"$GITHUB_OUTPUT"
+    if [ -s "$RUNNER_TEMP/attest.json" ]; then
+      echo "attest=$(cat "$RUNNER_TEMP/attest.json")" >>"$GITHUB_OUTPUT"
+    fi
     echo "LEONAID_PREBUILT_IMAGES=$images" >>"$GITHUB_ENV"
+    # shellcheck disable=SC2086 # one image per line
     printf '%s\n' $images
     # A push to main builds only the images the merge changed and exports
     # their cache; the layer cache of the others would go stale. The nightly
