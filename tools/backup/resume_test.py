@@ -109,7 +109,8 @@ exit "$initial"
             assert not stage.exists()
             assert (b"backup: OK:" in result.stdout) == (expected == 0)
             assert (
-                b"failed to resume" in result.stderr or b"failed to thaw" in result.stderr
+                b"failed to resume" in result.stderr
+                or b"failed to thaw" in result.stderr
             ) == failed
             assert b"private-output" not in result.stdout + result.stderr
     print(
