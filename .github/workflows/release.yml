@@ -6,13 +6,19 @@ name: Release
 # (<image>:tree-<git tree>, pushed by ci.yml's Build job) to <image>:<version> by
 # digest, creates the release manifests from the effective pilot Compose
 # configuration (tools/release/release-files.sh) and publishes the GitHub
-# release with these files attached. Before any image tag it runs the FULL
-# vulnerability gate (every unwaived fixable HIGH/CRITICAL finding blocks, no
-# per-change rule) on exactly the digests it then promotes and on every pinned
-# third-party image: a release with a known unwaived vulnerability cannot
+# release with these files attached. It requires a successful CI gate (the
+# required check of ci.yml) on the commit: the edge channel publishes before
+# the checks finish, so an edge build says nothing about them. Before any
+# image tag the FULL vulnerability gate (every unwaived fixable HIGH/CRITICAL
+# finding blocks, no per-change rule) must have passed on exactly the digests
+# it then promotes and on every pinned third-party image: either the scan
+# record on the edge pre-release (written by ci.yml's Vulnerability gate on
+# the push to main, tools/security/scan_record.py) names the same git tree
+# and digests, passed and is younger than 24 hours, or the workflow runs the
+# full gate itself. A release with a known unwaived vulnerability cannot
 # happen. A dispatch with dry-run checks the CI images of the dispatched
-# commit, scans them and builds the release files; it tags and publishes
-# nothing.
+# commit, scans them (or reuses the record) and builds the release files; it
+# tags and publishes nothing.
 on:
   push:
     tags:
@@ -37,6 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions:
+      checks: read
       contents: write
       packages: write
     env:
@@ -72,6 +79,31 @@ jobs:
           } >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/release"
 
+      # The required check of ci.yml on exactly this commit: the newest CI
+      # gate run must have succeeded (./leonaid release checks it too).
+      - name: Require a green CI gate on this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?check_name=CI%20gate&per_page=100" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last
+              | if . == null then "missing" else "\(.status) \(.conclusion)" end')
+          case $state in
+            "completed success") echo "release: the CI gate of $REVISION is green" ;;
+            missing)
+              echo "::error::no CI gate ran on $REVISION; wait for ci.yml (release branch: gh workflow run ci.yml --ref <branch>)"
+              exit 1
+              ;;
+            completed\ *)
+              echo "::error::the CI gate of $REVISION is $state; fix it before releasing"
+              exit 1
+              ;;
+            *)
+              echo "::error::the CI gate of $REVISION still runs ($state); start the release again when it is green"
+              exit 1
+              ;;
+          esac
+
       - name: Log in to GitHub Container Registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -87,9 +119,45 @@ jobs:
           python3 tools/release/promote.py --bake "$OUT/bake.json" --source "$source" \
             --commit "$REVISION" --version "$VERSION" --resolve --output "$OUT/scanned-images.txt"
           echo "images=$(tr '\n' ' ' <"$OUT/scanned-images.txt")" >> "$GITHUB_OUTPUT"
+      # The edge pre-release carries the record of the full scan of main's
+      # newest digests (ci.yml job edge-scan). Reused only for the same tree
+      # and digests, passed and younger than 24 hours; the waivers are
+      # checked again against today.
+      - name: Reuse the edge scan record of exactly these digests
+        id: record
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVIDENCE: .artifacts/ci/vulnerability/vulnerabilities
+        run: |
+          . infra/locks/images.env
+          reuse=false
+          mkdir -p "$OUT/edge-scan"
+          if gh release download edge --repo "$GITHUB_REPOSITORY" \
+            --pattern vulnerability-scan.json --dir "$OUT/edge-scan" 2>"$OUT/edge-scan/download.log"; then
+            if python3 tools/security/scan_record.py check \
+              --record "$OUT/edge-scan/vulnerability-scan.json" \
+              --images "$OUT/scanned-images.txt" \
+              --tree "$(git rev-parse 'HEAD^{tree}')" --max-age-hours 24 &&
+              docker run --rm --network none --volume "$PWD:/workspace:ro" "$PYTHON_IMAGE" \
+                python /workspace/tools/security/vuln_policy.py check /workspace; then
+              reuse=true
+              mkdir -p "$EVIDENCE"
+              cp "$OUT/edge-scan/vulnerability-scan.json" "$EVIDENCE/"
+            fi
+          else
+            echo "release: the edge pre-release has no scan record ($(cat "$OUT/edge-scan/download.log"))"
+          fi
+          if [ "$reuse" = true ]; then
+            echo "release: reusing the edge scan record of these digests; no rescan" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "release: running the full vulnerability gate" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "reuse=$reuse" >> "$GITHUB_OUTPUT"
       - name: Start freeing runner disk from unused toolchains
+        if: steps.record.outputs.reuse != 'true'
         run: sh tools/ci/free-runner-disk.sh start
       - name: Use exactly these images
+        if: steps.record.outputs.reuse != 'true'
         uses: ./.github/actions/build-cache
         with:
           images: ${{ steps.images.outputs.images }}
@@ -97,13 +165,17 @@ jobs:
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
           bootstrap: toolchains
       - name: Finish freeing runner disk
+        if: steps.record.outputs.reuse != 'true'
         run: sh tools/ci/free-runner-disk.sh wait
       # No LEONAID_SCAN_BASE: every finding in every target blocks.
       - name: Run the full HIGH/CRITICAL vulnerability gate on these digests
+        if: steps.record.outputs.reuse != 'true'
         env:
           LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/vulnerability
           # Only the resolved digests, never a local image (image_tags.py).
           LEONAID_REQUIRE_PREBUILT: "1"
+          # The release attaches the record of its own scan.
+          LEONAID_SCAN_RECORD: "1"
         run: bash tools/ci/run-job.sh vulnerability sh tools/security/vulnerability-scan.sh
       - name: Publish vulnerability evidence
         if: always()
@@ -162,8 +234,12 @@ jobs:
           } > "$OUT/notes.md"
           latest=
           case "$VERSION" in *.*.*.*) latest=--latest=false ;; esac
+          # The record of the full scan this release relies on (reused or its
+          # own); not in SHA256SUMS, and ./leonaid upgrade does not read it.
+          set -- "$OUT/release-images.env" "$OUT/release-manifest.json" \
+            "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS"
+          record=.artifacts/ci/vulnerability/vulnerabilities/vulnerability-scan.json
+          [ ! -f "$record" ] || set -- "$@" "$record"
           # shellcheck disable=SC2086 # empty or one flag on purpose
-          gh release create "$TAG" \
-            "$OUT/release-images.env" "$OUT/release-manifest.json" \
-            "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
+          gh release create "$TAG" "$@" \
             --verify-tag --title "LeonAid $VERSION" --notes-file "$OUT/notes.md" $latest

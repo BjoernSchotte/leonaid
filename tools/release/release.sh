@@ -3,13 +3,17 @@
 #   on main               -> vYYYY.M.N   (N counts releases within the UTC month)
 #   on release/YYYY.M.N   -> vYYYY.M.N.P (fix release on top of vYYYY.M.N)
 #
-# Requires a clean tree whose HEAD is pushed and green in CI. Sets an annotated
+# Requires a clean tree whose HEAD is pushed and green in CI (every check run
+# finished without failure and ci.yml's CI gate succeeded; a published edge
+# build proves nothing, it does not wait for the checks). Sets an annotated
 # tag with notes from the Conventional Commits and pushes it. The tag starts
 # .github/workflows/release.yml, which promotes the images CI built and tested
 # for HEAD's tree (tree-<git tree>) to the version by digest and publishes the GitHub
 # release with the image references and manifests. Before any image tag that
-# workflow runs the full vulnerability gate on exactly these digests and the
-# pinned third-party images and refuses the release on any unwaived fixable
+# workflow requires the full vulnerability gate on exactly these digests and
+# the pinned third-party images (the passed edge scan record of the same tree
+# and digests, at most 24 hours old, or its own scan) and refuses the release
+# on any unwaived fixable
 # HIGH/CRITICAL finding (the green CI checked here blocks only findings in
 # targets a change touched), so this refuses early while main's
 # security-remediation issue (nightly-watchdog.yml) is open.
@@ -52,25 +56,29 @@ case $branch in
   *) die "releases come from main or release/YYYY.M.N, not $branch" ;;
 esac
 
-# All check runs on the commit finished and none failed. RELEASE_CI_STATE
+# All check runs on the commit finished, none failed, and the CI gate (the
+# required check of ci.yml) succeeded: the edge channel publishes before the
+# checks finish, so a published edge build says nothing about them.
+# RELEASE_CHECK_RUNS (a file of "name<TAB>status<TAB>conclusion" lines)
 # replaces the GitHub query in tests.
 ci_state() {
-  if [ -n "${RELEASE_CI_STATE:-}" ]; then
-    echo "$RELEASE_CI_STATE"
-    return
-  fi
-  gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate \
-    --jq '.check_runs[] | "\(.status) \(.conclusion)"' |
-    awk '
-      $1 != "completed" { pending++ ; next }
-      $2 != "success" && $2 != "skipped" && $2 != "neutral" { failed++ }
-      { total++ }
-      END {
-        if (failed) print "failed"
-        else if (pending) print "pending"
-        else if (!total) print "none"
-        else print "green"
-      }'
+  if [ -n "${RELEASE_CHECK_RUNS:-}" ]; then
+    cat "$RELEASE_CHECK_RUNS"
+  else
+    gh api "repos/{owner}/{repo}/commits/$1/check-runs?per_page=100" --paginate \
+      --jq '.check_runs[] | [.name, .status, (.conclusion // "")] | @tsv'
+  fi | awk -F '\t' '
+    $2 != "completed" { pending++ ; next }
+    $3 != "success" && $3 != "skipped" && $3 != "neutral" { failed++ }
+    $1 == "CI gate" && $3 == "success" { gate++ }
+    { total++ }
+    END {
+      if (failed) print "failed"
+      else if (pending) print "pending"
+      else if (!total) print "none"
+      else if (!gate) print "no-gate"
+      else print "green"
+    }'
 }
 
 require_green_ci() {
@@ -80,6 +88,7 @@ require_green_ci() {
     green) ;;
     pending) die "CI still runs on $1; wait for it" ;;
     none) die "no CI checks found on $1" ;;
+    no-gate) die "no successful CI gate on $1; a release needs ci.yml's gate on this commit" ;;
     *) die "CI failed on $1; fix it before releasing" ;;
   esac
 }

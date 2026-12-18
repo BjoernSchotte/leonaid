@@ -263,7 +263,6 @@ class ReleaseScriptTest(unittest.TestCase):
             env={
                 **os.environ,
                 "RELEASE_MONTH": "2026.11",
-                "RELEASE_CI_STATE": "green",
                 "RELEASE_WORKFLOW_COMMAND": f"touch {marker}",
             },
         )
@@ -274,6 +273,74 @@ class ReleaseScriptTest(unittest.TestCase):
             git(self.repository.path, "ls-remote", "--tags", "origin"),
         )
         self.assertFalse(marker.exists(), "the tag push already starts the workflow")
+
+    def release_with_checks(self, *runs: str) -> subprocess.CompletedProcess[str]:
+        """A real release run with these check runs and a logged-in gh that
+        finds no security-remediation issue."""
+        root = Path(self.directory.name)
+        checks = root / "check-runs.tsv"
+        checks.write_text("".join(f"{run}\n" for run in runs), encoding="utf-8")
+        bin_directory = root / "bin"
+        bin_directory.mkdir(exist_ok=True)
+        fake_gh = bin_directory / "gh"
+        fake_gh.write_text(
+            "#!/bin/sh\n"
+            'case "$1 $2" in\n'
+            '  "auth status"|"issue list") exit 0 ;;\n'
+            "esac\n"
+            'echo "unexpected gh $*" >&2\n'
+            "exit 1\n",
+            encoding="utf-8",
+        )
+        fake_gh.chmod(0o755)
+        return subprocess.run(
+            ["sh", str(SCRIPT)],
+            cwd=self.repository.path,
+            capture_output=True,
+            text=True,
+            env={
+                **os.environ,
+                "PATH": f"{bin_directory}:{os.environ['PATH']}",
+                "RELEASE_MONTH": "2026.11",
+                "RELEASE_CHECK_RUNS": str(checks),
+            },
+        )
+
+    def test_releases_only_with_a_successful_ci_gate(self) -> None:
+        result = self.release_with_checks(
+            "Lint and types\tcompleted\tsuccess",
+            "CI gate\tcompleted\tsuccess",
+            "E2E 1/2\tcompleted\tskipped",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pushed v2026.11.1", result.stdout)
+
+    def test_refuses_without_the_ci_gate(self) -> None:
+        # The edge channel publishes before the checks finish: green other
+        # checks without the gate (an edge-only commit) are not enough.
+        cases = {
+            "no successful CI gate": (
+                "Edge channel\tcompleted\tsuccess",
+                "Documentation\tcompleted\tsuccess",
+            ),
+            "CI failed": (
+                "Edge channel\tcompleted\tsuccess",
+                "CI gate\tcompleted\tfailure",
+            ),
+            "CI still runs": (
+                "Edge channel\tcompleted\tsuccess",
+                "CI gate\tin_progress\t",
+            ),
+            "no CI checks found": (),
+        }
+        for expected, runs in cases.items():
+            with self.subTest(expected=expected):
+                result = self.release_with_checks(*runs)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual(
+                    git(self.repository.path, "tag", "-l", "v*"), "", "no tag"
+                )
 
 
 class FakeRegistry:

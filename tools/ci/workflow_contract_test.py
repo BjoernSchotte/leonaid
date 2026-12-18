@@ -16,6 +16,46 @@ from tools.ci import workflow_contract as contract  # noqa: E402
 
 CI_MUTATIONS = (
     (
+        "    name: Edge channel\n    needs: [build]\n",
+        "    name: Edge channel\n    needs: [build, gate]\n",
+        "ci.yml: edge must need only the Build job",
+    ),
+    (
+        "github.ref == 'refs/heads/main' && needs.build.result == 'success' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n",
+        "github.ref == 'refs/heads/main' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n",
+        "ci.yml: edge must run only with needs.build.result == 'success'",
+    ),
+    (
+        "    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result",
+        "    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result",
+        "ci.yml: edge must run only with !cancelled()",
+    ),
+    (
+        "      group: leonaid-edge\n      cancel-in-progress: false\n",
+        "      group: leonaid-edge\n      cancel-in-progress: true\n",
+        "ci.yml: edge must run one at a time",
+    ),
+    (
+        '          edge=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/edge" --jq .object.sha)\n',
+        "          edge=$GITHUB_SHA\n",
+        "ci.yml: edge-scan must attach the Vulnerability gate's scan record",
+    ),
+    (
+        "    needs: [edge, vulnerability]\n",
+        "    needs: [edge]\n",
+        "ci.yml: edge-scan must attach the Vulnerability gate's scan record",
+    ),
+    (
+        "      LEONAID_SCAN_RECORD: ${{ github.event_name == 'push' && '1' || '' }}\n",
+        "",
+        "ci.yml: the Vulnerability gate must set LEONAID_SCAN_RECORD=1",
+    ),
+    (
+        "      LEONAID_REQUIRE_PREBUILT: ${{ github.event_name == 'push' && '1' || '' }}\n",
+        "",
+        "ci.yml: the Vulnerability gate must set LEONAID_REQUIRE_PREBUILT=1",
+    ),
+    (
         "      - surveys\n      - backup-recovery\n",
         "      - backup-recovery\n",
         "the gate does not require: surveys",
@@ -271,6 +311,50 @@ CI_MUTATIONS = (
 )
 
 OTHER_MUTATIONS = (
+    (
+        "release.yml",
+        "      checks: read\n",
+        "",
+        "release.yml: the release must require a successful CI gate",
+    ),
+    (
+        "release.yml",
+        '"completed success")',
+        '"completed success"|completed\\ *)',
+        "release.yml: the release must require a successful CI gate",
+    ),
+    (
+        "release.yml",
+        "--max-age-hours 24",
+        "--max-age-hours 240",
+        "release.yml: a reused scan record must be checked",
+    ),
+    (
+        "release.yml",
+        "                python /workspace/tools/security/vuln_policy.py check /workspace; then\n",
+        "                true; then\n",
+        "release.yml: a reused scan record must be checked",
+    ),
+    (
+        "release.yml",
+        "      - name: Run the full HIGH/CRITICAL vulnerability gate on these digests\n"
+        "        if: steps.record.outputs.reuse != 'true'\n",
+        "      - name: Run the full HIGH/CRITICAL vulnerability gate on these digests\n"
+        "        if: false\n",
+        "release.yml: without a reusable record the full vulnerability gate",
+    ),
+    (
+        "release.yml",
+        '          LEONAID_REQUIRE_PREBUILT: "1"\n',
+        "",
+        "release.yml: without a reusable record the full vulnerability gate",
+    ),
+    (
+        "release.yml",
+        '            --expect "$OUT/scanned-images.txt"',
+        "",
+        "release.yml: the promotion must refuse digests other than the scanned ones",
+    ),
     (
         "nightly-watchdog.yml",
         "    branches: [main]\n",
