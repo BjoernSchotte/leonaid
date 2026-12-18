@@ -6,8 +6,13 @@ name: Release
 # (<image>:tree-<git tree>, pushed by ci.yml's Build job) to <image>:<version> by
 # digest, creates the release manifests from the effective pilot Compose
 # configuration (tools/release/release-files.sh) and publishes the GitHub
-# release with these files attached. A dispatch with dry-run checks the CI images of the
-# dispatched commit and builds the release files; it tags and publishes nothing.
+# release with these files attached. Before any image tag it runs the FULL
+# vulnerability gate (every unwaived fixable HIGH/CRITICAL finding blocks, no
+# per-change rule) on exactly the digests it then promotes and on every pinned
+# third-party image: a release with a known unwaived vulnerability cannot
+# happen. A dispatch with dry-run checks the CI images of the dispatched
+# commit, scans them and builds the release files; it tags and publishes
+# nothing.
 on:
   push:
     tags:
@@ -30,7 +35,7 @@ jobs:
   release:
     if: github.ref_type == 'tag' || inputs.dry-run
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     permissions:
       contents: write
       packages: write
@@ -72,15 +77,54 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
+      # The digests CI built and tested for this commit; the gate below scans
+      # exactly these and the promotion refuses any other (--expect).
+      - name: Resolve this commit's CI images
+        id: images
+        run: |
+          source="tree-$(git rev-parse 'HEAD^{tree}')"
+          TAG=$source docker buildx bake --file tools/release/docker-bake.hcl --print >"$OUT/bake.json"
+          python3 tools/release/promote.py --bake "$OUT/bake.json" --source "$source" \
+            --commit "$REVISION" --version "$VERSION" --resolve --output "$OUT/scanned-images.txt"
+          echo "images=$(tr '\n' ' ' <"$OUT/scanned-images.txt")" >> "$GITHUB_OUTPUT"
+      - name: Start freeing runner disk from unused toolchains
+        run: sh tools/ci/free-runner-disk.sh start
+      - name: Use exactly these images
+        uses: ./.github/actions/build-cache
+        with:
+          images: ${{ steps.images.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          bootstrap: toolchains
+      - name: Finish freeing runner disk
+        run: sh tools/ci/free-runner-disk.sh wait
+      # No LEONAID_SCAN_BASE: every finding in every target blocks.
+      - name: Run the full HIGH/CRITICAL vulnerability gate on these digests
+        env:
+          LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/vulnerability
+          # Only the resolved digests, never a local image (image_tags.py).
+          LEONAID_REQUIRE_PREBUILT: "1"
+        run: bash tools/ci/run-job.sh vulnerability sh tools/security/vulnerability-scan.sh
+      - name: Publish vulnerability evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-vulnerability
+          path: .artifacts/ci/vulnerability
+          if-no-files-found: ignore
+          retention-days: 90
+
       # Every image of the bake file, as CI built and tested it for this
-      # commit: all resolved first, a version tag with another digest refuses
-      # the release, each promoted tag is read back; then both manifests from
-      # the effective pilot Compose configuration (the same script publishes
-      # the edge channel, ci.yml job edge).
+      # commit and the gate above scanned it: all resolved first, a version
+      # tag with another digest refuses the release, each promoted tag is
+      # read back; then both manifests from the effective pilot Compose
+      # configuration (the same script publishes the edge channel, ci.yml job
+      # edge).
       - name: Promote the tested images and create the release files
         run: |
           if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
-          sh tools/release/release-files.sh "$VERSION" "$VERSION" "$@"
+          sh tools/release/release-files.sh "$VERSION" "$VERSION" \
+            --expect "$OUT/scanned-images.txt" "$@"
 
       - name: Show the dry-run release files
         if: env.DRY_RUN == 'true'

@@ -35,8 +35,12 @@ consciously keep it, and run `./leonaid check` and `tools/ci/security.sh`.
 Then set `reviewedAt` to the review date and `nextReviewOn` to at most three
 months later. The checker refuses more than six months.
 
-The security CI job (`tools/ci/security.sh`) blocks every fixable HIGH or
-CRITICAL finding:
+The vulnerability gate of the CI (`tools/security/vulnerability-scan.sh`)
+finds every fixable HIGH or CRITICAL finding. A pull request fails only for
+findings in what it changes (an image pin, a Dockerfile, a lockfile, a
+waiver); other findings are warnings and appear in one GitHub issue with the
+label `security-remediation`. The nightly run and every release fail on all
+of them, so no release ships a known unwaived vulnerability:
 
 - Trivy scans the checkout, all LeonAid images, and every third-party runtime
   image listed in `infra/security/image-scan-scope.json`. Each system in the

@@ -37,8 +37,13 @@ bewusst bei und führst `./leonaid check` und `tools/ci/security.sh` aus. Setze
 danach `reviewedAt` auf das Prüfdatum und `nextReviewOn` auf höchstens drei
 Monate später. Mehr als sechs Monate weist der Checker ab.
 
-Der Security-Job der CI (`tools/ci/security.sh`) blockiert jeden behebbaren
-Befund der Stufe HIGH oder CRITICAL:
+Das Vulnerability-Gate der CI (`tools/security/vulnerability-scan.sh`) findet
+jeden behebbaren Befund der Stufe HIGH oder CRITICAL. Ein Pull Request
+scheitert nur an Befunden in dem, was er ändert (ein Image-Pin, ein
+Dockerfile, ein Lockfile, eine Ausnahme); andere Befunde sind Warnungen und
+stehen in einem GitHub-Issue mit dem Label `security-remediation`. Der
+nächtliche Lauf und jedes Release scheitern an allen, also liefert kein
+Release eine bekannte Schwachstelle ohne Ausnahme aus:
 
 - Trivy prüft den Checkout, alle LeonAid-Images und jedes Laufzeit-Image von
   Drittanbietern aus `infra/security/image-scan-scope.json`. Jedes System des

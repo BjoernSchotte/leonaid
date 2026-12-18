@@ -117,3 +117,71 @@ jobs:
                 --comment "The latest $kind run of $label on main is green again: $url"
             fi
           done
+
+  security-remediation:
+    # On main the Vulnerability gate blocks only targets the merge touched;
+    # every other unwaived fixable HIGH/CRITICAL finding is a warning in its
+    # evidence (vulnerabilities/gate.txt). This keeps them in ONE open issue
+    # (label security-remediation), updated after every post-merge and
+    # nightly CI run and closed only by a passing gate (vuln-gate: OK). The
+    # issue body records the run it reflects; older runs are ignored.
+    name: Maintain the security remediation issue
+    if: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.name == 'LeonAid CI' && github.event.workflow_run.head_branch == 'main' && (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'push') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - name: Open, update or close the issue from the run's gate evidence
+        run: |
+          set -eu
+          evidence=$(mktemp -d)
+          if ! gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" \
+            --name ci-vulnerability --dir "$evidence"; then
+            echo "security-remediation: run $RUN_ID has no vulnerability evidence; nothing to do"
+            exit 0
+          fi
+          gate="$evidence/vulnerabilities/gate.txt"
+          # Only a gate that judged every report decides (OK or FAILED line).
+          if ! grep -Eq '^vuln-gate: (OK|FAILED):' "$gate" 2>/dev/null; then
+            echo "security-remediation: the gate of run $RUN_ID did not finish; nothing to do"
+            exit 0
+          fi
+          findings=$(grep -E '^vuln-gate: (BLOCKING|WARNING) ' "$gate" |
+            sed -E 's/^vuln-gate: (BLOCKING|WARNING) /- /; s/ \(target unchanged; not blocking\)$//' || true)
+          title="[security-remediation] Unwaived fixable HIGH/CRITICAL vulnerabilities on main"
+          marker="<!-- security-remediation run $RUN_ID -->"
+          # The newest issue of this title, open or closed, records the run
+          # it reflects; an older run finishing later changes nothing.
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=all&labels=security-remediation&sort=created&direction=desc&per_page=30" \
+            --jq "[.[] | select(.pull_request == null and .title == \"$title\")][0] // empty | \"\\(.number) \\(.state) \\(.body)\"")
+          issue=$(printf '%s' "$latest" | head -n 1 | cut -d ' ' -f 1)
+          state=$(printf '%s' "$latest" | head -n 1 | cut -d ' ' -f 2)
+          recorded=$(printf '%s' "$latest" | sed -nE 's/.*<!-- security-remediation run ([0-9]+) -->.*/\1/p' | tail -n 1)
+          if [ -n "$recorded" ] && [ "$recorded" -gt "$RUN_ID" ]; then
+            echo "security-remediation: issue #$issue reflects the newer run $recorded; skipping run $RUN_ID"
+            exit 0
+          fi
+          [ "$state" = open ] || issue=
+          if [ -n "$findings" ]; then
+            body=$(printf 'The Vulnerability gate of %s found these unwaived fixable HIGH/CRITICAL findings. Upgrade the image or dependency, or add a reviewed waiver to infra/security/vulnerability-allowlist.json (tools/ci/README.md, "Vulnerability gate").\n\n%s\n\nUpdated after every post-merge and nightly CI run on main; closes itself when a gate passes with none left.\n\n%s' \
+              "$RUN_URL" "$findings" "$marker")
+            if [ -z "$issue" ]; then
+              gh label create security-remediation --repo "$GITHUB_REPOSITORY" \
+                --color B60205 --description "Unwaived vulnerabilities on main" 2>/dev/null || true
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+                --label security-remediation --body "$body"
+            else
+              gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+            fi
+          elif [ -n "$issue" ] && grep -q '^vuln-gate: OK:' "$gate"; then
+            # Closed only by a passing gate; a policy error keeps it open.
+            gh issue edit "$issue" --repo "$GITHUB_REPOSITORY" \
+              --body "Resolved by the passing Vulnerability gate of $RUN_URL.
+
+          $marker"
+            gh issue close "$issue" --repo "$GITHUB_REPOSITORY" \
+              --comment "The Vulnerability gate of $RUN_URL passed with no unwaived fixable HIGH/CRITICAL finding."
+          fi
