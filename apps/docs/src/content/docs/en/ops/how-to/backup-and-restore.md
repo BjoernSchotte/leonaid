@@ -6,7 +6,7 @@ audience: [ops]
 diataxis: how-to
 contentRevision: 6
 reviewedRevision: 6
-verifiedAgainst: 0e4e976bb4dc14be103f3dbe8bd2dfb8a55e40f1
+verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
