@@ -4496,7 +4496,10 @@ upgrade_to_release() {
     case "$version" in
       edge-*) ;; # fetched and checked above
       *)
-        git -C "$root" fetch --quiet --tags origin
+        # --force: the edge channel moves its git tag "edge" on every push
+        # to main; without it, a stale local edge tag fails the whole fetch.
+        # Release tags never move, so nothing else can be replaced.
+        git -C "$root" fetch --quiet --force --tags origin
         tag_commit=$(git -C "$root" rev-parse --verify --quiet "refs/tags/$version^{commit}") || {
           echo "upgrade: BLOCKED: the tag $version is not in the repository" >&2
           exit 1

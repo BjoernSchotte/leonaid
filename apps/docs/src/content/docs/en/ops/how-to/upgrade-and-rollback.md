@@ -168,7 +168,7 @@ command then downloads, verifies and writes the pins itself:
 
 ```sh
 cd /opt/leonaid
-git fetch --tags && git checkout v2026.12.5
+git fetch --force --tags && git checkout v2026.12.5
 ./leonaid upgrade v2026.12.5
 ```
 

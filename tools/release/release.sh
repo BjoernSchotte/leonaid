@@ -37,7 +37,8 @@ done
 
 branch=$(git symbolic-ref --short -q HEAD) || die "detached HEAD"
 [ -z "$(git status --porcelain)" ] || die "uncommitted changes"
-git fetch -q --tags origin
+# --force: the edge channel moves the git tag "edge"; release tags never move.
+git fetch -q --force --tags origin
 [ "$(git rev-parse HEAD)" = "$(git rev-parse -q --verify "origin/$branch" || true)" ] ||
   die "HEAD is not origin/$branch (push or pull first)"
 case $branch in
