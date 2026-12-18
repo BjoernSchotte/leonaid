@@ -47,7 +47,8 @@ from typing import Any, Callable, Iterable, Protocol, TypeVar
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.release.image_inputs import Unsupported, keys  # noqa: E402
+from tools.release.image_inputs import keys  # noqa: E402
+from tools.testing.image_tags import Unsupported  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     CALVER,
     COMMIT,

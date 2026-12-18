@@ -20,8 +20,7 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT))
 
 from tools.release import image_inputs  # noqa: E402
-from tools.release.image_inputs import Unsupported  # noqa: E402
-from tools.testing.image_tags import BUILDS, RELEASE_IMAGES  # noqa: E402
+from tools.testing.image_tags import BUILDS, RELEASE_IMAGES, Unsupported  # noqa: E402
 
 DIGEST = "0" * 64
 NAMES = ("core", "web", "pwa", "public", "proxy", "survey-validator", "campaign-site")
@@ -86,6 +85,10 @@ class Scratch:
 
 class RealImagesTest(unittest.TestCase):
     """The guard: every release image's inputs are complete and exact."""
+
+    directory: tempfile.TemporaryDirectory[str]
+    scratch: Scratch
+    head: dict[str, str]
 
     @classmethod
     def setUpClass(cls) -> None:
