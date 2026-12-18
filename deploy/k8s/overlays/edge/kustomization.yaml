@@ -1,0 +1,40 @@
+# The edge environment (Argo CD application staging-leonaid in the homelab
+# repository). Argo CD reads this overlay from the branch deploy/edge, where
+# the CI job edge rewrites release/ for every main commit it publishes.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+components:
+  - release
+patches:
+  # Twenty refuses every token exchange of an unverified user. ./leonaid
+  # pilot-install verifies the first admin through a bootstrap override and
+  # Twenty's own mutation; edge is disposable and keeps verification off.
+  # Strategic merge by env name: a second entry would break server-side apply.
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: twenty-server
+      spec:
+        template:
+          spec:
+            containers:
+              - name: twenty-server
+                env:
+                  - name: IS_EMAIL_VERIFICATION_REQUIRED
+                    value: "false"
+  - patch: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: twenty-worker
+      spec:
+        template:
+          spec:
+            containers:
+              - name: twenty-worker
+                env:
+                  - name: IS_EMAIL_VERIFICATION_REQUIRED
+                    value: "false"
