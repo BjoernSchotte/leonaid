@@ -4,8 +4,8 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 14
-reviewedRevision: 14
+contentRevision: 15
+reviewedRevision: 15
 verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -181,9 +181,18 @@ the register.
 
 A staging host can follow `main` by itself, as an image updater does:
 `leonaid-auto-upgrade.timer` runs `./leonaid upgrade --channel edge` every
-five minutes. When the newest edge build is installed already, it only
-downloads four small files and stops. While a backup or restore holds the
-lock, the run is skipped. The unit runs only when `/etc/leonaid/upgrade.env`
+minute. Edge is published about two minutes after each push to `main`,
+before the checks of that push finish, so staging is an early warning, not a
+tested build. When the newest edge build is installed already, the run
+downloads only `release-images.env` of the `edge` pre-release (a release
+download URL, not the GitHub REST API with its limit of 60 requests per hour
+without a token), writes one line to the journal and stops within a few
+seconds. systemd starts no second run while one is active, and while a
+backup, restore or manual upgrade holds the lock, the run is skipped with one
+line. The unit logs its output at `notice` and drops systemd's own
+start and stop lines (`SyslogLevel=notice`, `LogLevelMax=notice`); failures
+stay in the journal. After an update of the unit files, run `systemctl
+daemon-reload && systemctl restart leonaid-auto-upgrade.timer`. The unit runs only when `/etc/leonaid/upgrade.env`
 contains `LEONAID_UPGRADE_CHANNEL=edge`. To follow released versions only,
 change the unit's command to `upgrade --latest`. A failure leaves maintenance
 mode on, like a failed upgrade by hand, and every later run refuses until you
