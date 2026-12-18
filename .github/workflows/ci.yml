@@ -697,6 +697,9 @@ jobs:
     # releases/latest. Only after a green gate, one run at a time, and only
     # while the commit is still main's tip, so a rerun of an old run never
     # moves edge backwards. Outside the CI gate; a failure turns the run red.
+    # The Vulnerability gate blocks only targets a merge touched, so staging
+    # may receive images with known (warned) findings; release.yml runs the
+    # full gate, so a release cannot.
     name: Edge channel
     needs: [build, gate]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.gate.result == 'success' }}

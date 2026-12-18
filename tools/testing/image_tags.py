@@ -13,6 +13,8 @@ CI hands over the images its Build job pushed: LEONAID_PREBUILT_IMAGES holds
 survey-validator, campaign-site, as in tools/release/docker-bake.hcl). A
 missing shared tag whose build section equals the base compose.yml one is
 pulled from there and never built; a pull that fails twice is an error.
+LEONAID_REQUIRE_PREBUILT=1 pulls every image from there and refuses any
+local shared tag or build (release.yml scans only the promoted digests).
 
 It exits non-zero, with nothing on stdout, when the inputs cannot be
 determined completely (a FROM or COPY --from without digest, ADD of a URL, a
@@ -513,16 +515,26 @@ def adopt(
         except Unsupported as error:
             print(f"image-tags: {service}: not shared ({error})", file=sys.stderr)
             missing[service] = None
+    # LEONAID_REQUIRE_PREBUILT=1 (release.yml's vulnerability gate): every
+    # image is the pulled LEONAID_PREBUILT_IMAGES digest, never a local
+    # shared tag or a build.
+    strict = os.environ.get("LEONAID_REQUIRE_PREBUILT") == "1"
     pulled: set[str] = set()
-    if prebuilt():
+    if prebuilt() or strict:
         pulled = pull_prebuilt(
             root,
             builds,
             {
                 service: content
                 for service, content in hashes.items()
-                if not fresh(f"{REPOSITORY}/{service}:{content}")
+                if strict or not fresh(f"{REPOSITORY}/{service}:{content}")
             },
+        )
+    if strict and set(services) - pulled:
+        raise PrebuiltMissing(
+            "LEONAID_REQUIRE_PREBUILT: "
+            f"{', '.join(sorted(set(services) - pulled))} would not be the "
+            "LEONAID_PREBUILT_IMAGES digest; refusing a local image"
         )
     for service, content in hashes.items():
         shared = f"{REPOSITORY}/{service}:{content}"

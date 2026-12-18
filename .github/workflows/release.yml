@@ -102,6 +102,8 @@ jobs:
       - name: Run the full HIGH/CRITICAL vulnerability gate on these digests
         env:
           LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/vulnerability
+          # Only the resolved digests, never a local image (image_tags.py).
+          LEONAID_REQUIRE_PREBUILT: "1"
         run: bash tools/ci/run-job.sh vulnerability sh tools/security/vulnerability-scan.sh
       - name: Publish vulnerability evidence
         if: always()

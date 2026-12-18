@@ -333,6 +333,26 @@ class TaggingTests(unittest.TestCase):
         with self.assertRaisesRegex(image_tags.PrebuiltMissing, "has no svc image"):
             image_tags.adopt(self.root, self.project, self.builds, ["svc"])
 
+    def test_require_prebuilt_refuses_local_images_and_builds(self):
+        self.addCleanup(setattr, image_tags, "BUILDS", image_tags.BUILDS)
+        self.addCleanup(os.environ.pop, "LEONAID_PREBUILT_IMAGES", None)
+        self.addCleanup(os.environ.pop, "LEONAID_REQUIRE_PREBUILT", None)
+        os.environ["LEONAID_REQUIRE_PREBUILT"] = "1"
+        # An overlay-changed build would be built locally: refused.
+        image_tags.BUILDS = {"svc": dict(self.builds["svc"], args={"X": "1"})}
+        os.environ["LEONAID_PREBUILT_IMAGES"] = f"svc={self.alpine}"
+        with self.assertRaisesRegex(image_tags.PrebuiltMissing, "refusing"):
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"])
+        # A fresh local shared tag is not reused: the digest is pulled.
+        image_tags.BUILDS = {"svc": self.builds["svc"]}
+        os.environ.pop("LEONAID_PREBUILT_IMAGES")
+        with self.assertRaisesRegex(image_tags.PrebuiltMissing, "has no svc image"):
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"])
+        os.environ["LEONAID_PREBUILT_IMAGES"] = f"svc={self.alpine}"
+        self.assertEqual(
+            image_tags.adopt(self.root, self.project, self.builds, ["svc"]), {}
+        )
+
     def test_overlay_build_sections_are_hashed(self):
         base = image_tags.spec_hash(self.root, self.builds["svc"])
         with_args = dict(self.builds["svc"], args={"BUN_IMAGE": "x"})

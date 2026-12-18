@@ -785,7 +785,7 @@ unwaived finding blocks depends on the event:
 | Event | Unwaived finding in a target the change touches | in any other target |
 |---|---|---|
 | Pull request (base: the PR base commit) | blocks | `WARNING`: annotation and job summary |
-| Push to `main` (base: the previous `main` commit) | blocks | `WARNING`; `nightly-watchdog.yml` lists every unwaived finding of the run in ONE issue (label `security-remediation`), updates it after each post-merge and nightly run and closes it when none is left |
+| Push to `main` (base: the previous `main` commit) | blocks | `WARNING`; `nightly-watchdog.yml` lists every unwaived finding of the run in ONE issue (label `security-remediation`), updates it after each post-merge and nightly run (the body records the run; an older run finishing later is ignored) and closes it only after a passing gate (`vuln-gate: OK`) |
 | Nightly, dispatch, local run | every finding blocks (no base) | |
 | `release.yml` | every finding blocks, on exactly the digests it promotes | |
 
@@ -814,7 +814,9 @@ must deal with it.
 
 The release refuses any unwaived finding: `release.yml` resolves the
 `tree-<tree>` digests (`promote.py --resolve`), runs the full gate on exactly
-those images and the pinned third-party images before any tag, and the
+those images (`LEONAID_REQUIRE_PREBUILT=1`: `image_tags.py` pulls every
+digest and refuses any local image or build) and the pinned third-party
+images before any tag, and the
 promotion refuses digests other than the scanned ones (`--expect`).
 `./leonaid release` already refuses while the `security-remediation` issue is
 open (skipped with `--no-ci-check`).
