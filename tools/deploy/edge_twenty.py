@@ -16,9 +16,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from edge_k8s import create_secret, run, secret_exists  # noqa: E402
+from tools.deploy.edge_k8s import create_secret, run, secret_exists
 
 PREFIX = "edge-twenty"
 SECRET = "leonaid-twenty-key"
@@ -33,18 +31,30 @@ def main() -> int:
         return 0
     if secret_exists(SECRET):
         # A retry after the key was stored: this pod started before it.
-        print(f"{PREFIX}: ERROR: {SECRET} exists, but this pod has no key; the next attempt reads it", file=sys.stderr)
+        print(
+            f"{PREFIX}: ERROR: {SECRET} exists, but this pod has no key; the next attempt reads it",
+            file=sys.stderr,
+        )
         return 1
     with tempfile.TemporaryDirectory(dir="/tmp") as work:
         token_file = Path(work) / "integration.env"
         run(PREFIX, *provision, "apply", "--token-output", str(token_file))
         run(PREFIX, *provision, "verify-key", "--token-file", str(token_file))
-        lines = [line for line in token_file.read_text(encoding="utf-8").splitlines() if line.startswith(f"{KEY}=")]
+        lines = [
+            line
+            for line in token_file.read_text(encoding="utf-8").splitlines()
+            if line.startswith(f"{KEY}=")
+        ]
         if len(lines) != 1:
-            print(f"{PREFIX}: ERROR: expected one {KEY} line in the token file", file=sys.stderr)
+            print(
+                f"{PREFIX}: ERROR: expected one {KEY} line in the token file",
+                file=sys.stderr,
+            )
             return 1
         create_secret(SECRET, {KEY: lines[0].split("=", 1)[1]})
-    print(f"{PREFIX}: OK: Twenty provisioned; integration key verified and stored in {SECRET}")
+    print(
+        f"{PREFIX}: OK: Twenty provisioned; integration key verified and stored in {SECRET}"
+    )
     return 0
 
 

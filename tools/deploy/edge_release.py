@@ -18,8 +18,18 @@ from pathlib import Path
 IMAGE = re.compile(
     r"^LEONAID_([A-Z_]+)_IMAGE=(ghcr\.io/bjoernschotte/leonaid/[a-z0-9-]+)(?::[^@]+)?@(sha256:[0-9a-f]{64})$"
 )
-VALUE = re.compile(r"^(LEONAID_SERVICE_VERSION|LEONAID_RELEASE_COMMIT)=([A-Za-z0-9._-]+)$")
-REQUIRED_IMAGES = {"CORE", "WEB", "PWA", "PUBLIC", "PROXY", "SURVEY_VALIDATOR", "CAMPAIGN_SITE"}
+VALUE = re.compile(
+    r"^(LEONAID_SERVICE_VERSION|LEONAID_RELEASE_COMMIT)=([A-Za-z0-9._-]+)$"
+)
+REQUIRED_IMAGES = {
+    "CORE",
+    "WEB",
+    "PWA",
+    "PUBLIC",
+    "PROXY",
+    "SURVEY_VALIDATOR",
+    "CAMPAIGN_SITE",
+}
 
 
 class ReleaseError(Exception):

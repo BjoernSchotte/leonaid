@@ -25,7 +25,9 @@ class KubernetesError(Exception):
     """The Kubernetes API refused a request."""
 
 
-def _request(method: str, path: str, body: dict[str, object] | None = None) -> dict[str, object] | None:
+def _request(
+    method: str, path: str, body: dict[str, object] | None = None
+) -> dict[str, object] | None:
     token = (SERVICE_ACCOUNT / "token").read_text(encoding="utf-8").strip()
     context = ssl.create_default_context(cafile=str(SERVICE_ACCOUNT / "ca.crt"))
     data = None if body is None else json.dumps(body).encode()
@@ -33,11 +35,15 @@ def _request(method: str, path: str, body: dict[str, object] | None = None) -> d
         API_SERVER + path,
         data=data,
         method=method,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
     )
     try:
         with urllib.request.urlopen(request, context=context, timeout=15) as response:
-            return json.loads(response.read() or b"{}")
+            payload: dict[str, object] = json.loads(response.read() or b"{}")
+            return payload
     except urllib.error.HTTPError as error:
         if error.code == 404:
             return None
@@ -49,7 +55,9 @@ def namespace() -> str:
 
 
 def secret_exists(name: str) -> bool:
-    return _request("GET", f"/api/v1/namespaces/{namespace()}/secrets/{name}") is not None
+    return (
+        _request("GET", f"/api/v1/namespaces/{namespace()}/secrets/{name}") is not None
+    )
 
 
 def create_secret(name: str, values: dict[str, str]) -> None:
@@ -58,7 +66,10 @@ def create_secret(name: str, values: dict[str, str]) -> None:
         "kind": "Secret",
         "metadata": {"name": name, "labels": {"app.kubernetes.io/part-of": "leonaid"}},
         "type": "Opaque",
-        "data": {key: base64.b64encode(value.encode()).decode() for key, value in values.items()},
+        "data": {
+            key: base64.b64encode(value.encode()).decode()
+            for key, value in values.items()
+        },
     }
     _request("POST", f"/api/v1/namespaces/{namespace()}/secrets", body)
 
@@ -68,7 +79,9 @@ def run(prefix: str, *command: str) -> None:
     print(f"{prefix}: running {' '.join(command[:4])}", flush=True)
     completed = subprocess.run(command, check=False)
     if completed.returncode != 0:
-        raise SystemExit(f"{prefix}: FAILED ({completed.returncode}): {' '.join(command[:4])}")
+        raise SystemExit(
+            f"{prefix}: FAILED ({completed.returncode}): {' '.join(command[:4])}"
+        )
 
 
 def https_status(address: str, port: int, host: str, path: str) -> int:
@@ -85,7 +98,9 @@ def https_status(address: str, port: int, host: str, path: str) -> int:
         with context.wrap_socket(raw, server_hostname=host) as tls:
             connection = http.client.HTTPConnection(host)
             connection.sock = tls
-            connection.request("GET", path, headers={"Host": host, "User-Agent": "leonaid-edge-smoke"})
+            connection.request(
+                "GET", path, headers={"Host": host, "User-Agent": "leonaid-edge-smoke"}
+            )
             return connection.getresponse().status
 
 

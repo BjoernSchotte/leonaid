@@ -24,6 +24,10 @@ Translation rules, each the closest Kubernetes form of the Compose setting:
   the others (pod affinity on the node), so ReadWriteOnce volumes can be shared
   the way Compose shares named volumes;
 - ``tmpfs`` becomes a memory ``emptyDir``, bind-mounted files a ConfigMap;
+- Compose networks become NetworkPolicies: a namespace-wide default deny,
+  then per network "pods on this network reach each other", and internet
+  egress only for networks that are not ``internal`` (DNS always). A pod
+  carries one label per network it joins;
 - the healthcheck becomes the readiness probe. Compose does not restart an
   unhealthy container, so there is no liveness probe either;
 - ``read_only``, ``cap_drop``/``cap_add``, ``no-new-privileges``, ``user``,
@@ -200,7 +204,9 @@ class EnvBuilder:
             value = ""
         whole = SENTINEL.fullmatch(value)
         if whole:
-            self.entries.append({"name": name, "valueFrom": self.reference(whole.group(1))})
+            self.entries.append(
+                {"name": name, "valueFrom": self.reference(whole.group(1))}
+            )
         else:
             self.entries.append({"name": name, "value": self.text(value)})
 
@@ -240,7 +246,9 @@ def tmpfs_volume(spec: str, index: int) -> tuple[JsonObject, JsonObject]:
     empty_dir: JsonObject = {"medium": "Memory"}
     for option in options.split(","):
         if option.startswith("size="):
-            empty_dir["sizeLimit"] = option[len("size="):].replace("m", "Mi").replace("g", "Gi")
+            empty_dir["sizeLimit"] = (
+                option[len("size=") :].replace("m", "Mi").replace("g", "Gi")
+            )
     name = f"tmpfs-{index}"
     return {"name": name, "emptyDir": empty_dir}, {"name": name, "mountPath": path}
 
@@ -312,10 +320,14 @@ def resources(service: JsonObject) -> JsonObject:
 
 def image_of(service_name: str, service: JsonObject) -> str:
     image = service.get("image")
-    if not image:
+    if not isinstance(image, str) or not image:
         raise RenderError(f"{service_name} has no image")
-    if image.startswith(OWN_IMAGE_PREFIX) and ("@" in image or ":" in image[len(OWN_IMAGE_PREFIX):]):
-        raise RenderError(f"{service_name}: own images stay untagged; the overlay pins them")
+    if image.startswith(OWN_IMAGE_PREFIX) and (
+        "@" in image or ":" in image[len(OWN_IMAGE_PREFIX) :]
+    ):
+        raise RenderError(
+            f"{service_name}: own images stay untagged; the overlay pins them"
+        )
     return image
 
 
@@ -323,7 +335,20 @@ def labels(name: str) -> JsonObject:
     return {"app.kubernetes.io/name": name, "app.kubernetes.io/part-of": PART_OF}
 
 
-def metadata(name: str, wave: int | None = None, extra: JsonObject | None = None) -> JsonObject:
+def network_label(network: str) -> str:
+    return f"leonaid.org/net-{network}"
+
+
+def pod_labels(name: str, service: JsonObject) -> JsonObject:
+    result = labels(name)
+    for network in sorted((service.get("networks") or {}).keys()):
+        result[network_label(network)] = "true"
+    return result
+
+
+def metadata(
+    name: str, wave: int | None = None, extra: JsonObject | None = None
+) -> JsonObject:
     result: JsonObject = {"name": name, "labels": labels(name)}
     annotations: JsonObject = dict(extra or {})
     if wave is not None:
@@ -341,7 +366,9 @@ def affinity() -> JsonObject:
         "podAffinity": {
             "requiredDuringSchedulingIgnoredDuringExecution": [
                 {
-                    "labelSelector": {"matchLabels": {"app.kubernetes.io/part-of": PART_OF}},
+                    "labelSelector": {
+                        "matchLabels": {"app.kubernetes.io/part-of": PART_OF}
+                    },
                     "topologyKey": "kubernetes.io/hostname",
                 }
             ]
@@ -379,7 +406,10 @@ class Renderer:
         return declared | self.extra_dependencies.get(name, set())
 
     def waves(self) -> dict[str, int]:
-        names = [*self.services, *(job.name for job in EXTRA_JOBS if job.hook == "Sync")]
+        names = [
+            *self.services,
+            *(job.name for job in EXTRA_JOBS if job.hook == "Sync"),
+        ]
         result: dict[str, int] = {}
         visiting: set[str] = set()
 
@@ -390,7 +420,9 @@ class Renderer:
                 raise RenderError(f"dependency cycle at {name}")
             visiting.add(name)
             dependencies = self.dependencies(name)
-            value = 1 + max((wave(dependency) for dependency in dependencies), default=-1)
+            value = 1 + max(
+                (wave(dependency) for dependency in dependencies), default=-1
+            )
             visiting.discard(name)
             result[name] = value
             return value
@@ -404,7 +436,9 @@ class Renderer:
     def one_shot(self, service: JsonObject) -> bool:
         return service.get("restart") == "no"
 
-    def mounts(self, name: str, service: JsonObject) -> tuple[list[JsonObject], list[JsonObject]]:
+    def mounts(
+        self, name: str, service: JsonObject
+    ) -> tuple[list[JsonObject], list[JsonObject]]:
         volumes: list[JsonObject] = []
         mounts: list[JsonObject] = []
         seen: set[str] = set()
@@ -428,18 +462,30 @@ class Renderer:
                 try:
                     relative = source.relative_to(self.root)
                 except ValueError as error:
-                    raise RenderError(f"{name}: bind mount outside the repository: {source}") from error
+                    raise RenderError(
+                        f"{name}: bind mount outside the repository: {source}"
+                    ) from error
                 if not source.is_file():
-                    raise RenderError(f"{name}: only file bind mounts are supported: {relative}")
+                    raise RenderError(
+                        f"{name}: only file bind mounts are supported: {relative}"
+                    )
                 config_name = f"{name}-file-{index}"
                 self.out.config_maps[config_name] = {
                     "apiVersion": "v1",
                     "kind": "ConfigMap",
-                    "metadata": metadata(config_name, -1, {"leonaid.org/source": str(relative)}),
+                    "metadata": metadata(
+                        config_name, -1, {"leonaid.org/source": str(relative)}
+                    ),
                     "data": {source.name: source.read_text(encoding="utf-8")},
                 }
-                volumes.append({"name": config_name, "configMap": {"name": config_name}})
-                mount = {"name": config_name, "mountPath": target, "subPath": source.name}
+                volumes.append(
+                    {"name": config_name, "configMap": {"name": config_name}}
+                )
+                mount = {
+                    "name": config_name,
+                    "mountPath": target,
+                    "subPath": source.name,
+                }
                 read_only = True
             else:
                 raise RenderError(f"{name}: unsupported volume type {kind!r}")
@@ -506,7 +552,7 @@ class Renderer:
 
     def deployment(self, name: str, service: JsonObject, wave: int) -> None:
         spec = self.pod_spec(name, service, "Always")
-        template_metadata: JsonObject = {"labels": labels(name)}
+        template_metadata: JsonObject = {"labels": pod_labels(name, service)}
         configs = [
             self.out.config_maps[volume["configMap"]["name"]]["data"]
             for volume in spec.get("volumes", [])
@@ -515,9 +561,13 @@ class Renderer:
         if configs:
             # A subPath mount never sees ConfigMap updates; a changed file
             # changes this annotation and with it the pod.
-            digest = hashlib.sha256(json.dumps(configs, sort_keys=True).encode()).hexdigest()
+            digest = hashlib.sha256(
+                json.dumps(configs, sort_keys=True).encode()
+            ).hexdigest()
             template_metadata["annotations"] = {"leonaid.org/config-sha256": digest}
-        stateful = any(volume.get("persistentVolumeClaim") for volume in spec.get("volumes", []))
+        stateful = any(
+            volume.get("persistentVolumeClaim") for volume in spec.get("volumes", [])
+        )
         self.out.objects.append(
             {
                 "apiVersion": "apps/v1",
@@ -552,7 +602,9 @@ class Renderer:
                 }
             )
 
-    def job(self, name: str, spec: JsonObject, wave: int, hook: str) -> JsonObject:
+    def job(
+        self, name: str, service: JsonObject, spec: JsonObject, wave: int, hook: str
+    ) -> JsonObject:
         return {
             "apiVersion": "batch/v1",
             "kind": "Job",
@@ -567,20 +619,24 @@ class Renderer:
             "spec": {
                 "backoffLimit": 2,
                 "activeDeadlineSeconds": 900,
-                "template": {"metadata": {"labels": labels(name)}, "spec": spec},
+                "template": {
+                    "metadata": {"labels": pod_labels(name, service)},
+                    "spec": spec,
+                },
             },
         }
 
     def one_shot_job(self, name: str, service: JsonObject, wave: int) -> None:
         spec = self.pod_spec(name, service, "Never")
-        self.out.objects.append(self.job(name, spec, wave, "Sync"))
+        self.out.objects.append(self.job(name, service, spec, wave, "Sync"))
 
     def extra_job(self, job: ExtraJob, wave: int) -> None:
         base = self.services[job.base]
         service = {
             key: value
             for key, value in base.items()
-            if key not in {"volumes", "healthcheck", "command", "entrypoint", "depends_on"}
+            if key
+            not in {"volumes", "healthcheck", "command", "entrypoint", "depends_on"}
         }
         service["command"] = ["python", f"/repo/{job.script}"]
         spec = self.pod_spec(job.name, service, "Never")
@@ -595,7 +651,9 @@ class Renderer:
             selector: JsonObject = {"name": secret, "key": key}
             if optional:
                 selector["optional"] = True
-            container["env"].append({"name": key, "valueFrom": {"secretKeyRef": selector}})
+            container["env"].append(
+                {"name": key, "valueFrom": {"secretKeyRef": selector}}
+            )
         container["workingDir"] = "/repo"
         container.setdefault("volumeMounts", []).append(
             {"name": "repo", "mountPath": "/repo", "readOnly": True}
@@ -648,7 +706,7 @@ class Renderer:
         if job.service_account:
             spec["serviceAccountName"] = job.service_account
             spec["automountServiceAccountToken"] = True
-        self.out.objects.append(self.job(job.name, spec, wave, job.hook))
+        self.out.objects.append(self.job(job.name, service, spec, wave, job.hook))
 
     def claims(self) -> list[JsonObject]:
         declared = set((self.config.get("volumes") or {}).keys())
@@ -663,12 +721,69 @@ class Renderer:
                 "spec": {
                     "accessModes": ["ReadWriteOnce"],
                     "resources": {
-                        "requests": {"storage": VOLUME_SIZES.get(claim, DEFAULT_VOLUME_SIZE)}
+                        "requests": {
+                            "storage": VOLUME_SIZES.get(claim, DEFAULT_VOLUME_SIZE)
+                        }
                     },
                 },
             }
             for claim in sorted(self.out.volumes)
         ]
+
+    def network_policies(self) -> list[JsonObject]:
+        networks: JsonObject = self.config.get("networks") or {}
+        used = {
+            network
+            for service in self.services.values()
+            for network in (service.get("networks") or {})
+        }
+        unknown = used - set(networks)
+        if unknown:
+            raise RenderError(f"undeclared networks: {sorted(unknown)}")
+        dns = {
+            "to": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
+                    },
+                    "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+                }
+            ],
+            "ports": [{"protocol": "UDP", "port": 53}, {"protocol": "TCP", "port": 53}],
+        }
+        result: list[JsonObject] = [
+            {
+                "apiVersion": "networking.k8s.io/v1",
+                "kind": "NetworkPolicy",
+                "metadata": metadata("default-deny", -1),
+                "spec": {
+                    "podSelector": {},
+                    "policyTypes": ["Ingress", "Egress"],
+                    "egress": [dns],
+                },
+            }
+        ]
+        for network in sorted(used):
+            peers = [{"podSelector": {"matchLabels": {network_label(network): "true"}}}]
+            egress: list[JsonObject] = [{"to": peers}]
+            if not networks[network].get("internal"):
+                egress.append({"to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]})
+            result.append(
+                {
+                    "apiVersion": "networking.k8s.io/v1",
+                    "kind": "NetworkPolicy",
+                    "metadata": metadata(f"net-{network}", -1),
+                    "spec": {
+                        "podSelector": {
+                            "matchLabels": {network_label(network): "true"}
+                        },
+                        "policyTypes": ["Ingress", "Egress"],
+                        "ingress": [{"from": peers}],
+                        "egress": egress,
+                    },
+                }
+            )
+        return result
 
     def render(self) -> list[JsonObject]:
         waves = self.waves()
@@ -681,7 +796,12 @@ class Renderer:
         last = max(waves.values(), default=0)
         for job in EXTRA_JOBS:
             self.extra_job(job, waves.get(job.name, last + 1))
-        return [*self.claims(), *self.out.config_maps.values(), *self.out.objects]
+        return [
+            *self.network_policies(),
+            *self.claims(),
+            *self.out.config_maps.values(),
+            *self.out.objects,
+        ]
 
 
 def document(objects: list[JsonObject]) -> str:
@@ -690,7 +810,9 @@ def document(objects: list[JsonObject]) -> str:
         "# infra/pilot/compose.yml and deploy/k8s/edge.env. Do not edit; run\n"
         "# `sh tools/deploy/render.sh` (CI runs it with --check).\n"
     )
-    body = "---\n".join(json.dumps(item, indent=2, sort_keys=True) + "\n" for item in objects)
+    body = "---\n".join(
+        json.dumps(item, indent=2, sort_keys=True) + "\n" for item in objects
+    )
     return header + body
 
 
@@ -731,7 +853,9 @@ def main(argv: list[str]) -> int:
         ]
         if stale:
             print(
-                "k8s-render: STALE: " + ", ".join(stale) + "; run `sh tools/deploy/render.sh`",
+                "k8s-render: STALE: "
+                + ", ".join(stale)
+                + "; run `sh tools/deploy/render.sh`",
                 file=sys.stderr,
             )
             return 1

@@ -16,11 +16,8 @@ from __future__ import annotations
 import os
 import sys
 from urllib.parse import urlsplit
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-
-from edge_k8s import https_status, notify, run  # noqa: E402
+from tools.deploy.edge_k8s import https_status, notify, run
 
 PREFIX = "edge-post-sync"
 # path -> accepted status codes
@@ -64,7 +61,10 @@ def main() -> int:
             "argocd@edge",
         )
     except SystemExit as error:
-        notify(os.environ.get("LEONAID_EDGE_NTFY_URL", ""), f"LeonAid edge {version}: {error}")
+        notify(
+            os.environ.get("LEONAID_EDGE_NTFY_URL", ""),
+            f"LeonAid edge {version}: {error}",
+        )
         raise
     failures = smoke(host)
     if failures:

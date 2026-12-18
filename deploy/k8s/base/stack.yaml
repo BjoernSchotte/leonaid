@@ -2,6 +2,551 @@
 # infra/pilot/compose.yml and deploy/k8s/edge.env. Do not edit; run
 # `sh tools/deploy/render.sh` (CI runs it with --check).
 {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "default-deny",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "default-deny"
+  },
+  "spec": {
+    "egress": [
+      {
+        "ports": [
+          {
+            "port": 53,
+            "protocol": "UDP"
+          },
+          {
+            "port": 53,
+            "protocol": "TCP"
+          }
+        ],
+        "to": [
+          {
+            "namespaceSelector": {
+              "matchLabels": {
+                "kubernetes.io/metadata.name": "kube-system"
+              }
+            },
+            "podSelector": {
+              "matchLabels": {
+                "k8s-app": "kube-dns"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {},
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-cms-data",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-cms-data"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-cms-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-cms-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-cms-data": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-core-data",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-core-data"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-core-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-core-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-core-data": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-crm-admin",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-crm-admin"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-crm-admin": "true"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "0.0.0.0/0"
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-crm-admin": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-crm-admin": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-crm-data",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-crm-data"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-crm-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-crm-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-crm-data": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-edge",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-edge"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-edge": "true"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "0.0.0.0/0"
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-edge": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-edge": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-mail-data",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-mail-data"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-mail-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-mail-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-mail-data": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-mail-egress",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-mail-egress"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-mail-egress": "true"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "to": [
+          {
+            "ipBlock": {
+              "cidr": "0.0.0.0/0"
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-mail-egress": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-mail-egress": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-storage-data",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-storage-data"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-storage-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-storage-data": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-storage-data": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "net-telemetry",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "net-telemetry"
+  },
+  "spec": {
+    "egress": [
+      {
+        "to": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-telemetry": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "ingress": [
+      {
+        "from": [
+          {
+            "podSelector": {
+              "matchLabels": {
+                "leonaid.org/net-telemetry": "true"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "podSelector": {
+      "matchLabels": {
+        "leonaid.org/net-telemetry": "true"
+      }
+    },
+    "policyTypes": [
+      "Ingress",
+      "Egress"
+    ]
+  }
+}
+---
+{
   "apiVersion": "v1",
   "kind": "PersistentVolumeClaim",
   "metadata": {
@@ -322,7 +867,13 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "api",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-core-data": "true",
+          "leonaid.org/net-crm-data": "true",
+          "leonaid.org/net-edge": "true",
+          "leonaid.org/net-mail-data": "true",
+          "leonaid.org/net-storage-data": "true",
+          "leonaid.org/net-telemetry": "true"
         }
       },
       "spec": {
@@ -834,7 +1385,9 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "core-postgres",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-cms-data": "true",
+          "leonaid.org/net-core-data": "true"
         }
       },
       "spec": {
@@ -1084,7 +1637,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "mailpit",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-mail-egress": "true"
         }
       },
       "spec": {
@@ -1288,7 +1842,8 @@
         },
         "labels": {
           "app.kubernetes.io/name": "proxy",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-edge": "true"
         }
       },
       "spec": {
@@ -1505,7 +2060,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "public",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-edge": "true"
         }
       },
       "spec": {
@@ -1709,7 +2265,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "pwa",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-edge": "true"
         }
       },
       "spec": {
@@ -1857,7 +2414,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "rustfs",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-storage-data": "true"
         }
       },
       "spec": {
@@ -2117,7 +2675,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "survey-validator",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-core-data": "true"
         }
       },
       "spec": {
@@ -2241,7 +2800,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "twenty-postgres",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-crm-data": "true"
         }
       },
       "spec": {
@@ -2391,7 +2951,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "twenty-redis",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-crm-data": "true"
         }
       },
       "spec": {
@@ -2528,7 +3089,9 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "twenty-server",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-crm-admin": "true",
+          "leonaid.org/net-crm-data": "true"
         }
       },
       "spec": {
@@ -2826,7 +3389,9 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "twenty-worker",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-crm-data": "true",
+          "leonaid.org/net-mail-egress": "true"
         }
       },
       "spec": {
@@ -3112,7 +3677,8 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "web",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-edge": "true"
         }
       },
       "spec": {
@@ -3260,7 +3826,13 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "worker",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-core-data": "true",
+          "leonaid.org/net-crm-data": "true",
+          "leonaid.org/net-mail-data": "true",
+          "leonaid.org/net-mail-egress": "true",
+          "leonaid.org/net-storage-data": "true",
+          "leonaid.org/net-telemetry": "true"
         }
       },
       "spec": {
@@ -3712,7 +4284,13 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "twenty-provision",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-core-data": "true",
+          "leonaid.org/net-crm-data": "true",
+          "leonaid.org/net-edge": "true",
+          "leonaid.org/net-mail-data": "true",
+          "leonaid.org/net-storage-data": "true",
+          "leonaid.org/net-telemetry": "true"
         }
       },
       "spec": {
@@ -4253,7 +4831,13 @@
       "metadata": {
         "labels": {
           "app.kubernetes.io/name": "post-sync",
-          "app.kubernetes.io/part-of": "leonaid"
+          "app.kubernetes.io/part-of": "leonaid",
+          "leonaid.org/net-core-data": "true",
+          "leonaid.org/net-crm-data": "true",
+          "leonaid.org/net-edge": "true",
+          "leonaid.org/net-mail-data": "true",
+          "leonaid.org/net-storage-data": "true",
+          "leonaid.org/net-telemetry": "true"
         }
       },
       "spec": {
