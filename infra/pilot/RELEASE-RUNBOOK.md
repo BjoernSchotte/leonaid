@@ -98,9 +98,11 @@ cd /opt/leonaid && ./leonaid upgrade v2026.12.5
 
 `--latest` takes the newest release; `--channel edge` takes the build of the
 newest `main` commit (pre-release `edge`, version `edge-<shortsha>`, staging
-only; `infra/pilot/systemd/leonaid-auto-upgrade.timer` runs it every minute).
+only; `infra/pilot/systemd/leonaid-auto-upgrade.timer` runs `--follow` every
+minute, which is `--channel edge` or `--latest` by `LEONAID_UPGRADE_CHANNEL`
+edge or stable).
 Both do nothing when that build is installed already: `--latest` after one
-GitHub REST API request, `--channel edge` after downloading only the edge
+request for the `releases/latest` redirect (not the rate-limited REST API), `--channel edge` after downloading only the edge
 `release-images.env` (a release download URL, no REST API rate limit). An
 idle edge run logs one line and ends within seconds; systemd starts no
 second run while one is active, and the stack lock skips a run during a

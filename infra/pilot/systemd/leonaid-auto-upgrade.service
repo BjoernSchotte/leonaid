@@ -1,21 +1,25 @@
-# Staging only: follow main. Every minute leonaid-auto-upgrade.timer runs
-# ./leonaid upgrade --channel edge, the pull model of an image updater: the
-# "edge" pre-release carries the build of the newest main commit. When that
-# build is installed already, the command only downloads release-images.env,
-# logs one line and stops within seconds; otherwise it is the operator's
-# upgrade with backup, maintenance mode and health check. A failure leaves maintenance on and the journal
-# names the restore command, exactly as by hand. For released versions only,
-# use "upgrade --latest" instead of "--channel edge".
+# Staging only: follow a channel. Every minute leonaid-auto-upgrade.timer runs
+# ./leonaid upgrade for the channel that LEONAID_UPGRADE_CHANNEL in
+# upgrade.env names, the pull model of an image updater:
+#   edge    the build of the newest main commit (pre-release "edge");
+#   stable  the newest release (--latest). The release rehearsal host before
+#           production when edge runs on the cluster (specs/edge-argocd).
+# When that build is installed already, the command only asks GitHub without
+# the rate-limited REST API, logs one line and stops within seconds; otherwise
+# it is the operator's upgrade with backup, maintenance mode and health check.
+# A failure leaves maintenance on and the journal names the restore command,
+# exactly as by hand.
 # Never enable it on a production host: production upgrades are started by a
-# person (./leonaid upgrade VERSION). Without LEONAID_UPGRADE_CHANNEL=edge in
-# upgrade.env both the unit and ./leonaid upgrade --channel edge refuse.
+# person (./leonaid upgrade VERSION). Without LEONAID_UPGRADE_CHANNEL=edge or
+# stable in upgrade.env the unit does nothing, and ./leonaid upgrade
+# --channel edge refuses without edge.
 # Install on staging: copy both units to /etc/systemd/system/, create
 # /etc/leonaid/upgrade.env from upgrade.env.example and run
 #   systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
 # The operator account is called "leonaid". For another name, override User=
 # and Group= with "systemctl edit leonaid-auto-upgrade.service".
 [Unit]
-Description=LeonAid staging: upgrade to the edge build of main
+Description=LeonAid staging: upgrade to the newest build of its channel
 Documentation=https://github.com/BjoernSchotte/leonaid/blob/main/apps/docs/src/content/docs/en/ops/how-to/upgrade-and-rollback.md
 Requires=docker.service
 After=docker.service network-online.target
@@ -32,7 +36,7 @@ Nice=10
 TimeoutStartSec=2h
 # Only a host that opted in (LEONAID_UPGRADE_CHANNEL=edge in upgrade.env)
 # follows main; elsewhere every run is skipped.
-ExecCondition=/bin/sh -c 'test "$$LEONAID_UPGRADE_CHANNEL" = edge'
+ExecCondition=/bin/sh -c 'case "$$LEONAID_UPGRADE_CHANNEL" in edge|stable) ;; *) exit 1 ;; esac'
 # A run while a backup, restore or manual upgrade holds the stack lock ends
 # quietly; the next one comes a minute later.
 Environment=LEONAID_STACK_LOCK_BUSY=skip
@@ -43,4 +47,4 @@ Environment=LEONAID_STACK_LOCK_BUSY=skip
 SyslogLevel=notice
 LogLevelMax=notice
 # $$ hands the variable to the shell unexpanded; it comes from upgrade.env.
-ExecStart=/bin/sh -eu -c 'cd "$$LEONAID_CHECKOUT" && exec ./leonaid upgrade --channel edge --config /etc/leonaid/upgrade.env'
+ExecStart=/bin/sh -eu -c 'cd "$$LEONAID_CHECKOUT" && exec ./leonaid upgrade --follow --config /etc/leonaid/upgrade.env'

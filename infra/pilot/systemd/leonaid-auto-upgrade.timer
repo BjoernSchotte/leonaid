@@ -6,7 +6,7 @@
 # REST API) and one journal line. No catch-up after downtime
 # (Persistent=false); the next tick comes a minute later.
 [Unit]
-Description=LeonAid staging upgrade to main's edge build every minute
+Description=LeonAid staging upgrade to the newest build of its channel every minute
 
 [Timer]
 OnCalendar=*-*-* *:00/1:00

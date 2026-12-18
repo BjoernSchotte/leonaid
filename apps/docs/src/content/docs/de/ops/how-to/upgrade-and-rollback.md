@@ -233,29 +233,47 @@ Produktionssicherung mit `./leonaid pilot-restore` auf dem Staging-Host ein,
 führst dort dasselbe `upgrade` aus und prüfst die Oberfläche. Eine
 Staging-Installation wartet auf keine Entscheidung im Register.
 
+## Edge auf Kubernetes
+
+Edge kann statt auf einem Staging-Host auch auf einem Kubernetes-Cluster
+unter Argo CD laufen. Der CI-Job `edge` schreibt dann die Digests jedes Builds
+in den Branch `deploy/edge`, und Argo CD rollt `deploy/k8s/overlays/edge`
+dieses Branches aus. Die Manifeste entstehen aus denselben Compose-Dateien wie
+Staging und Produktion (`sh tools/deploy/render.sh`; CI schlägt fehl, wenn sie
+veraltet sind). Der erste Sync provisioniert Twenty; nach jedem Sync legt ein
+Job den Edge-System-Admin an und prüft Edge über den Proxy. Edge-Daten sind
+wegwerfbar: kein Backup, kein Wartungsmodus. Ein Compose-Host mit
+`LEONAID_UPGRADE_CHANNEL=stable` probt weiter das Produktions-Upgrade jedes
+Releases.
+
 ## Staging: automatisch aktualisieren
 
-Ein Staging-Host kann `main` selbst folgen, wie ein Image-Updater:
-`leonaid-auto-upgrade.timer` führt jede Minute
-`./leonaid upgrade --channel edge` aus. Edge erscheint etwa zwei Minuten nach
-jedem Push auf `main`, bevor die Prüfungen dieses Pushs fertig sind; Staging
-ist also eine Frühwarnung, kein geprüfter Build. Ist der neueste Edge-Build
-schon installiert, lädt der Lauf nur `release-images.env` des Pre-Release
-`edge` (eine Release-Download-URL, nicht die GitHub-REST-API mit ihrer Grenze
-von 60 Anfragen pro Stunde ohne Token), schreibt eine Zeile ins Journal und
-endet nach wenigen Sekunden. systemd startet keinen zweiten Lauf, solange
-einer aktiv ist, und solange ein Backup, Restore oder Upgrade von Hand die
-Sperre hält, entfällt der Lauf mit einer Zeile. Die Unit schreibt ihre
-Ausgabe mit `notice` und lässt die Start- und Stoppzeilen von systemd weg
-(`SyslogLevel=notice`, `LogLevelMax=notice`); Fehler bleiben im Journal. Nach
-einer Änderung der Unit-Dateien `systemctl daemon-reload && systemctl restart
-leonaid-auto-upgrade.timer` ausführen. Die Unit läuft nur,
-wenn `/etc/leonaid/upgrade.env` `LEONAID_UPGRADE_CHANNEL=edge` enthält. Um nur
-veröffentlichten Versionen zu folgen, ändere den Befehl der Unit auf
-`upgrade --latest`. Ein Fehler lässt den Wartungsmodus an, wie ein
-gescheitertes Upgrade von Hand, und jeder spätere Lauf verweigert, bis du den
-Fehler quittierst (siehe „Rollback“); das Journal
-(`journalctl -u leonaid-auto-upgrade`) nennt den Restore-Befehl. Aktiviere den
+Ein Staging-Host kann sich selbst aktualisieren, wie ein Image-Updater:
+`leonaid-auto-upgrade.timer` führt jede Minute `./leonaid upgrade --follow`
+aus, und `LEONAID_UPGRADE_CHANNEL` in `/etc/leonaid/upgrade.env` sagt, wem er
+folgt. Ohne diese Zeile tut die Unit nichts.
+
+- `edge` folgt `main` (wie `--channel edge`). Edge erscheint etwa zwei
+  Minuten nach jedem Push auf `main`, bevor die Prüfungen dieses Pushs fertig
+  sind; Staging ist also eine Frühwarnung, kein geprüfter Build.
+- `stable` folgt den Releases (wie `--latest`). So arbeitet der Host, der
+  Releases probt, wenn Edge auf einem Kubernetes-Cluster läuft (siehe unten):
+  Jedes neue Release durchläuft dort zuerst genau das Produktions-Upgrade.
+
+Ist der neueste Build schon installiert, fragt der Lauf GitHub über eine
+Release-Download-URL oder die Weiterleitung `releases/latest`, nie über die
+GitHub-REST-API mit ihrer Grenze von 60 Anfragen pro Stunde ohne Token. Er
+schreibt eine Zeile ins Journal und endet nach wenigen Sekunden. systemd
+startet keinen zweiten Lauf, solange einer aktiv ist, und solange ein Backup,
+Restore oder Upgrade von Hand die Sperre hält, entfällt der Lauf mit einer
+Zeile. Die Unit schreibt ihre Ausgabe mit `notice` und lässt die Start- und
+Stoppzeilen von systemd weg (`SyslogLevel=notice`, `LogLevelMax=notice`);
+Fehler bleiben im Journal. Nach einer Änderung der Unit-Dateien `systemctl
+daemon-reload && systemctl restart leonaid-auto-upgrade.timer` ausführen. Ein
+Fehler lässt den Wartungsmodus an, wie ein gescheitertes Upgrade von Hand,
+und jeder spätere Lauf verweigert, bis du den Fehler quittierst (siehe
+„Rollback“); das Journal (`journalctl -u leonaid-auto-upgrade`) nennt den
+Restore-Befehl. Aktiviere den
 Timer nie auf einem Produktionshost.
 
 Auf dem Staging-Host als root:

@@ -220,27 +220,46 @@ the staging host with `./leonaid pilot-restore`, run the same `upgrade` there
 and check the user interface. A staging installation waits for no decision in
 the register.
 
+## Edge on Kubernetes
+
+Edge can also run on a Kubernetes cluster under Argo CD instead of a staging
+host. The CI job `edge` then commits the digests of each build to the branch
+`deploy/edge`, and Argo CD deploys `deploy/k8s/overlays/edge` of that branch.
+The manifests are generated from the same Compose files as staging and
+production (`sh tools/deploy/render.sh`; CI fails when they are stale). The
+first sync provisions Twenty, and after each sync a job creates the edge
+System Admin and runs a smoke test through the proxy. Edge data is
+disposable: there is no backup and no maintenance mode. A Compose host with
+`LEONAID_UPGRADE_CHANNEL=stable` keeps rehearsing the production upgrade for
+each release.
+
 ## Staging: upgrade automatically
 
-A staging host can follow `main` by itself, as an image updater does:
-`leonaid-auto-upgrade.timer` runs `./leonaid upgrade --channel edge` every
-minute. Edge is published about two minutes after each push to `main`,
-before the checks of that push finish, so staging is an early warning, not a
-tested build. When the newest edge build is installed already, the run
-downloads only `release-images.env` of the `edge` pre-release (a release
-download URL, not the GitHub REST API with its limit of 60 requests per hour
-without a token), writes one line to the journal and stops within a few
-seconds. systemd starts no second run while one is active, and while a
-backup, restore or manual upgrade holds the lock, the run is skipped with one
-line. The unit logs its output at `notice` and drops systemd's own
-start and stop lines (`SyslogLevel=notice`, `LogLevelMax=notice`); failures
-stay in the journal. After an update of the unit files, run `systemctl
-daemon-reload && systemctl restart leonaid-auto-upgrade.timer`. The unit runs only when `/etc/leonaid/upgrade.env`
-contains `LEONAID_UPGRADE_CHANNEL=edge`. To follow released versions only,
-change the unit's command to `upgrade --latest`. A failure leaves maintenance
-mode on, like a failed upgrade by hand, and every later run refuses until you
-clear the failure (see "Roll back"); the journal
-(`journalctl -u leonaid-auto-upgrade`) names the restore command. Never
+A staging host can upgrade by itself, as an image updater does:
+`leonaid-auto-upgrade.timer` runs `./leonaid upgrade --follow` every minute,
+and `LEONAID_UPGRADE_CHANNEL` in `/etc/leonaid/upgrade.env` says what it
+follows. Without that line the unit does nothing.
+
+- `edge` follows `main` (the same as `--channel edge`). Edge is published
+  about two minutes after each push to `main`, before the checks of that push
+  finish, so staging is an early warning, not a tested build.
+- `stable` follows releases (the same as `--latest`). This is the release
+  rehearsal host when edge runs on a Kubernetes cluster (see below): each new
+  release runs the exact production upgrade there first.
+
+When the newest build is installed already, the run asks GitHub through a
+release download URL or the `releases/latest` redirect, never the GitHub
+REST API with its limit of 60 requests per hour without a token. It writes
+one line to the journal and stops within a few seconds. systemd starts no
+second run while one is active, and while a backup, restore or manual upgrade
+holds the lock, the run is skipped with one line. The unit logs its output at
+`notice` and drops systemd's own start and stop lines (`SyslogLevel=notice`,
+`LogLevelMax=notice`); failures stay in the journal. After an update of the
+unit files, run `systemctl daemon-reload && systemctl restart
+leonaid-auto-upgrade.timer`. A failure leaves maintenance mode on, like a
+failed upgrade by hand, and every later run refuses until you clear the
+failure (see "Roll back"); the journal (`journalctl -u leonaid-auto-upgrade`)
+names the restore command. Never
 enable the timer on a production host.
 
 On the staging host, as root:
