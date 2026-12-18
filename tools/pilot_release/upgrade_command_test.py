@@ -244,6 +244,56 @@ class UpgradeCommandTests(unittest.TestCase):
         self.upgrade(TAG)
         self.assertEqual(before.read_text(), self.original_env)
 
+    def test_prepare_changes_nothing_and_the_upgrade_reuses_its_download(
+        self,
+    ) -> None:
+        result = self.upgrade("--prepare", TAG)
+        output = result.stdout + result.stderr
+        # No stack exists: the release's pre-checks fail, as in the upgrade.
+        self.assertNotEqual(result.returncode, 0, output)
+        for expected in (
+            f"downloaded and verified {TAG}",
+            "upgrade: phase: prepare",
+            f"upgrade: prepare: the pre-checks of {TAG} run from a temporary checkout",
+            "upgrade: phase: pre-checks",
+            "upgrade: durations (seconds):",
+            f"upgrade: FAILED: the preparation of {TAG} failed; nothing was changed",
+        ):
+            self.assertIn(expected, output)
+        self.assertNotIn("checked out", output)
+        # Checkout, env file and pins are untouched; the temporary checkout
+        # and env copy are gone.
+        self.assertEqual(self.head(), self.installed)
+        self.assertEqual(self.env_file.read_text(), self.original_env)
+        release = self.releases / TAG
+        self.assertFalse((release / "operator.env.before").exists())
+        self.assertFalse((release / "prepare-checkout").exists())
+        self.assertEqual(list(release.glob(".prepare.env.*")), [])
+        self.assertEqual(
+            git("worktree", "list", "--porcelain", cwd=self.checkout).count(
+                "worktree "
+            ),
+            1,
+        )
+        self.assertTrue((release / "SHA256SUMS").is_file())
+
+        # The upgrade itself takes the verified download instead of a new one.
+        upgraded = self.upgrade(TAG)
+        output = upgraded.stdout + upgraded.stderr
+        for expected in (
+            f"upgrade: {TAG} was downloaded and verified before",
+            f"upgrade: checked out {TAG}",
+            "upgrade: wrote the release pins",
+            "upgrade: phase: pre-checks",
+        ):
+            self.assertIn(expected, output)
+        self.assertNotIn(f"downloaded and verified {TAG} into", output)
+        self.assertEqual(self.head(), self.release_commit)
+
+    def test_prepare_refuses_clear_failed(self) -> None:
+        result = self.upgrade("--prepare", "--clear-failed")
+        self.assertEqual(result.returncode, 64, result.stdout + result.stderr)
+
     def test_refuses_a_changed_download_before_any_change(self) -> None:
         self.publish(pins(VERSION, self.release_commit), tamper=True)
         result = self.upgrade(TAG)

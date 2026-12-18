@@ -27,10 +27,34 @@ manifest_output=${LEONAID_BACKUP_MANIFEST_OUTPUT:-}
 read_data=${LEONAID_BACKUP_READ_DATA:-true}
 prune=${LEONAID_BACKUP_PRUNE:-true}
 pre_upgrade=${LEONAID_BACKUP_PRE_UPGRADE:-false}
-for flag in "$read_data" "$prune" "$pre_upgrade"; do
+# The writers restart as soon as the archives are staged, before restic runs.
+# With resume_wait=true the end of the backup also waits until they are
+# healthy again. ./leonaid upgrade sets false: maintenance mode may keep
+# Twenty stopped (then the api is not ready), and its deploy waits for every
+# service anyway.
+resume_wait=${LEONAID_BACKUP_RESUME_WAIT:-true}
+for flag in "$read_data" "$prune" "$pre_upgrade" "$resume_wait"; do
   case "$flag" in
     true|false) ;;
-    *) echo "backup: ERROR: LEONAID_BACKUP_READ_DATA, LEONAID_BACKUP_PRUNE and LEONAID_BACKUP_PRE_UPGRADE must be true or false" >&2; exit 1 ;;
+    *) echo "backup: ERROR: LEONAID_BACKUP_READ_DATA, LEONAID_BACKUP_PRUNE, LEONAID_BACKUP_PRE_UPGRADE and LEONAID_BACKUP_RESUME_WAIT must be true or false" >&2; exit 1 ;;
+  esac
+done
+# The recovery point of ./leonaid upgrade goes to a restic repository on the
+# host's own disk (LEONAID_BACKUP_RECOVERY_REPOSITORY, an absolute path): no
+# network in the maintenance window. The upgrade copies the snapshot to
+# LEONAID_BACKUP_REPOSITORY afterwards (tools/backup/offsite-copy.sh); the
+# safety rule "outside the VPS" applies to that repository.
+recovery_repository=${LEONAID_BACKUP_RECOVERY_REPOSITORY:-}
+# Writers listed here are frozen (docker pause) instead of stopped while the
+# data is dumped and archived: a frozen process writes nothing, and thawing
+# costs no restart. ./leonaid upgrade freezes an unchanged Twenty, whose
+# restart takes a minute or more and which keeps running through the upgrade
+# anyway; every other writer stops as before.
+freeze_services=${LEONAID_BACKUP_FREEZE_SERVICES:-}
+for service in $freeze_services; do
+  case "$service" in
+    twenty-server|twenty-worker) ;;
+    *) echo "backup: ERROR: LEONAID_BACKUP_FREEZE_SERVICES takes twenty-server and twenty-worker only" >&2; exit 1 ;;
   esac
 done
 snapshot_tag=
@@ -41,6 +65,7 @@ manifest_output_tmp=
 stage=$(mktemp -d)
 writers_stopped=false
 restart_services=""
+frozen_services=""
 # Twenty runs five Nest processes on every start (setup, upgrade, cache
 # flush, cron registration, server); at cpus: 2 that takes ~9 minutes, so
 # waits that may include twenty-server share the pilot timeout of ./leonaid.
@@ -49,6 +74,11 @@ wait_timeout=${LEONAID_PILOT_WAIT_TIMEOUT:-900}
 fail() {
   echo "backup: ERROR: $*" >&2
   exit 1
+}
+
+# One time-stamped line per step, so a slow backup shows where the time goes.
+step() {
+  echo "[$(date '+%H:%M:%S')] backup: step: $1"
 }
 . "$root/tools/backup/compose-overlays.sh"
 validate_recovery_overlays
@@ -128,16 +158,47 @@ compose() {
   fi
 }
 
+# Start the stopped writers again as they were. `compose start --wait` exists
+# only since Compose v5; v2 (GitHub runners, many hosts) rejects the flag
+# before starting anything. `up --no-recreate` restarts the stopped
+# containers as they are on both. resume_writers returns at once; with
+# resume_wait=true, await_writers waits until they are healthy.
+resume_writers() {
+  [ "$writers_stopped" = "true" ] || return 0
+  writers_stopped=false
+  resume_status=0
+  if [ -n "$frozen_services" ]; then
+    echo "backup: thawing frozen services:$frozen_services"
+    if ! compose unpause $frozen_services >/dev/null 2>&1; then
+      echo "backup: ERROR: frozen services failed to thaw (docker compose unpause$frozen_services)" >&2
+      resume_status=1
+    fi
+  fi
+  if [ -n "$restart_services" ]; then
+    echo "backup: resuming previously running services:$restart_services"
+    if ! compose up --detach --no-deps --no-recreate --no-build --pull never \
+      $restart_services >/dev/null 2>&1; then
+      echo "backup: ERROR: source services failed to resume; inspect service health before continuing" >&2
+      resume_status=1
+    fi
+  fi
+  return "$resume_status"
+}
+
+await_writers() {
+  [ "$resume_wait" = "true" ] && [ -n "$restart_services" ] || return 0
+  echo "backup: waiting until the resumed services are ready"
+  if ! compose up --detach --no-deps --no-recreate --no-build --pull never \
+    --wait --wait-timeout "$wait_timeout" $restart_services >/dev/null 2>&1; then
+    echo "backup: ERROR: source services failed to resume; inspect service health before continuing" >&2
+    return 1
+  fi
+}
+
 cleanup() {
   status=$?
-  if [ "$writers_stopped" = "true" ] && [ -n "$restart_services" ]; then
-    echo "backup: resuming previously running services; waiting for readiness"
-    # `compose start --wait` exists only since Compose v5; v2 (GitHub runners,
-    # many hosts) rejects the flag before starting anything. `up` restarts the
-    # stopped containers as they are and waits for their health on both.
-    if ! compose up --detach --no-deps --no-recreate --no-build --pull never \
-      --wait --wait-timeout "$wait_timeout" $restart_services >/dev/null 2>&1; then
-      echo "backup: ERROR: source services failed to resume; inspect service health before continuing" >&2
+  if [ "$writers_stopped" = "true" ]; then
+    if ! resume_writers || ! await_writers; then
       if [ "$status" -eq 0 ]; then status=1; fi
     fi
   fi
@@ -166,11 +227,24 @@ docker run --rm \
   --password-file /run/secrets/restic-password \
   $safety_arguments
 
+# restic writes to target_repository: the configured repository, or the
+# host-local recovery repository of an upgrade.
+target_repository=$repository
+if [ -n "$recovery_repository" ]; then
+  case "$recovery_repository" in
+    /?*) ;;
+    *) fail "LEONAID_BACKUP_RECOVERY_REPOSITORY must be an absolute path" ;;
+  esac
+  case "$recovery_repository/" in
+    "$root"/*) fail "the recovery repository must live outside the checkout" ;;
+  esac
+  target_repository=$recovery_repository
+fi
 local_repository=false
-case "$repository" in
+case "$target_repository" in
   /*)
     local_repository=true
-    mkdir -p "$repository"
+    (umask 077 && mkdir -p "$target_repository")
     ;;
 esac
 
@@ -187,7 +261,7 @@ restic_run() {
         -e RESTIC_REPOSITORY=/repository \
         --env-file "$credentials_file" \
         -v "$password_file:/run/secrets/restic-password:ro" \
-        -v "$repository:/repository" \
+        -v "$target_repository:/repository" \
         -v "$stage:/input:ro" \
         "$RESTIC_IMAGE" "$restic_command" "$@"
     else
@@ -197,7 +271,7 @@ restic_run() {
         -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
         -e RESTIC_REPOSITORY=/repository \
         -v "$password_file:/run/secrets/restic-password:ro" \
-        -v "$repository:/repository" \
+        -v "$target_repository:/repository" \
         -v "$stage:/input:ro" \
         "$RESTIC_IMAGE" "$restic_command" "$@"
     fi
@@ -250,17 +324,30 @@ if [ "$topology" = emdash ]; then
   bootstrap_project=$(docker volume inspect --format '{{ index .Labels "com.docker.compose.project" }}' "${project}_cms-bootstrap-state")
   [ "$bootstrap_project" = "$project" ] || fail "CMS bootstrap volume missing or belongs to another project"
 fi
+stop_services=""
 for service in twenty-server twenty-worker api worker public pwa web proxy campaign-site rustfs; do
+  case " $freeze_services " in
+    *" $service "*)
+      if echo "$running" | grep -Fx "$service" >/dev/null; then
+        frozen_services="$frozen_services $service"
+      fi
+      continue
+      ;;
+  esac
+  [ "$service" = rustfs ] || stop_services="$stop_services $service"
   if echo "$running" | grep -Fx "$service" >/dev/null; then
     restart_services="$restart_services $service"
   fi
 done
 
+step stop-writers
 writers_stopped=true
-compose stop \
-  proxy api worker public pwa web twenty-worker twenty-server campaign-site \
-  >/dev/null
+if [ -n "$frozen_services" ]; then
+  compose pause $frozen_services >/dev/null
+fi
+compose stop $stop_services >/dev/null
 
+step dumps
 if [ "$topology" = emdash ]; then
   compose exec -T core-postgres pg_dump \
     --username "${CORE_POSTGRES_USER:-leonaid}" --dbname emdash \
@@ -289,6 +376,7 @@ compose exec -T twenty-postgres pg_dump \
 # Archive the object store only after it has stopped flushing its on-disk state.
 # Application writers are already stopped; cleanup restarts only services that
 # were running before this backup, including RustFS.
+step archives
 compose stop rustfs >/dev/null
 
 # Root reads the volumes; the host shell writes the archives as the operator,
@@ -310,6 +398,11 @@ if docker volume inspect "${project}_caddy-data" >/dev/null 2>&1; then
     tar -C /source -cf - . >"$stage/caddy-data.tar"
 fi
 
+# Everything is staged: the services serve again while the manifest and
+# restic run.
+resume_writers
+
+step manifest
 # As the host user: the manifest is created 0600, and the host copies it to
 # LEONAID_BACKUP_MANIFEST_OUTPUT below. A root-owned file would be unreadable
 # on native Linux (Docker Desktop hides this).
@@ -321,16 +414,34 @@ docker run --rm --network none \
   python /workspace/tools/backup/manifest.py /backup \
   --source-project "$project" --topology "$topology" --create
 
-if ! restic_run snapshots >/dev/null 2>&1; then
-  restic_run init
+# The snapshot carries the SHA-256 of its manifest as a tag, so a restore
+# finds the very snapshot that a (kept pre-upgrade) manifest describes.
+manifest_tag="manifest-$(sha256sum "$stage/manifest.json" | cut -d ' ' -f 1)"
+step restic-backup
+if ! restic_run cat config >/dev/null 2>&1; then
+  if [ -n "$recovery_repository" ]; then
+    # Same chunker parameters as the offsite repository: restic copy then
+    # uploads only the chunks that repository lacks.
+    echo "backup: creating the local recovery repository $recovery_repository"
+    restic_run init --copy-chunker-params --from-repo "$repository" \
+      --from-password-file /run/secrets/restic-password || {
+      echo "backup: NOTE: the offsite repository did not answer; the recovery repository gets its own chunker parameters (the first offsite copy uploads more)" >&2
+      restic_run init
+    }
+  else
+    restic_run init
+  fi
 fi
 restic_run backup \
   --host "$project" \
   --tag "leonaid-$project" \
   --tag poc112 \
+  --tag "$manifest_tag" \
   ${snapshot_tag:+--tag "$snapshot_tag"} \
   -- /input
-if [ "$prune" = true ]; then
+# The recovery repository is never pruned here: offsite-copy.sh thins it out
+# only after every snapshot reached the offsite repository.
+if [ "$prune" = true ] && [ -z "$recovery_repository" ]; then
   # Recovery points of upgrades first (no prune yet), then the daily rules,
   # which keep every pre-upgrade snapshot still left, and prune.
   restic_run forget \
@@ -348,6 +459,7 @@ if [ "$prune" = true ]; then
     --keep-yearly 3 \
     --prune
 fi
+step restic-check
 if [ "$read_data" = true ]; then
   restic_run check --read-data
 else
@@ -361,4 +473,6 @@ if [ -n "$manifest_output" ]; then
   manifest_output_tmp=
 fi
 
-echo "backup: snapshot integrity verified; completing source recovery"
+await_writers || exit 1
+step done
+echo "backup: snapshot integrity verified in $target_repository"

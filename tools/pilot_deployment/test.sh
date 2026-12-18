@@ -1013,6 +1013,26 @@ set -e
   echo "pilot-deployment-test: ERROR: --clear-failed left the marker" >&2
   exit 1
 }
+# --prepare: pre-checks, pull and plan without maintenance or backup.
+manifest_before_prepare=$(sha256sum "$backup_manifest")
+prepare_output=$(upgrade_operator --prepare 2>&1) || {
+  printf '%s\n' "$prepare_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: upgrade --prepare failed" >&2
+  exit 1
+}
+printf '%s\n' "$prepare_output" | grep -Fq "upgrade: PREPARED: images are local and the pre-checks passed" &&
+  printf '%s\n' "$prepare_output" | grep -Fq "upgrade: plan: twenty=unchanged" || {
+  printf '%s\n' "$prepare_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: upgrade --prepare did not report its plan" >&2
+  exit 1
+}
+if printf '%s\n' "$prepare_output" | grep -Eq "upgrade: phase: (maintenance-on|backup|migrate|deploy)"; then
+  echo "pilot-deployment-test: ERROR: upgrade --prepare changed the installation" >&2
+  exit 1
+fi
+[ "$(sha256sum "$backup_manifest")" = "$manifest_before_prepare" ]
+runtime_compose exec -T api test ! -f /run/leonaid-maintenance/enabled
+upgrade_durations "$prepare_output" prepare
 upgrade_output=$(upgrade_operator 2>&1) || {
   printf '%s\n' "$upgrade_output" | tail -n 40 >&2
   echo "pilot-deployment-test: ERROR: the operator upgrade failed" >&2
@@ -1033,12 +1053,20 @@ cmp -s "$recovery_manifest" "$backup_manifest" || {
   exit 1
 }
 # The release brings the same Twenty and RustFS images: the change plan
-# leaves both running and unmigrated; Core migrates and every phase is timed.
+# leaves both running and unmigrated (the backup freezes Twenty instead of
+# restarting it); Core migrates and every phase is timed. The recovery point
+# is taken under maintenance into the recovery repository on this host and
+# copied offsite after the upgrade.
+recovery_repository="$(dirname -- "$backup_manifest")/recovery-repository"
 for expected in \
   "upgrade: plan: twenty=unchanged rustfs=unchanged cms=absent" \
   "upgrade: Twenty runs the release's images already: not stopped, not migrated" \
   "maintenance: OK: writes blocked; stopped: worker" \
+  "backup: thawing frozen services: twenty-server twenty-worker" \
+  "backup: snapshot integrity verified in $recovery_repository" \
+  "offsite-copy: OK: every recovery point of $project is offsite" \
   "upgrade: phase: pull" \
+  "upgrade:   offsite " \
   "upgrade:   total "; do
   printf '%s\n' "$upgrade_output" | grep -Fq "$expected" || {
     printf '%s\n' "$upgrade_output" | tail -n 40 >&2
@@ -1046,10 +1074,57 @@ for expected in \
     exit 1
   }
 done
+# Maintenance comes before the backup, the offsite copy after the window.
+phase_line() {
+  printf '%s\n' "$1" | grep -n -m1 "upgrade: phase: $2\$" | cut -d: -f1
+}
+[ "$(phase_line "$upgrade_output" maintenance-on)" -lt "$(phase_line "$upgrade_output" backup)" ] &&
+  [ "$(phase_line "$upgrade_output" backup)" -lt "$(phase_line "$upgrade_output" migrate)" ] &&
+  [ "$(phase_line "$upgrade_output" maintenance-off)" -lt "$(phase_line "$upgrade_output" offsite)" ] || {
+  echo "pilot-deployment-test: ERROR: the recovery point was not taken under maintenance before the migration, or the offsite copy ran inside the window" >&2
+  exit 1
+}
 upgrade_durations "$upgrade_output" planned
+# restic_snapshot_count REPOSITORY MANIFEST: snapshots tagged with the
+# manifest's hash in the offsite (s3:) or recovery (path) repository.
+restic_snapshot_count() {
+  count_tag="leonaid-$project,manifest-$(sha256sum "$2" | cut -d ' ' -f 1)"
+  case "$1" in
+    /*)
+      docker run --rm --user "$(id -u):$(id -g)" \
+        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
+        --env RESTIC_REPOSITORY=/repository \
+        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
+        --volume "$1:/repository:ro" \
+        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
+      ;;
+    *)
+      docker run --rm --user "$(id -u):$(id -g)" \
+        --env-file "$backup_credentials_file" \
+        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
+        --env "RESTIC_REPOSITORY=$1" \
+        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
+        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
+      ;;
+  esac | grep -o '"id"' | wc -l | tr -d ' '
+}
+[ "$(restic_snapshot_count "$recovery_repository" "$recovery_manifest")" = 1 ] &&
+  [ "$(restic_snapshot_count "$backup_repository" "$recovery_manifest")" = 1 ] || {
+  echo "pilot-deployment-test: ERROR: the recovery point is not in both the recovery and the offsite repository" >&2
+  exit 1
+}
+planned_recovery_manifest=$recovery_manifest
 # --full takes every step of the old path (Twenty stopped, started and
-# migrated, RustFS recreated) on the same installation.
-full_upgrade_output=$(upgrade_operator --full 2>&1) || {
+# migrated, RustFS recreated) on the same installation. The offsite target
+# refuses its credentials here: the upgrade succeeds, says loudly that its
+# recovery point is on this host only, and the next nightly backup copies it.
+wrong_credentials_file="$workspace/backup-s3-wrong.env"
+sed 's/^AWS_SECRET_ACCESS_KEY=.*/AWS_SECRET_ACCESS_KEY=wrong-secret-for-the-offsite-test/' \
+  "$backup_credentials_file" >"$wrong_credentials_file"
+chmod 600 "$wrong_credentials_file"
+full_upgrade_output=$(upgrade_operator --full --credentials-file "$wrong_credentials_file" 2>&1) || {
   printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
   echo "pilot-deployment-test: ERROR: the full-path upgrade failed" >&2
   exit 1
@@ -1058,7 +1133,9 @@ for expected in \
   "upgrade: --full: every component is stopped, migrated and recreated" \
   "upgrade: plan: twenty=changed rustfs=changed cms=absent" \
   "maintenance: OK: writes blocked; stopped: worker twenty-worker twenty-server" \
-  "upgrade: OK: RustFS (changed), Twenty (changed) and Core are at the manifest target"; do
+  "upgrade: OK: RustFS (changed), Twenty (changed) and Core are at the manifest target" \
+  "upgrade: WARNING: point FAILED. The recovery point exists on this host only:" \
+  "(on this host only: the offsite copy failed)"; do
   printf '%s\n' "$full_upgrade_output" | grep -Fq "$expected" || {
     printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
     echo "pilot-deployment-test: ERROR: the full-path upgrade lacks: $expected" >&2
@@ -1066,6 +1143,42 @@ for expected in \
   }
 done
 upgrade_durations "$full_upgrade_output" full
+full_recovery_manifest=$(printf '%s\n' "$full_upgrade_output" |
+  sed -n 's/^upgrade: OK: .*; recovery point: \([^ ]*\) .*/\1/p')
+[ -f "$full_recovery_manifest" ] &&
+  [ "$(restic_snapshot_count "$recovery_repository" "$full_recovery_manifest")" = 1 ] &&
+  [ "$(restic_snapshot_count "$backup_repository" "$full_recovery_manifest")" = 0 ] || {
+  echo "pilot-deployment-test: ERROR: the failed offsite copy left no local-only recovery point" >&2
+  exit 1
+}
+# The nightly backup goes offsite itself and catches up the missing copy.
+nightly_output=$(
+  LEONAID_PILOT_TEST_COMPOSE_OVERLAY="$source_overlay" \
+    LEONAID_PILOT_TEST_DECISIONS_FILE="$accepted_decisions" \
+    LEONAID_PILOT_TEST_DOCTOR_NETWORK="container:$proxy_container" \
+    LEONAID_PILOT_TEST_CA_FILE="$ca_file" \
+    LEONAID_TEST_CORE_IMAGE="$core_image" \
+    LEONAID_TEST_WEB_IMAGE="$web_image" \
+    LEONAID_TEST_PWA_IMAGE="$pwa_image" \
+    LEONAID_TEST_PUBLIC_IMAGE="$public_image" \
+    "$root/leonaid" pilot-backup \
+      --env-file "$env_file" \
+      --backup-manifest "$backup_manifest" \
+      --password-file "$restic_password_file" \
+      --credentials-file "$backup_credentials_file" 2>&1
+) || {
+  printf '%s\n' "$nightly_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: the nightly backup failed" >&2
+  exit 1
+}
+printf '%s\n' "$nightly_output" | grep -Fq "offsite-copy: OK: every recovery point of $project is offsite" &&
+  [ "$(restic_snapshot_count "$backup_repository" "$full_recovery_manifest")" = 1 ] &&
+  [ "$(restic_snapshot_count "$backup_repository" "$planned_recovery_manifest")" = 1 ] || {
+  printf '%s\n' "$nightly_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: the nightly backup did not catch up the offsite copy" >&2
+  exit 1
+}
+echo "pilot-deployment-test: recovery points on this host, offsite after the upgrade, caught up by the nightly backup"
 cp "$backup_manifest" "$manifest_proof_directory/manifest.json"
 docker run --rm \
   --env "EXPECTED_PROJECT=$project" \

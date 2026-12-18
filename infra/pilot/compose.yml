@@ -317,6 +317,8 @@ services:
       interval: 10s
       timeout: 4s
       retries: 20
+      start_period: 200s
+      start_interval: 1s
 
   prometheus:
     image: docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c

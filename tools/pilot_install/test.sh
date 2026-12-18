@@ -1320,8 +1320,28 @@ set -e
   exit 1
 }
 [ -z "$(runtime_compose --profile emdash ps --status running --quiet campaign-site)" ]
-# The documented rollback: the release's recovery point restores the CMS.
+# The recovery point was taken under maintenance into the recovery repository
+# on this host; a failed upgrade copies nothing offsite.
+recovery_repository="$(dirname -- "$backup_manifest")/recovery-repository"
+grep -Fq "backup: snapshot integrity verified in $recovery_repository" "$workspace/cms-release-broken.log"
+maintenance_line=$(grep -n -m1 'upgrade: phase: maintenance-on' "$workspace/cms-release-broken.log" | cut -d: -f1)
+backup_line=$(grep -n -m1 'upgrade: phase: backup' "$workspace/cms-release-broken.log" | cut -d: -f1)
+[ -n "$maintenance_line" ] && [ -n "$backup_line" ] && [ "$maintenance_line" -lt "$backup_line" ] || {
+  echo "pilot-install-test: ERROR: the recovery point was not taken under maintenance" >&2
+  exit 1
+}
+if grep -Fq "offsite-copy:" "$workspace/cms-release-broken.log"; then
+  echo "pilot-install-test: ERROR: a failed upgrade copied its recovery point offsite" >&2
+  exit 1
+fi
+# The documented rollback: the release's recovery point restores the CMS,
+# read from the recovery repository on this host.
 cms_restore_drill pilot-cms-rollback
+grep -Fq "restore: the recovery point is in the local recovery repository $recovery_repository" \
+  "$workspace/cms-restore-pilot-cms-rollback.log" || {
+  echo "pilot-install-test: ERROR: the rollback did not restore the local recovery point" >&2
+  exit 1
+}
 echo "pilot-install-test: CMS release failure: maintenance kept, CMS closed and stopped, no lock, rollback restores"
 # Retry forward with maintenance still on: the failure marker blocks every
 # upgrade until the operator clears it; the clear records the failed
@@ -1378,6 +1398,10 @@ fi
 grep -Fq "upgrade: CMS: upgrade-emdash under closed CMS traffic" "$workspace/cms-release.log"
 grep -Fq "cms-migration: upgrade-emdash passed" "$workspace/cms-release.log"
 grep -Fq "upgrade: CMS traffic closed for the release" "$workspace/cms-release.log"
+# The resumed upgrade's success sends the failed attempt's recovery point
+# offsite, after maintenance ended.
+grep -Fq "offsite-copy: OK: every recovery point of $project is offsite" "$workspace/cms-release.log"
+grep -Fq "upgrade:   offsite " "$workspace/cms-release.log"
 # The recovery point (the failed attempt's, taken before any migration)
 # holds the CMS; the resume wrote no backup.
 assert_cms_backup
