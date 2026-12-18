@@ -4,9 +4,9 @@ description: Encrypt LeonAid data and perform a controlled restore into fresh vo
 docId: DOC-P023
 audience: [ops]
 diataxis: how-to
-contentRevision: 5
-reviewedRevision: 5
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
+contentRevision: 6
+reviewedRevision: 6
+verifiedAgainst: 0e4e976bb4dc14be103f3dbe8bd2dfb8a55e40f1
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -46,6 +46,16 @@ CMS database with the target's verified `campaign-site` image and leaves the who
 ("application remains stopped pending release verification"). Start it with
 `./leonaid pilot-deploy` and `release-manifest-cms.json`; the deploy checks
 the CMS state before anything starts.
+
+Every snapshot carries the SHA-256 of its manifest as the restic tag
+`manifest-<sha256>`. `pilot-restore` restores exactly the snapshot of the
+manifest you pass, also when newer backups exist; older snapshots without
+that tag fall back to the newest one, which must match the manifest. The
+recovery point of `./leonaid upgrade` is first written to the restic
+repository `recovery-repository/` next to the backup manifest on the server
+and copied offsite after the upgrade. `pilot-restore` looks there first, so
+it also restores a recovery point whose offsite copy has not happened yet.
+Each nightly `pilot-backup` copies such recovery points offsite.
 
 Restore never overwrites an existing environment. Survey data additionally
 requires the independently retained erasure checkpoint and its required

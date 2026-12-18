@@ -4,9 +4,9 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 14
-reviewedRevision: 14
-verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
+contentRevision: 15
+reviewedRevision: 15
+verifiedAgainst: 0e4e976bb4dc14be103f3dbe8bd2dfb8a55e40f1
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -125,16 +125,30 @@ The command:
    unchanged RustFS is not recreated; an unchanged campaign site skips the CMS
    migration. Whatever it cannot compare counts as changed. `--full` takes
    every step anyway.
-6. Encrypted backup with a structural `restic check`. If it fails, the
-   upgrade stops. A copy of the backup manifest (`….pre-upgrade-<time>.json`)
-   is kept; later nightly backups do not overwrite it. The snapshot carries
-   the restic tag `pre-upgrade`: the nightly retention keeps the newest three
-   of those and all of the last 30 days. The nightly backup still reads all
-   data back (`restic check --read-data`) and prunes.
-7. Maintenance mode (the Core worker stops, Twenty only when it changes) and
-   closed CMS traffic, migrations, CMS traffic open again, start (Compose
-   recreates only changed services), health check, maintenance off, final
-   doctor.
+6. Maintenance mode (the Core worker stops, Twenty only when it changes)
+   and closed CMS traffic. From here on nobody writes.
+7. Recovery point under maintenance: an encrypted backup into the restic
+   repository on the server's own disk,
+   `/var/lib/leonaid/evidence/recovery-repository` (next to the backup
+   manifest, same restic password), with a structural `restic check`. No
+   network is involved, so it takes seconds, not minutes. The writers stop
+   only for the dumps and archives and restart while restic runs; an
+   unchanged Twenty is frozen (`docker pause`) instead of restarted. A copy
+   of the backup manifest (`….pre-upgrade-<time>.json`) is kept; later
+   nightly backups do not overwrite it. If the backup fails, the command
+   ends maintenance mode again on the unchanged containers and stops:
+   nothing was migrated.
+8. Migrations, CMS traffic open again, start (Compose recreates only changed
+   services), maintenance off, final doctor.
+9. After the downtime, `restic copy` sends the recovery point to the offsite
+   repository (`RESTIC_REPOSITORY`), then the server keeps the newest three
+   recovery points. The snapshot keeps the restic tags `pre-upgrade` and
+   `manifest-<sha256>`: the nightly retention keeps the newest three
+   pre-upgrade snapshots and all of the last 30 days. If the copy fails, the
+   upgrade still succeeded, but it prints a framed `WARNING` and ends with
+   `(on this host only: the offsite copy failed)`; the next nightly backup
+   copies what is missing. The nightly backup also reads all offsite data
+   back (`restic check --read-data`) and prunes.
 
 Trade-off of the change plan: an unchanged Twenty keeps running during the
 upgrade, so CRM edits stay possible after the recovery point. If the upgrade
@@ -142,7 +156,24 @@ fails and you restore that recovery point, those edits (a few minutes at most)
 are lost. Use `--full` when nobody may edit the CRM during the upgrade.
 
 Every phase starts with a time stamp (`[14:02:31] upgrade: phase: backup`),
-and the end lists how long each phase took.
+and the end lists how long each phase took. The backup also stamps its steps
+(`backup: step: dumps`).
+
+### Prepare before the maintenance window
+
+`./leonaid upgrade --prepare v2026.12.6` (also `--latest` or
+`--channel edge`) does the slow part beforehand and changes nothing: it
+downloads and verifies the release files, fetches the tag, pulls every image
+and runs the pre-checks and the change plan from a temporary checkout of the
+release (a git worktree under `/var/lib/leonaid/releases/<version>/`, removed
+afterwards). The checkout, the environment file and the running services stay
+as they are. The upgrade itself then reuses the verified download and finds
+every image present:
+
+```sh
+./leonaid upgrade --prepare v2026.12.6   # any time before
+./leonaid upgrade v2026.12.6             # in the maintenance window
+```
 
 `./leonaid upgrade --latest` takes the newest published version and does
 nothing when it is installed already. `./leonaid upgrade --channel edge`
@@ -209,7 +240,17 @@ The account `leonaid` must own `/opt/leonaid` and
 
 If an upgrade fails after the backup, maintenance mode stays on and the
 command prints the kept manifest copy and the complete `./leonaid
-pilot-restore` command. It also writes
+pilot-restore` command. The recovery point of a failed upgrade exists only in
+`/var/lib/leonaid/evidence/recovery-repository` on the server, because the
+offsite copy follows a successful upgrade; keep that directory.
+`pilot-restore` takes the snapshot that carries the manifest's SHA-256, from
+that repository first and otherwise from the offsite one, so a kept
+pre-upgrade manifest restores exactly its recovery point, even after newer
+nightly backups. If the backup itself fails, nothing was migrated: the
+command ends maintenance mode again. Only if that fails too, maintenance
+stays on and the marker says `recovery manifest: none`; after
+`--clear-failed` the same upgrade continues under maintenance and takes a new
+recovery point first. The command also writes
 `/var/lib/leonaid/evidence/upgrade-failed` (next to the backup manifest) with
 the same two lines. While that file exists, every upgrade refuses, the
 staging timer too, so nothing upgrades again and again over a broken
@@ -271,7 +312,7 @@ the 1.0 release notes converts MinIO data (`.minio.sys`) and does not run on a
 RustFS volume. The image user (uid 10001), the entrypoint, the `/data` path
 and the environment variables that LeonAid sets are unchanged.
 
-`upgrade` takes the backup, enables maintenance and then recreates
+`upgrade` enables maintenance, takes the backup and then recreates
 `rustfs` on the new image before Twenty and Core migrate. `./leonaid
 test-upgrade` and `./leonaid test-pilot-release` start beta.11 with Golden
 Data, hash every object version before and after the image swap and fail if
