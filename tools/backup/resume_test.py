@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-RESUME = "up --detach --no-deps --no-recreate --no-build --pull never api rustfs"
+RESUME = "start c-api c-rustfs"
 AWAIT = (
     "up --detach --no-deps --no-recreate --no-build --pull never "
     "--wait --wait-timeout 900 api rustfs"
@@ -49,8 +49,6 @@ set -eu
 compose() {
   case "$*" in
     '"""
-                    + RESUME
-                    + "'|'"
                     + AWAIT
                     + "'|'"
                     + THAW
@@ -58,6 +56,14 @@ compose() {
     *) return 99 ;;
   esac
   printf '%s\\n' "$*" >> "$calls"
+  echo 'private-output-must-not-escape' >&2
+  return "$resume"
+}
+docker() {
+  [ "$*" = '"""
+                    + RESUME
+                    + """' ] || return 99
+  printf 'docker %s\\n' "$*" >> "$calls"
   echo 'private-output-must-not-escape' >&2
   return "$resume"
 }
@@ -74,6 +80,7 @@ exit "$initial"
                     "calls": str(calls),
                     "writers_stopped": stopped,
                     "restart_services": services,
+                    "restart_containers": "c-api c-rustfs " if services else "",
                     "frozen_services": frozen,
                     "resume_wait": wait,
                     "initial": str(initial),
@@ -91,7 +98,7 @@ exit "$initial"
                 if frozen:
                     expected_calls.append(THAW)
                 if services:
-                    expected_calls.append(RESUME)
+                    expected_calls.append("docker " + RESUME)
                     if wait == "true" and not resume:
                         expected_calls.append(AWAIT)
             made = calls.read_text().splitlines() if calls.exists() else []

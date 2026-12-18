@@ -66,6 +66,7 @@ stage=$(mktemp -d)
 writers_stopped=false
 restart_services=""
 frozen_services=""
+restart_containers=""
 # Twenty runs five Nest processes on every start (setup, upgrade, cache
 # flush, cron registration, server); at cpus: 2 that takes ~9 minutes, so
 # waits that may include twenty-server share the pilot timeout of ./leonaid.
@@ -158,11 +159,13 @@ compose() {
   fi
 }
 
-# Start the stopped writers again as they were. `compose start --wait` exists
-# only since Compose v5; v2 (GitHub runners, many hosts) rejects the flag
-# before starting anything. `up --no-recreate` restarts the stopped
-# containers as they are on both. resume_writers returns at once; with
-# resume_wait=true, await_writers waits until they are healthy.
+# Start the stopped writers again as they were: `docker start` on the
+# containers recorded before the stop. Compose (`up --no-deps`, `start`)
+# would first wait for the depends_on health of services that are not
+# running, such as a Twenty that maintenance mode keeps stopped during an
+# upgrade, and fail. resume_writers returns at once; with resume_wait=true,
+# await_writers waits until they are healthy (`compose start --wait` exists
+# only since Compose v5, so `up --no-recreate --wait` does that).
 resume_writers() {
   [ "$writers_stopped" = "true" ] || return 0
   writers_stopped=false
@@ -176,8 +179,8 @@ resume_writers() {
   fi
   if [ -n "$restart_services" ]; then
     echo "backup: resuming previously running services:$restart_services"
-    if ! compose up --detach --no-deps --no-recreate --no-build --pull never \
-      $restart_services >/dev/null 2>&1; then
+    if [ -z "$restart_containers" ] ||
+      ! docker start $restart_containers >/dev/null 2>&1; then
       echo "backup: ERROR: source services failed to resume; inspect service health before continuing" >&2
       resume_status=1
     fi
@@ -341,6 +344,10 @@ for service in twenty-server twenty-worker api worker public pwa web proxy campa
 done
 
 step stop-writers
+restart_containers=
+if [ -n "$restart_services" ]; then
+  restart_containers=$(compose ps --quiet $restart_services | tr '\n' ' ')
+fi
 writers_stopped=true
 if [ -n "$frozen_services" ]; then
   compose pause $frozen_services >/dev/null
