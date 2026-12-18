@@ -1282,7 +1282,8 @@ set -e
   grep -Fq "upgrade: FAILED: maintenance mode stays on" "$workspace/cms-release-broken.log" &&
   grep -Fq "./leonaid pilot-restore --env-file $env_file" "$workspace/cms-release-broken.log" &&
   grep -Fq "upgrade: CMS traffic closed for the release" "$workspace/cms-release-broken.log" &&
-  grep -Fq "cms-migration: refused" "$workspace/cms-release-broken.log" || {
+  grep -Fq "cms-migration: refused" "$workspace/cms-release-broken.log" &&
+  [ -f "$(dirname -- "$backup_manifest")/upgrade-failed" ] || {
   echo "pilot-install-test: ERROR: the failing CMS migration did not stop the release as documented:" >&2
   tail -n 30 "$workspace/cms-release-broken.log" >&2
   exit 1
@@ -1323,8 +1324,11 @@ set -e
 cms_restore_drill pilot-cms-rollback
 echo "pilot-install-test: CMS release failure: maintenance kept, CMS closed and stopped, no lock, rollback restores"
 # Retry forward: lift maintenance as after any failed release, then release
-# the corrected image; upgrade accepts the closed CMS without a lock.
+# the corrected image; upgrade accepts the closed CMS without a lock. The
+# failure marker blocks every upgrade until the operator clears it.
 maintenance disable
+leonaid_test upgrade --clear-failed --backup-manifest "$backup_manifest" |
+  grep -Fq "upgrade: OK: the failure marker is cleared"
 
 LEONAID_TEST_CAMPAIGN_SITE_IMAGE=$(docker image inspect --format '{{.Id}}' "$next_image_tag")
 export LEONAID_TEST_CAMPAIGN_SITE_IMAGE
