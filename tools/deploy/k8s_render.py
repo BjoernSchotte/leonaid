@@ -683,6 +683,11 @@ class Renderer:
                         },
                     },
                     {"name": "HOME", "value": "/tmp"},
+                    # The emptyDir belongs to root; git refuses a repository
+                    # another user owns unless it is marked safe.
+                    {"name": "GIT_CONFIG_COUNT", "value": "1"},
+                    {"name": "GIT_CONFIG_KEY_0", "value": "safe.directory"},
+                    {"name": "GIT_CONFIG_VALUE_0", "value": "/repo"},
                 ],
                 "securityContext": {
                     "runAsUser": 10001,
