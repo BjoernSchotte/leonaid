@@ -3520,7 +3520,7 @@ pilot_release_cms_migrate() (
       run --rm --no-deps --pull missing --entrypoint rmdir campaign-site \
       /app/bootstrap-state/cms-maintenance
   fi
-  echo "upgrade: OK: CMS $mode passed on the release image; traffic reopens with the deploy"
+  echo "upgrade: OK: CMS $mode passed on the release image; CMS traffic open again before the deploy"
 )
 
 # Apply the versioned Twenty schema with the admin bootstrap credentials and
@@ -3796,13 +3796,13 @@ upgrade_mark_failed() {
 }
 
 # Reopen the CMS traffic that cms-close closed, when the CMS needs no
-# migration.
+# migration. Repeatable: a resumed upgrade may find traffic open already.
 pilot_release_cms_reopen() (
   set -e
   pilot_cms_enabled "$2" || exit 0
   pilot_compose_command "$1" "$2" \
-    run --rm --no-deps --pull missing --entrypoint rmdir campaign-site \
-    /app/bootstrap-state/cms-maintenance
+    run --rm --no-deps --pull missing --entrypoint rm campaign-site \
+    -rf /app/bootstrap-state/cms-maintenance
   echo "upgrade: CMS traffic open again"
 )
 
@@ -3993,7 +3993,9 @@ upgrade_release() {
   if [ "$status" -eq 0 ] && [ "$upgrade_cms" != absent ]; then
     # CMS editors write without Core; close their traffic with maintenance,
     # so nothing is written after the release's recovery point. A changed CMS
-    # reopens after its migration, an unchanged one before maintenance ends.
+    # reopens after its migration, an unchanged one after the Core migration:
+    # both before the deploy, whose CMS check and campaign-site health
+    # (/health/ready answers 503 while traffic is closed) need open traffic.
     upgrade_phase cms-close
     (
       set -e
@@ -4018,7 +4020,13 @@ upgrade_release() {
     )
     status=$?
   elif [ "$status" -eq 0 ] && [ "$upgrade_cms" = unchanged ]; then
-    echo "upgrade: the CMS runs the release's image already: no CMS migration; traffic reopens before maintenance ends"
+    echo "upgrade: the CMS runs the release's image already: no CMS migration"
+    upgrade_phase cms-reopen
+    (
+      set -e
+      pilot_release_cms_reopen "$project" "$env_file"
+    )
+    status=$?
   fi
   if [ "$status" -eq 0 ]; then
     # Compose recreates only the services whose image or configuration
@@ -4040,14 +4048,6 @@ upgrade_release() {
     (
       set -e
       pilot_release_twenty_schema "$project" "$env_file" "$twenty_bootstrap_file"
-    )
-    status=$?
-  fi
-  if [ "$status" -eq 0 ] && [ "$upgrade_cms" = unchanged ]; then
-    upgrade_phase cms-reopen
-    (
-      set -e
-      pilot_release_cms_reopen "$project" "$env_file"
     )
     status=$?
   fi

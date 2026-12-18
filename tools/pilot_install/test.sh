@@ -1400,6 +1400,26 @@ cms_manifest_argument=$next_manifest
 cms_expect "repeats as a no-op after the release" 0 "pilot-cms-provision: OK: $project serves the CMS"
 echo "pilot-install-test: upgrade migrated the CMS (synthetic EmDash migration) and kept the published page"
 
+# The same release again: the change plan finds the CMS unchanged. Traffic
+# closes with maintenance and must reopen before the deploy, whose CMS check
+# and the campaign-site health (/health/ready is 503 while closed) need it.
+leonaid_test upgrade --env-file "$env_file" \
+  --backup-manifest "$backup_manifest" --release-manifest "$next_manifest" \
+  --password-file "$restic_password_file" \
+  --credentials-file "$backup_credentials_file" 2>&1 | tee "$workspace/cms-unchanged.log"
+grep -Eq '^upgrade: plan: .* cms=unchanged ' "$workspace/cms-unchanged.log"
+grep -Fq "upgrade: CMS traffic closed for the release" "$workspace/cms-unchanged.log"
+reopen_line=$(grep -n -m1 'upgrade: CMS traffic open again' "$workspace/cms-unchanged.log" | cut -d: -f1)
+deploy_line=$(grep -n -m1 'upgrade: phase: deploy' "$workspace/cms-unchanged.log" | cut -d: -f1)
+[ -n "$reopen_line" ] && [ -n "$deploy_line" ] && [ "$reopen_line" -lt "$deploy_line" ] || {
+  echo "pilot-install-test: ERROR: an unchanged CMS did not reopen its traffic before the deploy" >&2
+  exit 1
+}
+grep -Fq "upgrade: OK: $project runs the release" "$workspace/cms-unchanged.log"
+cms_state | grep -qx 'traffic=open'
+cms_proof public "$cms_slug" "$cms_title"
+echo "pilot-install-test: an upgrade with an unchanged CMS reopened its traffic before the deploy"
+
 echo "pilot-install-test: proves a second first install is refused"
 cp "$env_file" "$workspace/second.env"
 # The CMS was enabled above; a first install refuses it before the volume

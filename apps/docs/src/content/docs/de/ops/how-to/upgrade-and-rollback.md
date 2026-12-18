@@ -4,8 +4,8 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 13
-reviewedRevision: 13
+contentRevision: 14
+reviewedRevision: 14
 verifiedAgainst: 48fd6517f7c0b3917975c8b51eed414b7ee8b951
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -141,9 +141,9 @@ Der Befehl:
    letzten 30 Tage. Das nächtliche Backup liest weiterhin alle Daten zurück
    (`restic check --read-data`) und räumt alte Stände auf.
 7. Wartungsmodus (der Core-Worker stoppt, Twenty nur, wenn es sich ändert)
-   und gesperrter CMS-Verkehr, Migrationen, Start (Compose erzeugt nur
-   geänderte Dienste neu), CMS-Verkehr wieder offen, Healthcheck,
-   Wartungsmodus aus, abschließender Doctor.
+   und gesperrter CMS-Verkehr, Migrationen, CMS-Verkehr wieder offen, Start
+   (Compose erzeugt nur geänderte Dienste neu), Healthcheck, Wartungsmodus
+   aus, abschließender Doctor.
 
 Abwägung des Änderungsplans: Ein unverändertes Twenty läuft während des
 Upgrades weiter, CRM-Änderungen bleiben also nach dem Recovery Point möglich.
