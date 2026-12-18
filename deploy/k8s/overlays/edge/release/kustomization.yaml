@@ -20,4 +20,4 @@ configMapGenerator:
   - name: leonaid-release
     literals:
       - LEONAID_SERVICE_VERSION=edge-27a66e9
-      - LEONAID_RELEASE_COMMIT=defceaf11ed5030d77411723c2e534d6aff9ba4c
+      - LEONAID_RELEASE_COMMIT=2515200ec69fa346332deecfbc3e8c8e1e28f7c4
