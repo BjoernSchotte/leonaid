@@ -6,24 +6,41 @@ Subcommands (all paths are repository-relative to ROOT):
   check ROOT              validate scope and allowlist (offline, date-aware)
   targets ROOT            print one "<target>\t<mode>\t<reference>" line per
                           image the scanner must cover
-  gate ROOT REPORTS       evaluate Trivy and OSV-Scanner JSON reports
+  gate ROOT REPORTS [--base BASE CHANGED]
+                          evaluate Trivy and OSV-Scanner JSON reports; with
+                          --base only targets the change touches can block
 
 Blocking means: HIGH or CRITICAL severity (CVSS >= 7.0 for OSV, unknown
 severity counts as blocking) with a fixed version available. A finding is
 waived only by an allowlist entry with a reason, a reviewer, a review date and
 an expiry no more than MAX_WAIVER_DAYS after the review. Expired entries fail
 every gate, so a waiver can never silently outlive its review.
+
+Per-change rule (--base): BASE holds infra/security and infra/locks of the
+commit the change is compared with, CHANGED the changed paths, one per line.
+An unwaived finding then blocks only in a target the change touches
+(changed_targets); in every other target it is a WARNING: a new upstream
+advisory does not stop unrelated pull requests. Without --base every target
+blocks (nightly, release, local runs, an undeterminable diff).
 """
 
 from __future__ import annotations
 
+import fnmatch
 import json
+import posixpath
 import re
 import sys
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+# The build context and Dockerfile of every Compose service (one list, kept
+# equal to compose.yml by its own test).
+from tools.testing.image_tags import BUILDS  # noqa: E402
 
 ALLOWLIST = Path("infra/security/vulnerability-allowlist.json")
 SCOPE = Path("infra/security/image-scan-scope.json")
@@ -42,6 +59,37 @@ EXCLUSION_KINDS = {
 }
 FS_TARGET = "fs"
 OSV_TARGET = "osv"
+# Dependency manifests and lockfiles Trivy and OSV-Scanner read (file name
+# globs): the only files that put packages into the checkout scan, the
+# lockfile audit or an own image. Source code cannot add a package without
+# changing one of them; a base image or OS package change is a Dockerfile
+# change, a third-party image change a new pin.
+MANIFESTS = (
+    "bun.lock",
+    "uv.lock",
+    "poetry.lock",
+    "Pipfile.lock",
+    "Cargo.lock",
+    "composer.lock",
+    "Gemfile.lock",
+    "mix.lock",
+    "pubspec.lock",
+    "conan.lock",
+    "yarn.lock",
+    "Podfile.lock",
+    "go.mod",
+    "go.sum",
+    "package.json",
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "pyproject.toml",
+    "requirements*.txt",
+    "pom.xml",
+    "*.gradle*",
+    "packages.lock.json",
+    "*.deps.json",
+    "Package.resolved",
+)
 
 
 class PolicyError(Exception):
@@ -249,6 +297,60 @@ def check(root: Path, today: date) -> tuple[list[Target], list[Waiver], Problems
     return targets, waivers, problems
 
 
+def is_manifest(path: str) -> bool:
+    name = posixpath.basename(path)
+    return any(fnmatch.fnmatchcase(name, pattern) for pattern in MANIFESTS)
+
+
+def own_image_changed(target: Target, changed: list[str]) -> bool:
+    """An own image changes with its Dockerfile, its context's .dockerignore
+    or a dependency manifest inside its build context."""
+    build = BUILDS.get(target.name.removeprefix("image:leonaid-"))
+    if build is None:
+        return True  # unknown inputs: fail safe
+    context = posixpath.normpath(build["context"])
+    prefix = "" if context == "." else context + "/"
+    inputs = {
+        posixpath.normpath(posixpath.join(context, build["dockerfile"])),
+        prefix + ".dockerignore",
+    }
+    return any(
+        path in inputs or (path.startswith(prefix) and is_manifest(path))
+        for path in changed
+    )
+
+
+def changed_targets(
+    targets: list[Target],
+    waivers: list[Waiver],
+    base: Path,
+    changed: list[str],
+    today: date,
+) -> set[str]:
+    """Names of the TARGETS a change against BASE touches: a target that is
+    new or re-pinned (scope, lock), whose waivers lost coverage, whose
+    manifests changed (checkout scan, lockfile audit) or whose build inputs
+    changed (own images). An unreadable base selects every target."""
+    try:
+        ignored = Problems()
+        before = {t.name: t.reference for t in load_targets(base, ignored)}
+        base_waivers = load_waivers(base, set(before), today, ignored)
+    except PolicyError:
+        return {t.name for t in targets}
+    covered = {(w.vuln_id, t) for w in waivers for t in w.targets}
+    lost = {t for w in base_waivers for t in w.targets if (w.vuln_id, t) not in covered}
+    manifests = any(is_manifest(path) for path in changed)
+    selected = set(lost)
+    for target in targets:
+        if (
+            before.get(target.name) != target.reference
+            or (target.mode in {"fs", "osv"} and manifests)
+            or (target.mode == "local" and own_image_changed(target, changed))
+        ):
+            selected.add(target.name)
+    return selected
+
+
 def cvss_score(value: object) -> float | None:
     try:
         return float(str(value))
@@ -345,8 +447,25 @@ def waiver_target(finding: Finding) -> str:
     return OSV_TARGET if finding.target.startswith(f"{OSV_TARGET}:") else finding.target
 
 
-def gate(root: Path, reports: Path, today: date) -> int:
+def gate(
+    root: Path,
+    reports: Path,
+    today: date,
+    change: tuple[Path, list[str]] | None = None,
+) -> int:
+    """Judge the reports; CHANGE (base root, changed paths) limits blocking
+    to the targets the change touches, the rest only warn."""
     targets, waivers, problems = check(root, today)
+    selected = (
+        {t.name for t in targets}
+        if change is None
+        else changed_targets(targets, waivers, change[0], change[1], today)
+    )
+    if change is not None:
+        print(
+            "vuln-gate: per-change rule; findings block only in "
+            f"{', '.join(sorted(selected)) or 'no target'}"
+        )
     findings: list[Finding] = []
     for target in targets:
         path = reports / report_file(target.name)
@@ -363,7 +482,7 @@ def gate(root: Path, reports: Path, today: date) -> int:
             findings += trivy_findings(target.name, report)
 
     used: set[tuple[str, str]] = set()
-    blocking: list[Finding] = []
+    unwaived: list[Finding] = []
     waived = 0
     for finding in findings:
         scope = waiver_target(finding)
@@ -378,7 +497,7 @@ def gate(root: Path, reports: Path, today: date) -> int:
             None,
         )
         if match is None:
-            blocking.append(finding)
+            unwaived.append(finding)
         else:
             waived += 1
             used.add((match.vuln_id, scope))
@@ -394,27 +513,42 @@ def gate(root: Path, reports: Path, today: date) -> int:
         print(f"vuln-gate: ERROR: {message}", file=sys.stderr)
     unique = sorted(
         {
-            (f.target, f.primary_id, f.package, f.installed, f.fixed, f.severity)
-            for f in blocking
+            (
+                waiver_target(f) in selected,
+                f.target,
+                f.primary_id,
+                f.package,
+                f.installed,
+                f.fixed,
+                f.severity,
+            )
+            for f in unwaived
         }
     )
-    for finding_target, vuln_id, package, installed, fixed, severity in unique:
-        print(
-            f"vuln-gate: BLOCKING {finding_target}: {vuln_id} {severity} "
-            f"{package} {installed} -> fixed in {fixed}",
-            file=sys.stderr,
+    blocking = 0
+    for blocks, finding_target, vuln_id, package, installed, fixed, severity in unique:
+        line = (
+            f"{finding_target}: {vuln_id} {severity} "
+            f"{package} {installed} -> fixed in {fixed}"
         )
-    if problems.messages or unique:
+        if blocks:
+            blocking += 1
+            print(f"vuln-gate: BLOCKING {line}", file=sys.stderr)
+        else:
+            print(f"vuln-gate: WARNING {line} (target unchanged; not blocking)")
+    warnings = len(unique) - blocking
+    if problems.messages or blocking:
         print(
-            f"vuln-gate: FAILED: {len(unique)} fixable HIGH/CRITICAL finding(s), "
-            f"{len(problems.messages)} policy error(s). Upgrade the dependency or "
-            f"add a reviewed waiver to {ALLOWLIST}.",
+            f"vuln-gate: FAILED: {blocking} fixable HIGH/CRITICAL finding(s), "
+            f"{len(problems.messages)} policy error(s), {warnings} warning(s). "
+            f"Upgrade the dependency or add a reviewed waiver to {ALLOWLIST}.",
             file=sys.stderr,
         )
         return 1
     print(
-        f"vuln-gate: OK: {len(targets)} targets, no unwaived fixable HIGH/CRITICAL "
-        f"finding ({waived} waived)"
+        f"vuln-gate: OK: {len(targets)} targets, no blocking unwaived fixable "
+        f"HIGH/CRITICAL finding ({waived} waived, {warnings} warning(s) in "
+        "targets this change does not touch)"
     )
     return 0
 
@@ -427,8 +561,14 @@ def main(argv: list[str]) -> int:
     today = date.today()
     try:
         if argv[1] == "gate":
+            if len(argv) == 7 and argv[4] == "--base":
+                changed = Path(argv[6]).read_text(encoding="utf-8").splitlines()
+                return gate(root, Path(argv[3]), today, (Path(argv[5]), changed))
             if len(argv) != 4:
-                print("usage: vuln_policy.py gate ROOT REPORTS", file=sys.stderr)
+                print(
+                    "usage: vuln_policy.py gate ROOT REPORTS [--base BASE CHANGED]",
+                    file=sys.stderr,
+                )
                 return 64
             return gate(root, Path(argv[3]), today)
         targets, waivers, problems = check(root, today)

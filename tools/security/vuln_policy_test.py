@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from datetime import date
@@ -146,10 +147,17 @@ class PolicyTree:
     def problems(self) -> list[str]:
         return check(self.root, TODAY)[2].messages
 
-    def gate(self) -> tuple[int, str]:
+    def snapshot_base(self) -> Path:
+        """The current policy files as the base commit of a change."""
+        base = self.root.parent / "base"
+        shutil.rmtree(base, ignore_errors=True)
+        shutil.copytree(self.root, base)
+        return base
+
+    def gate(self, change: tuple[Path, list[str]] | None = None) -> tuple[int, str]:
         output = io.StringIO()
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
-            status = gate(self.root, self.reports, TODAY)
+            status = gate(self.root, self.reports, TODAY, change)
         return status, output.getvalue()
 
 
@@ -293,6 +301,118 @@ class PolicyTest(unittest.TestCase):
         self.tree.allow(waiver(id="CVE-2026-0002", targets=["osv"]))
         self.tree.report("osv", osv_report("8.1"))
         self.assertEqual(self.tree.gate()[0], 0)
+
+
+class PerChangeTest(unittest.TestCase):
+    """Per-change rule: findings block only in targets the change touches."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.tree = PolicyTree(Path(self.directory.name))
+        self.base = self.tree.snapshot_base()
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def selected(self, *changed: str) -> set[str]:
+        targets, waivers, _ = check(self.tree.root, TODAY)
+        return vuln_policy.changed_targets(
+            targets, waivers, self.base, list(changed), TODAY
+        )
+
+    def test_finding_in_untouched_target_only_warns(self) -> None:
+        self.tree.report("image:twenty", trivy_report(trivy_vuln()))
+        status, output = self.tree.gate((self.base, ["src/leonaid/app.py"]))
+        self.assertEqual(status, 0, output)
+        self.assertIn("WARNING image:twenty: CVE-2026-0001 HIGH openssl", output)
+        self.assertNotIn("BLOCKING", output)
+        self.assertIn("1 warning(s)", output)
+
+    def test_without_change_every_target_blocks(self) -> None:
+        self.tree.report("image:twenty", trivy_report(trivy_vuln()))
+        status, output = self.tree.gate()
+        self.assertEqual(status, 1)
+        self.assertIn("BLOCKING image:twenty", output)
+
+    def test_repinned_or_new_image_blocks(self) -> None:
+        moved = lock("twenty", "trivy")
+        moved["systems"][0]["image"] = f"docker.io/x/twenty:1.1@{DIGEST}"
+        self.tree.write(vuln_policy.LOCK, moved)
+        self.assertEqual(
+            self.selected("infra/locks/external-systems.lock"), {"image:twenty"}
+        )
+        self.tree.report("image:twenty", trivy_report(trivy_vuln()))
+        status, output = self.tree.gate((self.base, ["infra/locks/images.env"]))
+        self.assertEqual(status, 1)
+        self.assertIn("BLOCKING image:twenty", output)
+
+        self.tree.write(vuln_policy.LOCK, lock("twenty", "trivy", "valkey"))
+        self.tree.write(vuln_policy.SCOPE, scope(runtime=["twenty", "valkey"]))
+        self.assertIn("image:valkey", self.selected())
+
+    def test_removed_waiver_coverage_blocks_its_target(self) -> None:
+        self.tree.allow(waiver())
+        self.base = self.tree.snapshot_base()
+        self.tree.allow()
+        self.assertEqual(
+            self.selected(vuln_policy.ALLOWLIST.as_posix()), {"image:twenty"}
+        )
+        self.tree.allow(waiver(targets=["image:twenty", "image:leonaid-api"]))
+        self.assertEqual(self.selected(), set())
+
+    def test_own_image_build_inputs(self) -> None:
+        self.assertEqual(
+            self.selected("infra/compose/Dockerfile.core"), {"image:leonaid-api"}
+        )
+        self.assertEqual(self.selected("infra/compose/Dockerfile.web"), set())
+        self.assertEqual(self.selected("src/leonaid/app.py", "README.md"), set())
+        self.assertEqual(self.selected(".dockerignore"), {"image:leonaid-api"})
+        self.assertEqual(
+            self.selected("apps/web/package.json"), {"fs", "osv", "image:leonaid-api"}
+        )
+        self.assertEqual(self.selected("uv.lock"), {"fs", "osv", "image:leonaid-api"})
+
+    def test_proxy_context_is_its_own_directory(self) -> None:
+        self.tree.write(vuln_policy.SCOPE, scope(ownImages=["leonaid-proxy"]))
+        self.base = self.tree.snapshot_base()
+        self.assertEqual(
+            self.selected("infra/proxy/image/Dockerfile"), {"image:leonaid-proxy"}
+        )
+        self.assertEqual(
+            self.selected("infra/proxy/image/go.sum"),
+            {"fs", "osv", "image:leonaid-proxy"},
+        )
+        self.assertEqual(self.selected("infra/proxy/image/main.go"), set())
+        self.assertEqual(self.selected("uv.lock"), {"fs", "osv"})
+
+    def test_unknown_inputs_fail_safe(self) -> None:
+        self.tree.write(vuln_policy.SCOPE, scope(ownImages=["leonaid-mystery"]))
+        self.base = self.tree.snapshot_base()
+        self.assertEqual(self.selected("docs/x.md"), {"image:leonaid-mystery"})
+        shutil.rmtree(self.base)
+        self.assertEqual(
+            self.selected(), {"fs", "osv", "image:leonaid-mystery", "image:twenty"}
+        )
+
+    def test_cli_reads_base_and_changed_paths(self) -> None:
+        self.tree.report("image:twenty", trivy_report(trivy_vuln()))
+        changed = Path(self.directory.name) / "changed"
+        changed.write_text("src/leonaid/app.py\n", encoding="utf-8")
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
+            status = vuln_policy.main(
+                [
+                    "vuln_policy.py",
+                    "gate",
+                    str(self.tree.root),
+                    str(self.tree.reports),
+                    "--base",
+                    str(self.base),
+                    str(changed),
+                ]
+            )
+        self.assertEqual(status, 0, output.getvalue())
+        self.assertIn("WARNING image:twenty", output.getvalue())
 
 
 if __name__ == "__main__":

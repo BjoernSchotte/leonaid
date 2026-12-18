@@ -12,6 +12,13 @@ imagetools create), reads every tag back and writes release-images.env with
   docker buildx bake --file tools/release/docker-bake.hcl --print > bake.json
   promote.py --bake bake.json --source tree-<tree> --commit SHA --version V
              [--tag T] --output images.env [--move | --dry-run]
+             [--expect scanned.txt]
+  promote.py ... --resolve --output scanned.txt
+
+--resolve only writes "<name>=<repository>@<digest>" per image (the words of
+LEONAID_PREBUILT_IMAGES): release.yml runs the full vulnerability gate on
+exactly these digests and hands the file back with --expect, so a release
+promotes nothing but the scanned digests.
 
 A release uses its CalVer as version and tag. The edge channel uses version
 edge-<short sha> and the moving tag main (--move). --dry-run resolves and
@@ -121,6 +128,28 @@ def variable(name: str) -> str:
     return f"LEONAID_{name.upper().replace('-', '_')}_IMAGE"
 
 
+def resolve(images: dict[str, str], registry: Registry, source: str) -> dict[str, str]:
+    """{image name: digest} of every <repository>:<source>; all must exist."""
+    sources = {
+        name: registry.digest(f"{repository}:{source}")
+        for name, repository in images.items()
+    }
+    missing = [name for name, digest in sources.items() if digest is None]
+    if missing:
+        raise ReleaseAssetError(
+            f"main's Build job has not pushed images (missing {source}: "
+            f"{', '.join(missing)}); wait for or rerun its CI run"
+        )
+    return {name: str(digest) for name, digest in sources.items()}
+
+
+def references(images: dict[str, str], digests: dict[str, str]) -> str:
+    """One "<name>=<repository>@<digest>" line per image."""
+    return "".join(
+        f"{name}={repository}@{digests[name]}\n" for name, repository in images.items()
+    )
+
+
 def promote(
     images: dict[str, str],
     registry: Registry,
@@ -131,6 +160,7 @@ def promote(
     tag: str | None = None,
     move: bool = False,
     dry_run: bool = False,
+    expect: str | None = None,
     log: Callable[[str], None] = print,
 ) -> dict[str, str]:
     """Tag every <repository>:<source> as <repository>:<tag>.
@@ -138,7 +168,8 @@ def promote(
     TAG defaults to VERSION. Returns the release env (LEONAID_SERVICE_VERSION,
     LEONAID_RELEASE_COMMIT and <repository>:<tag>@<digest> per image).
     Nothing is tagged unless every source exists and, without MOVE (the edge
-    channel's moving tag), no TAG names another digest.
+    channel's moving tag), no TAG names another digest, and, with EXPECT
+    (references() of the scanned images), every source is the scanned one.
     """
     tag = tag or version
     if not (CALVER.fullmatch(version) or EDGE.fullmatch(version)):
@@ -149,16 +180,11 @@ def promote(
         raise ReleaseAssetError("commit must be a full 40-character SHA")
     if EDGE.fullmatch(version) and not commit.startswith(version.removeprefix("edge-")):
         raise ReleaseAssetError(f"{version} is not a version of commit {commit}")
-    sources = {
-        name: registry.digest(f"{repository}:{source}")
-        for name, repository in images.items()
-    }
-    missing = [name for name, digest in sources.items() if digest is None]
-    if missing:
+    sources = resolve(images, registry, source)
+    if expect is not None and references(images, sources) != expect:
         raise ReleaseAssetError(
-            f"main's Build job has not pushed images for {commit} "
-            f"(missing {source}: {', '.join(missing)}); "
-            "wait for or rerun its CI run"
+            f"the {source} images are not the digests the vulnerability gate "
+            "scanned; rerun the release"
         )
     pending = []
     for name, repository in images.items():
@@ -205,10 +231,27 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--move", action="store_true", help="let an existing tag move")
     mode.add_argument("--dry-run", action="store_true")
+    mode.add_argument(
+        "--resolve", action="store_true", help="only write the source digests"
+    )
+    parser.add_argument(
+        "--expect", type=Path, help="--resolve output the sources must equal"
+    )
     arguments = parser.parse_args(argv)
     try:
+        images = release_images(json.loads(arguments.bake.read_text(encoding="utf-8")))
+        if arguments.resolve:
+            arguments.output.write_text(
+                references(
+                    images,
+                    resolve(images, registry or DockerRegistry(), arguments.source),
+                ),
+                encoding="utf-8",
+            )
+            print(f"promote: OK: wrote {arguments.output}")
+            return 0
         environment = promote(
-            release_images(json.loads(arguments.bake.read_text(encoding="utf-8"))),
+            images,
             registry or DockerRegistry(),
             source=arguments.source,
             commit=arguments.commit,
@@ -216,6 +259,11 @@ def main(argv: list[str] | None = None, registry: Registry | None = None) -> int
             tag=arguments.tag,
             move=arguments.move,
             dry_run=arguments.dry_run,
+            expect=(
+                arguments.expect.read_text(encoding="utf-8")
+                if arguments.expect
+                else None
+            ),
         )
         arguments.output.write_text(
             "".join(f"{key}={value}\n" for key, value in environment.items()),
