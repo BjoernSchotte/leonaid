@@ -4,9 +4,9 @@ description: Cut a CalVer release that publishes digest-pinned images and a rele
 docId: DOC-P038
 audience: [ops, dev]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 86b4e396de4569cbc7dbd03cdb2153a8698bb0d1
+contentRevision: 3
+reviewedRevision: 3
+verifiedAgainst: 88a7332e8733c1883170fe14866d38b511013f5a
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -25,9 +25,13 @@ and are never moved, deleted or reused.
    `origin/main`, green CI with a successful `CI gate` check on `HEAD`, no
    open `security-remediation` issue and a `gh` login, then pushes the tag.
 4. The tag starts the `Release` workflow. It builds nothing. CI's Build job
-   pushed the seven LeonAid images of the tagged commit's content as
-   `ghcr.io/<owner>/leonaid/<name>:tree-<git tree>`, and CI tested exactly
-   these. The tree tag never changes once pushed.
+   pushed each of the seven LeonAid images as
+   `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>`, and CI tested exactly
+   these. The hash covers only the committed files that image's build reads
+   (its Dockerfile, the sources it copies, the lockfiles, the bake file), so
+   an image that a commit does not touch keeps its tag and its digest, and an
+   upgrade leaves its service running. An input tag never changes once
+   pushed.
    The workflow first requires the successful `CI gate` of the tagged commit
    again. Then the full vulnerability gate must have passed on exactly these
    digests: the workflow reuses the scan record of the `edge` pre-release
@@ -37,7 +41,8 @@ and are never moved, deleted or reused.
    more. The workflow tags each one as `<name>:<version>` with the same digest,
    reads every tag back and publishes the GitHub release with four files:
    - `release-images.env`: the version, the commit and the seven image
-     references with tag and digest;
+     references with tag and digest (`./leonaid upgrade` writes them into the
+     environment file by digest alone);
    - `release-manifest.json`: the production release manifest;
    - `release-manifest-cms.json`: the manifest for installations with
      campaign pages;

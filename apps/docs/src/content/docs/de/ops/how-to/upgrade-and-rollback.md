@@ -4,9 +4,9 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 16
-reviewedRevision: 16
-verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
+contentRevision: 17
+reviewedRevision: 17
+verifiedAgainst: 88a7332e8733c1883170fe14866d38b511013f5a
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
@@ -119,9 +119,12 @@ Der Befehl:
    Danach arbeitet das `leonaid` der neuen Version weiter, also die
    Upgrade-Logik der Zielversion.
 3. Schreibt die neun Pin-Zeilen in die Umgebungsdatei und lässt jede andere
-   Zeile unverändert. Die vorherige Datei bleibt als
-   `/var/lib/leonaid/releases/<version>/operator.env.before` erhalten.
-   Niemand kopiert mehr Image-Zeilen von Hand.
+   Zeile unverändert. Images stehen dort nur mit Digest
+   (`ghcr.io/<owner>/leonaid/web@sha256:…`), ohne den Tag aus
+   `release-images.env`: Ein Image, das die Version nicht ändert, behält
+   genau seine Zeile, und seine Container laufen weiter. Die vorherige Datei
+   bleibt als `/var/lib/leonaid/releases/<version>/operator.env.before`
+   erhalten. Niemand kopiert mehr Image-Zeilen von Hand.
 4. Vorprüfung ohne Änderung: Doctor, jedes Image der Version wird vor der
    Ausfallzeit geladen, und das neue Core-Image liest das installierte Schema.
    Kennt es das Schema nicht, bricht das Upgrade ab: Die Version ist älter als
@@ -130,9 +133,11 @@ Der Befehl:
 5. Änderungsplan: Er vergleicht das Image jedes laufenden Dienstes mit dem
    neuen. Twenty mit unveränderten Images läuft weiter und wird nicht
    migriert; ein unverändertes RustFS wird nicht neu erzeugt; eine
-   unveränderte Kampagnenseite überspringt die CMS-Migration. Was er nicht
-   vergleichen kann, gilt als geändert. `--full` nimmt trotzdem jeden
-   Schritt.
+   unveränderte Kampagnenseite überspringt die CMS-Migration. Eine zweite
+   Zeile nennt die LeonAid-Images, zum Beispiel `upgrade: plan: images
+   changed: web; unchanged: core, pwa, public, proxy, survey-validator`. Was
+   er nicht vergleichen kann, gilt als geändert. `--full` nimmt trotzdem
+   jeden Schritt.
 6. Wartungsmodus (der Core-Worker stoppt, Twenty nur, wenn es sich ändert)
    und gesperrter CMS-Verkehr. Ab hier schreibt niemand mehr.
 7. Recovery Point im Wartungsmodus: ein verschlüsseltes Backup in das
@@ -148,7 +153,14 @@ Der Befehl:
    der Befehl den Wartungsmodus auf den unveränderten Containern wieder und
    bricht ab: Nichts wurde migriert.
 8. Migrationen, CMS-Verkehr wieder offen, Start (Compose erzeugt nur
-   geänderte Dienste neu), Wartungsmodus aus, abschließender Doctor.
+   geänderte Dienste neu), Wartungsmodus aus, abschließender Doctor. Der
+   Start gibt je neu erzeugtem Dienst eine Zeile `pilot-deploy: timing:` aus
+   (erzeugt und bereit, in Sekunden seit dem Start) und nennt die Dienste,
+   die weiterlaufen. `api` wird mit jeder Version neu erzeugt, weil es
+   Version und Commit meldet; die anderen Dienste nur, wenn sich ihr Image
+   oder ihre Konfiguration ändert. Das erste Upgrade auf eine Version mit
+   Pins nur per Digest erzeugt jeden LeonAid-Dienst einmal neu, weil die
+   Image-Zeilen von `name:tag@digest` zu `name@digest` wechseln.
 9. Nach der Ausfallzeit schickt `restic copy` den Recovery Point in das
    externe Repository (`RESTIC_REPOSITORY`); danach behält der Server die
    neuesten drei Recovery Points. Der Snapshot behält die Restic-Tags
