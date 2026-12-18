@@ -65,6 +65,7 @@ PROCEDURE = (
     "tools/release/build_images.py",
     "tools/release/image_inputs.py",
     "tools/release/promote.py",
+    "tools/release/provenance.py",
     "tools/release/release_assets.py",
     "tools/testing/image_tags.py",
 )

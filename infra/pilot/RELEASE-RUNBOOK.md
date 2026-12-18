@@ -13,7 +13,10 @@ any of the decisions due in `specs/leonaid-pilot/DECISIONS.md`.
   public, proxy, survey validator and campaign site) that CI on `main`
   built per input key (`<name>:inputs-<hash>`,
   `tools/release/image_inputs.py`; pull requests push only
-  `branch-inputs-<hash>`, which no release resolves) and
+  `branch-inputs-<hash>`, which no release resolves). The workflow refuses
+  any digest without an attestation signed by `ci.yml` on `refs/heads/main`
+  that names the image and its input key (`tools/release/provenance.py`),
+  and
   attaches `release-images.env` and both release manifests to the GitHub
   release (see `apps/docs/.../ops/how-to/release-a-version.md`). An image
   whose build inputs did not change keeps its digest from release to

@@ -6,24 +6,34 @@ key (tools/release/image_inputs.py): a hash of exactly the committed files
 its build reads. A commit that does not touch an image's inputs (docs, CI,
 another image) gets the same key, reuses the existing image and its digest,
 and builds nothing; the release pins that digest again, so an upgrade
-leaves the service running (tools/release/promote.py). An input tag is never
-replaced. Only missing images are built, pushed by digest and then tagged.
-If a concurrent run tagged one first, its digest wins. Prints
+leaves the service running (tools/release/promote.py). Only missing images
+are built, pushed by digest and then tagged. Prints
 `<name>=<repository>@<digest>` words, the images of this run.
+
+An existing inputs-<hash> image counts only if main's Build job attested
+its digest under that key (tools/release/provenance.py): the tag alone
+proves nothing, a pull request build holds packages: write as well. main
+rebuilds an unattested image and replaces its tag (loud warning), so
+"attested wins" over "first push wins"; a concurrent main run's attested
+tag stays. With --attest FILE it writes the predicate (commit and
+name/repository/digest/key of every image this run built and tagged) that
+the attest job of ci.yml signs, empty if it built nothing.
 
 Only trusted builds (main; tools/ci/bake.sh decides) push
 inputs-<hash>, the tags main reuses and the release promotes. Every other
 build (pull requests, other branches) passes --untrusted: it reuses main's
-inputs-<hash> image of the same key if there is one (read only), else
-pushes branch-inputs-<hash>, which only pull request test jobs use. A pull
+attested inputs-<hash> image of the same key if there is one (read only),
+else pushes branch-inputs-<hash>, which only pull request test jobs use. A pull
 request that changes the build procedure can never place an image under a
 key that main or a release resolves.
 
   docker buildx bake --file tools/release/docker-bake.hcl --print > bake.json
   build_images.py --file tools/release/docker-bake.hcl --bake bake.json
                   [--revision HEAD] [--untrusted] --metadata metadata.json
+                  [--attest predicate.json]
 
-Stdlib only; runs on the runner's Python beside the Docker CLI.
+Stdlib only; runs on the runner's Python beside the Docker CLI and gh
+(GH_TOKEN, GITHUB_REPOSITORY).
 """
 
 from __future__ import annotations
@@ -44,6 +54,12 @@ from tools.release.promote import (  # noqa: E402
     Registry,
     parallel,
     release_images,
+    verify_all,
+)
+from tools.release.provenance import (  # noqa: E402
+    GitHubAttestations,
+    Provenance,
+    predicate,
 )
 from tools.release.release_assets import DIGEST, ReleaseAssetError  # noqa: E402
 
@@ -57,54 +73,104 @@ Builder = Callable[[list[str]], dict[str, str]]
 def ensure(
     images: dict[str, str],
     registry: Registry,
-    tags: dict[str, str],
+    keys: dict[str, str],
     build: Builder,
+    provenance: Provenance,
     log: Callable[[str], None] = print,
-    trusted: dict[str, str] | None = None,
-) -> dict[str, str]:
-    """{name: digest} of every <repository>:<tags[name]>, building only missing tags.
+    untrusted: bool = False,
+) -> tuple[dict[str, str], list[str]]:
+    """({name: digest}, names this run built and tagged as main's images).
 
-    trusted: tags that main pushed, only read (an untrusted build reuses
-    main's image of the same key but never writes main's tags)."""
-    digests: dict[str, str] = {}
-    missing = []
+    keys: each image's inputs-<hash>. An existing <repository>:<key> counts
+    only if main's Build job attested its digest under that key
+    (tools/release/provenance.py). A trusted build (main) rebuilds every
+    other image and points <key> at its own build, replacing an unattested
+    tag; the attest job of ci.yml then attests the returned names. An
+    untrusted build never writes <key>: it reads main's attested image or
+    its own branch-inputs-<hash>, else pushes that."""
     names = list(images)
+    tags = {
+        name: (UNTRUSTED_PREFIX if untrusted else "") + keys[name] for name in names
+    }
+    digests: dict[str, str] = {}
 
-    def lookup(name: str) -> tuple[str, str | None]:
-        for tag in ([trusted[name]] if trusted else []) + [tags[name]]:
-            digest = registry.digest(f"{images[name]}:{tag}")
-            if digest is not None:
-                return tag, digest
-        return tags[name], None
+    def warn(name: str, digest: str, problem: str, action: str) -> None:
+        log(
+            f"::warning title=Unattested image::{images[name]}:{keys[name]} = "
+            f"{digest} was not built by main's Build job ({problem}); {action}"
+        )
 
     # One registry round trip per image, all at once (about 1 s each).
-    existing = parallel(lookup, names)
-    for name, (tag, digest) in zip(names, existing):
-        repository = images[name]
-        if digest is None:
-            missing.append(name)
+    existing = dict(
+        zip(
+            names,
+            parallel(
+                lambda name: registry.digest(f"{images[name]}:{keys[name]}"), names
+            ),
+        )
+    )
+    found = [name for name in names if existing[name] is not None]
+    problems = verify_all(
+        provenance, [(images[name], str(existing[name]), keys[name]) for name in found]
+    )
+    for name, problem in zip(found, problems):
+        if problem is None:
+            log(f"build-images: {name}: reusing {images[name]}:{keys[name]} (attested)")
+            digests[name] = str(existing[name])
         else:
-            log(f"build-images: {name}: reusing {repository}:{tag}")
-            digests[name] = digest
+            warn(
+                name,
+                str(existing[name]),
+                problem,
+                "not reused" if untrusted else "rebuilding and replacing the tag",
+            )
+    if untrusted:
+        rest = [name for name in names if name not in digests]
+        own = parallel(
+            lambda name: registry.digest(f"{images[name]}:{tags[name]}"), rest
+        )
+        for name, digest in zip(rest, own):
+            if digest is not None:
+                log(f"build-images: {name}: reusing {images[name]}:{tags[name]}")
+                digests[name] = digest
+    missing = [name for name in names if name not in digests]
     if not missing:
-        return digests
+        return digests, []
     log(f"build-images: building {' '.join(missing)}")
     built = build(missing)
+    attest: list[str] = []
     for name in missing:
         repository = images[name]
         reference = f"{repository}:{tags[name]}"
         if name not in built:
             raise ReleaseAssetError(f"the build pushed no digest for {name}")
-        # Another run may have tagged it meanwhile; its tag stays.
-        if registry.digest(reference) is None:
-            registry.tag(f"{repository}@{built[name]}", reference)
         current = registry.digest(reference)
-        if current is None:
-            raise ReleaseAssetError(f"{reference} is missing after tagging")
+        if current is not None and current != built[name]:
+            if untrusted:
+                # Another run of the branch tagged it meanwhile; its tag stays.
+                log(f"build-images: {name}: {reference} was tagged by another run")
+                digests[name] = current
+                continue
+            problem = provenance.verify(repository, current, keys[name])
+            if problem is None:
+                # A concurrent main run won with an attested image.
+                log(f"build-images: {name}: keeping the attested {reference}")
+                digests[name] = current
+                continue
+            warn(name, current, problem, "replacing the tag with this build")
         if current != built[name]:
-            log(f"build-images: {name}: {reference} was tagged by another run")
-        digests[name] = current
-    return digests
+            registry.tag(f"{repository}@{built[name]}", reference)
+        after = registry.digest(reference)
+        if after is None:
+            raise ReleaseAssetError(f"{reference} is missing after tagging")
+        if after != built[name]:
+            # The output names this build, which this run attests; edge and
+            # the release resolve the tag and verify whatever it names.
+            log(f"build-images: {name}: {reference} moved to {after} meanwhile")
+        digests[name] = built[name]
+        if not untrusted:
+            attest.append(name)
+    return digests, attest
 
 
 def bake_builder(bake_file: Path, images: dict[str, str], metadata: Path) -> Builder:
@@ -141,6 +207,7 @@ def main(
     argv: list[str] | None = None,
     registry: Registry | None = None,
     build: Builder | None = None,
+    provenance: Provenance | None = None,
 ) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--file", type=Path, required=True, help="the bake file")
@@ -155,29 +222,50 @@ def main(
         "--root", type=Path, default=Path(__file__).resolve().parents[2]
     )
     parser.add_argument("--metadata", type=Path, required=True)
+    parser.add_argument(
+        "--attest",
+        type=Path,
+        help="write the predicate the attest job signs for the images built here",
+    )
     arguments = parser.parse_args(argv)
     try:
         bake = json.loads(arguments.bake.read_text(encoding="utf-8"))
         images = release_images(bake)
         main_tags = keys(arguments.root, arguments.revision, bake)
-        tags = {
-            name: (UNTRUSTED_PREFIX if arguments.untrusted else "") + key
-            for name, key in main_tags.items()
-        }
-        digests = ensure(
+        digests, built = ensure(
             images,
             registry or DockerRegistry(),
-            tags,
+            main_tags,
             build or bake_builder(arguments.file, images, arguments.metadata),
+            provenance or GitHubAttestations(),
             log=lambda line: print(line, file=sys.stderr),
-            trusted=main_tags if arguments.untrusted else None,
+            untrusted=arguments.untrusted,
         )
+        if arguments.attest:
+            commit = subprocess.run(
+                ["git", "-C", str(arguments.root), "rev-parse", arguments.revision],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            statement = predicate(
+                commit,
+                [
+                    (name, images[name], digests[name], main_tags[name])
+                    for name in built
+                ],
+            )
+            arguments.attest.write_text(
+                json.dumps(statement, separators=(",", ":")) if built else "",
+                encoding="utf-8",
+            )
     except (
         OSError,
         json.JSONDecodeError,
         subprocess.CalledProcessError,
         ReleaseAssetError,
         Unsupported,
+        ValueError,
     ) as error:
         print(f"build-images: ERROR: {error}", file=sys.stderr)
         return 1

@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.ci import gate as gate_script  # noqa: E402
 from tools.ci import select_suites  # noqa: E402
+from tools.release import provenance  # noqa: E402
 
 REQUIRED_JOBS = {
     "backup-recovery",
@@ -43,8 +44,14 @@ NO_EVIDENCE = {"select", "gate", "survey-gate", "golden-journey"}
 REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
 # Not part of the CI gate: the gates themselves (survey-gate mirrors the
 # CI gate), the edge channel, which publishes right after the Build job on
-# main, and the edge scan record attached after the Vulnerability gate.
-OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "edge", "edge-scan"}
+# main, the attestation of main's images it waits for, and the edge scan
+# record attached after the Vulnerability gate.
+OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "attest", "edge", "edge-scan"}
+# Permissions that sign artifact attestations; only ci.yml's attest job.
+SIGNING = {("id-token", "write"), ("attestations", "write")}
+# Jobs that run tools/release/promote.py or build_images.py and so verify
+# attestations with gh: (workflow, job).
+VERIFYING = {("ci.yml", "build"), ("ci.yml", "edge"), ("release.yml", "release")}
 
 # Editor load race (PR #37) and Caddy body drain (PR #38) were only visible here.
 EMDASH_GROUPS = (
@@ -352,16 +359,17 @@ def check_edge(text: str) -> list[str]:
     edge = job_block(text, "edge")
     found = re.search(r"(?m)^    if: (.*)$", edge)
     condition = found.group(1) if found else ""
-    if needs_of(edge) != {"build"} or "needs.gate" in edge:
+    if needs_of(edge) != {"build", "attest"} or "needs.gate" in edge:
         problems.append(
-            "ci.yml: edge must need only the Build job; it does not wait for "
-            "the checks or the CI gate."
+            "ci.yml: edge must need only the Build and attest jobs; it does "
+            "not wait for the checks or the CI gate."
         )
     for part in (
         "!cancelled()",
         "github.event_name == 'push'",
         "github.ref == 'refs/heads/main'",
         "needs.build.result == 'success'",
+        "(needs.attest.result == 'success' || needs.attest.result == 'skipped')",
     ):
         if part not in condition:
             problems.append(f"ci.yml: edge must run only with {part}.")
@@ -441,6 +449,96 @@ def check_release(text: str) -> list[str]:
         problems.append(
             "release.yml: the promotion must refuse digests other than the scanned ones."
         )
+    return problems
+
+
+def job_permissions(block: str) -> set[tuple[str, str]]:
+    found = re.search(r"(?m)^    permissions:\n((?:      .*\n)+)", block)
+    if not found:
+        return set()
+    return set(re.findall(r"(?m)^      ([a-z-]+): ([a-z]+)$", found.group(1)))
+
+
+def check_attestations(workflows: Path) -> list[str]:
+    """Only main's images carry the attestation edge and release require.
+
+    The attest job of ci.yml is the only job that may sign (id-token: write
+    in ci.yml, attestations: write anywhere); it runs only on main after
+    the Build job, signs the predicate the Build job wrote, with the
+    predicate type tools/release/provenance.py verifies, through
+    actions/attest pinned by commit SHA. Every job that verifies has
+    attestations: read and a GH_TOKEN for gh.
+    """
+    problems: list[str] = []
+    for path in sorted(workflows.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        # verify() pins the signer to ci.yml, so another workflow's OIDC
+        # token (docs.yml deploys Pages with it) signs nothing that counts;
+        # it must still not store attestations.
+        signing = SIGNING if path.name == "ci.yml" else {("attestations", "write")}
+        top = re.search(r"(?m)^permissions:\n((?:  .*\n|#.*\n)+)", text)
+        if top and signing & set(
+            re.findall(r"(?m)^  ([a-z-]+): ([a-z]+)$", top.group(1))
+        ):
+            problems.append(
+                f"{path.name}: signing permissions only in ci.yml's attest job."
+            )
+        for job in jobs_of(text):
+            if (path.name, job) == ("ci.yml", "attest"):
+                continue
+            if signing & job_permissions(job_block(text, job)):
+                problems.append(
+                    f"{path.name}: job {job} must not hold "
+                    + " or ".join(
+                        f"{scope}: {level}" for scope, level in sorted(signing)
+                    )
+                    + "; only ci.yml's attest job signs."
+                )
+    ci = (workflows / "ci.yml").read_text(encoding="utf-8")
+    attest = job_block(ci, "attest")
+    found = re.search(r"(?m)^    if: (.*)$", attest)
+    condition = found.group(1) if found else ""
+    if (
+        needs_of(attest) != {"build"}
+        or job_permissions(attest) != SIGNING
+        or "github.event_name != 'pull_request'" not in condition
+        or "github.ref == 'refs/heads/main'" not in condition
+        or "always()" in condition
+        or "cancelled()" in condition
+        or not re.search(r"(?m)^        uses: actions/attest@[0-9a-f]{40} # v", attest)
+        or f"          predicate-type: {provenance.PREDICATE_TYPE}\n" not in attest
+        or "          predicate: ${{ needs.build.outputs.attest }}\n" not in attest
+        or "attest: ${{ steps.images.outputs.attest }}" not in job_block(ci, "build")
+    ):
+        problems.append(
+            "ci.yml: the attest job must run only on main after a successful "
+            "Build, hold exactly id-token: write and attestations: write, and "
+            "sign the Build job's predicate with actions/attest (pinned by SHA) "
+            "as " + provenance.PREDICATE_TYPE + "."
+        )
+    action = (workflows.parent / "actions/build-cache/action.yml").read_text(
+        encoding="utf-8"
+    )
+    for name, job in sorted(VERIFYING):
+        block = job_block((workflows / name).read_text(encoding="utf-8"), job)
+        steps = block.split("\n      - ")[1:]
+        if job == "build":
+            # The build-cache action runs tools/ci/bake.sh in these steps.
+            steps = action.split("\n    - ")[1:]
+        verifying = [
+            step
+            for step in steps
+            if re.search(r"promote\.py|release-files\.sh|tools/ci/bake\.sh push", step)
+        ]
+        if (
+            ("attestations", "read") not in job_permissions(block)
+            or not verifying
+            or not all("GH_TOKEN:" in step for step in verifying)
+        ):
+            problems.append(
+                f"{name}: job {job} verifies attestations and needs "
+                "attestations: read and GH_TOKEN."
+            )
     return problems
 
 
@@ -967,6 +1065,7 @@ def check_repository(root: Path) -> list[str]:
     problems.extend(check_static_gates(root))
     problems.extend(check_pin_drift(root))
     problems.extend(check_nightly_watchdog(root))
+    problems.extend(check_attestations(workflows))
     problems.extend(
         check_release((workflows / "release.yml").read_text(encoding="utf-8"))
     )

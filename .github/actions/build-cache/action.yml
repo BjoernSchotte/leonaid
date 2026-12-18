@@ -30,7 +30,10 @@ inputs:
 outputs:
   images:
     description: Space-separated <name>=<repository>@<digest> of the pushed images
-    value: ${{ steps.bake.outputs.images || steps.retry.outputs.images }}
+    value: ${{ steps.retry.outputs.images || steps.bake.outputs.images }}
+  attest:
+    description: Build job on main only; predicate JSON of the images this run built, for the attest job (empty if none)
+    value: ${{ steps.retry.outputs.attest || steps.bake.outputs.attest }}
 runs:
   using: composite
   steps:
@@ -95,6 +98,8 @@ runs:
         CACHE_REFRESH: ${{ inputs.refresh }}
         PUSH: ${{ inputs.push }}
         TARGETS: ${{ inputs.targets }}
+        # gh attestation verify: reuse only images main's Build job attested.
+        GH_TOKEN: ${{ github.token }}
       # One word per bake target.
       run: if [ "$PUSH" = true ]; then sh tools/ci/bake.sh push; else sh tools/ci/bake.sh warm $TARGETS; fi
     - name: Back off before retrying the image build
@@ -112,6 +117,8 @@ runs:
         CACHE_REFRESH: ${{ inputs.refresh }}
         PUSH: ${{ inputs.push }}
         TARGETS: ${{ inputs.targets }}
+        # gh attestation verify: reuse only images main's Build job attested.
+        GH_TOKEN: ${{ github.token }}
       run: if [ "$PUSH" = true ]; then sh tools/ci/bake.sh push; else sh tools/ci/bake.sh warm $TARGETS; fi
     - name: Require completed toolchain and image preparation
       if: always() && steps.bootstrap.outputs.directory != ''

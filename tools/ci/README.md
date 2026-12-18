@@ -259,7 +259,9 @@ merge changed once more, from the layer cache (before per-image keys,
 measured 2026-12-18: run 50256781194 built all seven for 348 s; the seven runs
 that reused the tree images took 65 to 99 s). Nothing in the images stamps
 the commit: the bake file's `REVISION` is only an OCI label of images
-actually built, and `build_images.py` never replaces an existing input tag.
+actually built, and `build_images.py` replaces an existing input tag only
+when its image carries no attestation of `main`'s Build job
+([trust](#trust-only-main-builds)).
 
 ## Job layout and runner budget
 
@@ -738,11 +740,12 @@ The Build job makes sure every image of `tools/release/docker-bake.hcl` (the
 one list of LeonAid images) exists as
 `ghcr.io/<owner>/leonaid/<name>:inputs-<hash>`, with provenance and SBOM
 attestations and the OCI labels (`revision` is the commit that built it; the
-CalVer exists only as the promoted tag). The tag is content-addressed and
-immutable (`tools/release/build_images.py`): an existing input tag is reused
-and never replaced, only missing images are built, pushed by digest and then
-tagged. Only `main` pushes `inputs-<hash>`; the release
-promotes these digests ([trust](#trust-only-main-builds)).
+CalVer exists only as the promoted tag). The tag is content-addressed
+(`tools/release/build_images.py`): an existing input tag whose image `main`'s
+Build job attested is reused and never replaced; only missing (or unattested)
+images are built, pushed by digest and then tagged. Only `main` pushes and
+attests `inputs-<hash>`; edge and the release promote only attested digests
+([trust](#trust-only-main-builds)).
 
 ### Image keys
 
@@ -791,9 +794,69 @@ resolve only `inputs-<hash>`. Trade-off: the release no longer promotes the
 very digests the pull request tested but those `main` built from the merged
 code with the same inputs, and the Build job of a push to `main` builds the
 changed images once more (layer cache from `main`; about one to three
-minutes for one or two images, so edge is published that much later). In
-return no pull request, fork or same-repository, can influence what `main`
-and production run.
+minutes for one or two images, so edge is published that much later).
+
+The tag name alone is no proof: pull request builds hold `packages: write`
+(they push their own images), so a same-repository pull request with a
+changed build script could still push `inputs-<hash>` itself. Therefore
+only images with provenance are trusted (`tools/release/provenance.py`):
+
+- The `ci.yml` job `attest` runs only on `main` (push, nightly, dispatch;
+  the trusted path of `bake.sh`) after the Build job and is the only job with
+  `id-token: write` and `attestations: write`. It signs one GitHub artifact
+  attestation (Sigstore, `actions/attest` pinned by SHA) for the images the
+  Build job built in this run: subjects `<repository>@<digest>`, predicate
+  type `https://leonaid.org/attestations/image-inputs/v1`, predicate
+  `{commit, images: [{name, repository, digest, key}]}` (the Build job's
+  output `attest`, written by `build_images.py --attest`). The certificate
+  names the workflow file and the git ref of the run; a pull request run
+  signs as `refs/pull/<n>/merge` and cannot obtain a certificate for
+  `refs/heads/main`.
+- A digest counts as main's only if `gh attestation verify
+  oci://<repository>@<digest> --repo <owner>/<repo> --signer-workflow
+  <owner>/<repo>/.github/workflows/ci.yml --source-ref refs/heads/main
+  --deny-self-hosted-runners --predicate-type <type>` succeeds and the
+  predicate names the same repository, digest and input key. The key check
+  stops a pull request from retagging an older genuine `main` image under a
+  newer key (a downgrade). By hand:
+  `GITHUB_REPOSITORY=<owner>/<repo> python3 tools/release/provenance.py verify <repository>@<digest> <key>`.
+- `build_images.py` reuses an `inputs-<hash>` image only if it verifies.
+  On `main` it otherwise rebuilds the image and points the tag at its own
+  build (warning annotation "Unattested image"): an attested image wins over
+  the first push. A concurrent `main` run's attested tag stays. Pull request
+  builds read `inputs-<hash>` only if it verifies, else their own
+  `branch-inputs-<hash>`; they never write `inputs-<hash>`.
+- `promote.py` verifies every digest before anything else and refuses the
+  whole promotion if one fails: edge (`release-files.sh --move`) and
+  `release.yml` (`--resolve`, before the scan record is reused or the scan
+  runs, and again in the promotion, which also requires the scanned digests
+  with `--expect`). Order in a release: verify, reuse the scan record or
+  scan, verify and promote.
+- Jobs that verify hold `attestations: read` and pass `GH_TOKEN`; gh reads
+  the manifest with the job's registry login.
+  `tools/ci/workflow_contract.py` enforces the job, its condition and
+  permissions, the pinned action, the predicate type and the verifying
+  jobs' permissions.
+
+Guaranteed now: every digest `main` reuses, edge publishes and a release
+promotes was built by a run of `.github/workflows/ci.yml` on
+`refs/heads/main` on a GitHub-hosted runner, for exactly that image and
+input key. No pull request, fork or same-repository, can place an image
+there, nor retag an older `main` image under a new key. What the guarantee
+rests on: only commits that passed the required checks reach `main` (the
+ruleset), and `main`'s own build scripts are honest.
+
+Cost: the Build job verifies every reused image (about 1 to 3 s per image,
+the first alone, then in parallel); the attest job adds one short job
+(about 20 to 40 s with runner start) before edge on pushes that built an
+image; edge and the release verify seven digests each (a few seconds).
+Migration: images built before attestations have none. This change touches
+the build procedure (`build_images.py`, `promote.py`, `provenance.py`, the
+Build job), so every key changes and the first `main` build after the merge
+rebuilds and attests all seven images once (about five minutes); nothing
+older is promoted afterwards. Fix releases from `release/*` branches are not
+trusted (their dispatch signs another ref, and no ruleset protects those
+branches): a release promotes only images built on `main`.
 
 Layers come
 from a registry cache, `<name>:buildcache` (`mode=max`), which only runs on
@@ -830,8 +893,10 @@ replaces the assets of the GitHub pre-release `edge` (same file names as a
 release; a pre-release is never `releases/latest`). Staging installs it with
 `./leonaid upgrade --channel edge`. It runs only after a successful Build
 job, never in a cancelled run, and only while the commit is still the tip of
-`main` (one at a time; a rerun of an old run never moves edge backwards). It
-is outside the CI gate. The checks still run on `main` and stay visible (a
+`main` (one at a time; a rerun of an old run never moves edge backwards),
+after the job `attest` (or when it was skipped because the Build job built
+nothing), and promotes only attested digests ([trust](#trust-only-main-builds)).
+It is outside the CI gate. The checks still run on `main` and stay visible (a
 red run opens the watchdog issue); staging may therefore receive a build
 whose checks fail. A release does not trust edge: `./leonaid release` and
 `release.yml` both require a successful `CI gate` check run on the tagged

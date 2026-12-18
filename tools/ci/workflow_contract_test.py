@@ -16,14 +16,76 @@ from tools.ci import workflow_contract as contract  # noqa: E402
 
 CI_MUTATIONS = (
     (
-        "    name: Edge channel\n    needs: [build]\n",
-        "    name: Edge channel\n    needs: [build, gate]\n",
-        "ci.yml: edge must need only the Build job",
+        "    name: Edge channel\n    needs: [build, attest]\n",
+        "    name: Edge channel\n    needs: [build, attest, gate]\n",
+        "ci.yml: edge must need only the Build and attest jobs",
     ),
     (
-        "github.ref == 'refs/heads/main' && needs.build.result == 'success' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n",
-        "github.ref == 'refs/heads/main' }}\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n",
+        "    name: Edge channel\n    needs: [build, attest]\n",
+        "    name: Edge channel\n    needs: [build]\n",
+        "ci.yml: edge must need only the Build and attest jobs",
+    ),
+    (
+        "github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.attest",
+        "github.ref == 'refs/heads/main' && (needs.attest",
         "ci.yml: edge must run only with needs.build.result == 'success'",
+    ),
+    (
+        " && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}",
+        " }}",
+        "ci.yml: edge must run only with (needs.attest.result",
+    ),
+    # Signing: only the attest job, only on main, only the Build job's predicate.
+    (
+        "    permissions:\n      attestations: read\n      contents: read\n      packages: write\n",
+        "    permissions:\n      attestations: write\n      contents: read\n      packages: write\n",
+        "ci.yml: job build must not hold",
+    ),
+    (
+        "    permissions:\n      attestations: read\n      contents: read\n      packages: write\n",
+        "    permissions:\n      attestations: read\n      contents: read\n      id-token: write\n      packages: write\n",
+        "ci.yml: job build must not hold",
+    ),
+    (
+        "    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.attest != ''\n",
+        "    if: needs.build.outputs.attest != ''\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.attest != ''\n",
+        "    if: ${{ always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2\n",
+        "        uses: actions/attest@v4\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "          predicate-type: https://leonaid.org/attestations/image-inputs/v1\n",
+        "          predicate-type: https://slsa.dev/provenance/v1\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "      attest: ${{ steps.images.outputs.attest }}\n",
+        "",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "    permissions:\n      attestations: write\n      id-token: write\n",
+        "    permissions:\n      attestations: write\n      contents: write\n      id-token: write\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    # Verifying jobs need the read permission and a token for gh.
+    (
+        "    permissions:\n      attestations: read\n      contents: write\n      packages: write\n",
+        "    permissions:\n      contents: write\n      packages: write\n",
+        "ci.yml: job edge verifies attestations",
+    ),
+    (
+        "          # gh attestation verify of every digest before any tag moves.\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n",
+        "",
+        "ci.yml: job edge verifies attestations",
     ),
     (
         "    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result",
@@ -313,6 +375,24 @@ CI_MUTATIONS = (
 OTHER_MUTATIONS = (
     (
         "release.yml",
+        "      attestations: read\n",
+        "",
+        "release.yml: job release verifies attestations",
+    ),
+    (
+        "release.yml",
+        "      attestations: read\n",
+        "      attestations: write\n",
+        "release.yml: job release must not hold attestations: write",
+    ),
+    (
+        "docs.yml",
+        "      id-token: write\n",
+        "      id-token: write\n      attestations: write\n",
+        "docs.yml: job deploy must not hold attestations: write",
+    ),
+    (
+        "release.yml",
         "      checks: read\n",
         "",
         "release.yml: the release must require a successful CI gate",
@@ -460,6 +540,12 @@ OTHER_MUTATIONS = (
 )
 
 ACTION_MUTATIONS = (
+    (
+        ".github/actions/build-cache/action.yml",
+        "        GH_TOKEN: ${{ github.token }}\n",
+        "",
+        "ci.yml: job build verifies attestations",
+    ),
     (
         "tools/ci/lint-types.sh",
         "  python /workspace/tools/ci/axe_helper.py /workspace\n",
