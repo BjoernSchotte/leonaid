@@ -17,6 +17,26 @@ env_file=${LEONAID_ENV_FILE:-"$root/.env.local"}
 topology=${LEONAID_BACKUP_TOPOLOGY:-legacy}
 case "$topology" in legacy|emdash) ;; *) echo "backup: ERROR: unknown topology" >&2; exit 1 ;; esac
 manifest_output=${LEONAID_BACKUP_MANIFEST_OUTPUT:-}
+# The nightly backup reads every pack back (check --read-data) and prunes old
+# snapshots. ./leonaid upgrade sets both to false: its recovery point gets a
+# structural check only, so the downtime stays short; the next nightly run
+# reads the data and applies the retention. The upgrade also tags its
+# snapshot pre-upgrade: the retention keeps the newest three of those (and
+# all of the last 30 days) whatever the daily/weekly rules say, so the
+# recovery point of a failed upgrade is never pruned.
+read_data=${LEONAID_BACKUP_READ_DATA:-true}
+prune=${LEONAID_BACKUP_PRUNE:-true}
+pre_upgrade=${LEONAID_BACKUP_PRE_UPGRADE:-false}
+for flag in "$read_data" "$prune" "$pre_upgrade"; do
+  case "$flag" in
+    true|false) ;;
+    *) echo "backup: ERROR: LEONAID_BACKUP_READ_DATA, LEONAID_BACKUP_PRUNE and LEONAID_BACKUP_PRE_UPGRADE must be true or false" >&2; exit 1 ;;
+  esac
+done
+snapshot_tag=
+if [ "$pre_upgrade" = true ]; then
+  snapshot_tag=pre-upgrade
+fi
 manifest_output_tmp=
 stage=$(mktemp -d)
 writers_stopped=false
@@ -308,16 +328,31 @@ restic_run backup \
   --host "$project" \
   --tag "leonaid-$project" \
   --tag poc112 \
+  ${snapshot_tag:+--tag "$snapshot_tag"} \
   -- /input
-restic_run forget \
-  --host "$project" \
-  --tag "leonaid-$project" \
-  --keep-daily 7 \
-  --keep-weekly 5 \
-  --keep-monthly 12 \
-  --keep-yearly 3 \
-  --prune
-restic_run check --read-data
+if [ "$prune" = true ]; then
+  # Recovery points of upgrades first (no prune yet), then the daily rules,
+  # which keep every pre-upgrade snapshot still left, and prune.
+  restic_run forget \
+    --host "$project" \
+    --tag "leonaid-$project,pre-upgrade" \
+    --keep-last 3 \
+    --keep-within 30d
+  restic_run forget \
+    --host "$project" \
+    --tag "leonaid-$project" \
+    --keep-tag pre-upgrade \
+    --keep-daily 7 \
+    --keep-weekly 5 \
+    --keep-monthly 12 \
+    --keep-yearly 3 \
+    --prune
+fi
+if [ "$read_data" = true ]; then
+  restic_run check --read-data
+else
+  restic_run check
+fi
 if [ -n "$manifest_output" ]; then
   umask 077
   cp "$stage/manifest.json" "$manifest_output_tmp"

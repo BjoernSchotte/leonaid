@@ -39,6 +39,9 @@ restore_admin_port=$6
 export LEONAID_PILOT_TEST_HTTP_PORT="$http_port"
 export LEONAID_PILOT_TEST_HTTPS_PORT="$https_port"
 workspace=$(mktemp -d)
+# backup, upgrade and restore share one lock (default /var/lib/leonaid).
+LEONAID_STACK_LOCK="$workspace/stack.lock"
+export LEONAID_STACK_LOCK
 manifest_proof_directory=$(mktemp -d)
 config="$workspace/compose.json"
 env_file="$workspace/production.env"
@@ -937,7 +940,11 @@ upgrade_operator() {
       --backup-manifest "$backup_manifest" \
       --release-manifest "$release_manifest" \
       --password-file "$restic_password_file" \
-      --credentials-file "$backup_credentials_file"
+      --credentials-file "$backup_credentials_file" "$@"
+}
+upgrade_durations() {
+  printf '%s\n' "$1" | sed -n '/upgrade: durations (seconds):/,/^upgrade:   total /p' |
+    sed "s/^/pilot-deployment-test: $2: /"
 }
 # A schema the release does not know (an installation newer than the release,
 # or a skipped release) stops the upgrade before the backup and the downtime.
@@ -967,6 +974,45 @@ if printf '%s' "$unknown_schema_output" | grep -Fq "maintenance"; then
   echo "pilot-deployment-test: ERROR: the refused upgrade touched maintenance mode" >&2
   exit 1
 fi
+# One operation at a time: an upgrade refuses while another holds the lock.
+: >>"$LEONAID_STACK_LOCK"
+exec 8<"$LEONAID_STACK_LOCK"
+flock -n 8
+set +e
+locked_output=$(upgrade_operator 2>&1)
+locked_status=$?
+set -e
+exec 8<&-
+[ "$locked_status" -eq 75 ] &&
+  printf '%s' "$locked_output" | grep -Fq "BLOCKED: another backup, upgrade or restore holds" || {
+  printf '%s\n' "$locked_output" | tail -n 20 >&2
+  echo "pilot-deployment-test: ERROR: an upgrade ran while the stack lock was held" >&2
+  exit 1
+}
+# A failed upgrade's marker stops every upgrade until the operator clears it.
+failed_marker="$(dirname -- "$backup_manifest")/upgrade-failed"
+echo "recovery manifest: /nonexistent/pre-upgrade.json" >"$failed_marker"
+set +e
+marker_output=$(upgrade_operator 2>&1)
+marker_status=$?
+set -e
+[ "$marker_status" -ne 0 ] &&
+  printf '%s' "$marker_output" | grep -Fq "upgrade: BLOCKED: an earlier upgrade failed" || {
+  printf '%s\n' "$marker_output" | tail -n 20 >&2
+  echo "pilot-deployment-test: ERROR: an upgrade ran over a failed one" >&2
+  exit 1
+}
+"$root/leonaid" upgrade --clear-failed --backup-manifest "$backup_manifest" \
+  --config /nonexistent-upgrade.env 2>/dev/null && {
+  echo "pilot-deployment-test: ERROR: a missing --config was accepted" >&2
+  exit 1
+}
+"$root/leonaid" upgrade --clear-failed --backup-manifest "$backup_manifest" |
+  grep -Fq "upgrade: OK: the failure marker is cleared"
+[ ! -e "$failed_marker" ] || {
+  echo "pilot-deployment-test: ERROR: --clear-failed left the marker" >&2
+  exit 1
+}
 upgrade_output=$(upgrade_operator 2>&1) || {
   printf '%s\n' "$upgrade_output" | tail -n 40 >&2
   echo "pilot-deployment-test: ERROR: the operator upgrade failed" >&2
@@ -986,6 +1032,40 @@ cmp -s "$recovery_manifest" "$backup_manifest" || {
   echo "pilot-deployment-test: ERROR: the kept recovery point differs from the upgrade backup" >&2
   exit 1
 }
+# The release brings the same Twenty and RustFS images: the change plan
+# leaves both running and unmigrated; Core migrates and every phase is timed.
+for expected in \
+  "upgrade: plan: twenty=unchanged rustfs=unchanged cms=absent" \
+  "upgrade: Twenty runs the release's images already: not stopped, not migrated" \
+  "maintenance: OK: writes blocked; stopped: worker" \
+  "upgrade: phase: pull" \
+  "upgrade:   total "; do
+  printf '%s\n' "$upgrade_output" | grep -Fq "$expected" || {
+    printf '%s\n' "$upgrade_output" | tail -n 40 >&2
+    echo "pilot-deployment-test: ERROR: the planned upgrade lacks: $expected" >&2
+    exit 1
+  }
+done
+upgrade_durations "$upgrade_output" planned
+# --full takes every step of the old path (Twenty stopped, started and
+# migrated, RustFS recreated) on the same installation.
+full_upgrade_output=$(upgrade_operator --full 2>&1) || {
+  printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
+  echo "pilot-deployment-test: ERROR: the full-path upgrade failed" >&2
+  exit 1
+}
+for expected in \
+  "upgrade: --full: every component is stopped, migrated and recreated" \
+  "upgrade: plan: twenty=changed rustfs=changed cms=absent" \
+  "maintenance: OK: writes blocked; stopped: worker twenty-worker twenty-server" \
+  "upgrade: OK: RustFS (changed), Twenty (changed) and Core are at the manifest target"; do
+  printf '%s\n' "$full_upgrade_output" | grep -Fq "$expected" || {
+    printf '%s\n' "$full_upgrade_output" | tail -n 40 >&2
+    echo "pilot-deployment-test: ERROR: the full-path upgrade lacks: $expected" >&2
+    exit 1
+  }
+done
+upgrade_durations "$full_upgrade_output" full
 cp "$backup_manifest" "$manifest_proof_directory/manifest.json"
 docker run --rm \
   --env "EXPECTED_PROJECT=$project" \

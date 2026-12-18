@@ -13,6 +13,19 @@ compose_overlay_secondary=${LEONAID_MAINTENANCE_COMPOSE_OVERLAY_SECONDARY:-}
 env_file=${LEONAID_ENV_FILE:-"$root/.env.local"}
 no_build=${LEONAID_MAINTENANCE_NO_BUILD:-false}
 state_volume="${project}_maintenance-state"
+# The writers that maintenance stops; ./leonaid upgrade keeps an unchanged
+# Twenty running and stops only the Core worker.
+services=${LEONAID_MAINTENANCE_SERVICES:-worker twenty-worker twenty-server}
+for service in $services; do
+  case "$service" in
+    worker|twenty-worker|twenty-server) ;;
+    *) echo "maintenance: ERROR: unknown maintenance service '$service'" >&2; exit 1 ;;
+  esac
+done
+case " $services " in
+  *" worker "*) ;;
+  *) echo "maintenance: ERROR: the Core worker must stop in maintenance" >&2; exit 1 ;;
+esac
 
 fail() {
   echo "maintenance: ERROR: $*" >&2
@@ -79,17 +92,20 @@ case "$action" in
       -v "$state_volume:/state" \
       "$ALPINE_IMAGE" \
       sh -eu -c 'printf "%s\n" "enabled" > /state/enabled'
-    compose stop worker twenty-worker twenty-server >/dev/null
-    echo "maintenance: OK: writes blocked; worker and Twenty stopped"
+    # shellcheck disable=SC2086 # one word per service
+    compose stop $services >/dev/null
+    echo "maintenance: OK: writes blocked; stopped: $services"
     ;;
   disable)
     volume_exists || fail "Maintenance volume is missing"
     if [ "$no_build" = "true" ]; then
+      # shellcheck disable=SC2086 # one word per service
       compose up --detach --no-build --pull missing --wait --wait-timeout 420 \
-        twenty-server twenty-worker worker >/dev/null
+        $services >/dev/null
     else
+      # shellcheck disable=SC2086 # one word per service
       compose up --detach --wait --wait-timeout 420 \
-        twenty-server twenty-worker worker >/dev/null
+        $services >/dev/null
     fi
     docker run --rm \
       -v "$state_volume:/state" \

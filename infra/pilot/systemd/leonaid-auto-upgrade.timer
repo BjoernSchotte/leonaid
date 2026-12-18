@@ -1,0 +1,15 @@
+# Staging follows main: every five minutes. systemd starts no second run
+# while one is active, and the service skips while the nightly backup runs.
+# No catch-up after downtime (Persistent=false); the next tick comes soon.
+[Unit]
+Description=LeonAid staging upgrade to main's edge build every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00
+RandomizedDelaySec=30s
+AccuracySec=30s
+Persistent=false
+Unit=leonaid-auto-upgrade.service
+
+[Install]
+WantedBy=timers.target

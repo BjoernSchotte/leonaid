@@ -22,5 +22,8 @@ Nice=10
 IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 TimeoutStartSec=4h
+# While an upgrade or restore holds the stack lock this run ends quietly;
+# the upgrade took its own backup.
+Environment=LEONAID_STACK_LOCK_BUSY=skip
 # $$ hands the variables to the shell unexpanded; they come from backup.env.
 ExecStart=/bin/sh -eu -c 'cd "$$LEONAID_CHECKOUT" && exec ./leonaid pilot-backup --env-file "$$LEONAID_ENV_FILE" --backup-manifest "$$LEONAID_BACKUP_MANIFEST" --password-file "$$LEONAID_RESTIC_PASSWORD_FILE" --credentials-file "$$LEONAID_BACKUP_CREDENTIALS_FILE"'

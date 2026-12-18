@@ -146,9 +146,15 @@ jobs:
             printf '%s\n\n' "$notes"
             echo "### Deploy"
             echo
-            echo "Copy \`release-images.env\` into the production env file and follow"
-            echo "the release runbook with \`release-manifest.json\`, or with"
-            echo "\`release-manifest-cms.json\` when campaign pages are enabled."
+            echo "Upgrade an installation with one command in its checkout; it"
+            echo "downloads and verifies these files, checks out the tag and writes"
+            echo "the image pins below into the env file:"
+            echo
+            echo '```sh'
+            echo "cd /opt/leonaid && ./leonaid upgrade $TAG"
+            echo '```'
+            echo
+            echo "Image pins (\`release-images.env\`):"
             echo
             echo '```'
             cat "$OUT/release-images.env"

@@ -35,8 +35,9 @@ infra/upgrade/maintenance.sh status
 The mode stores its state in its own Compose volume. FastAPI still answers
 read requests but rejects `POST`, `PUT`, `PATCH` and `DELETE` with
 `503 maintenance_mode` and `Retry-After`. The core worker, Twenty server and
-Twenty worker are stopped. Only when the dependencies are ready again does
-this command lift the write lock:
+Twenty worker are stopped (`LEONAID_MAINTENANCE_SERVICES`; `./leonaid upgrade`
+stops only the core worker when the release keeps Twenty's images). Only when
+the dependencies are ready again does this command lift the write lock:
 
 ```sh
 infra/upgrade/maintenance.sh disable

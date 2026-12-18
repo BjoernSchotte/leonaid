@@ -1,7 +1,31 @@
 # Release updates — updating a club installation safely
 
-Status: 2026-11-03. Specification for review. Nothing in this document is
-implemented. Implementation needs a separate go per part (§13).
+Status: 2026-11-03. Specification for review. Implementation needs a
+separate go per part (§13).
+
+Implemented since (2026-12-17, the operator part of §5.3/§5.4/§10.1 in the
+simplest form): `./leonaid upgrade VERSION` and `./leonaid upgrade --latest`
+download the release assets with `curl`, verify `SHA256SUMS` (no signature
+yet), check out the tag after verifying its commit and `exec` the new CLI
+(no `plan.json`: the new CLI starts the same command again and finds the
+verified assets). Paths come from `/etc/leonaid/upgrade.env`. The upgrade
+pulls all images before maintenance, logs every phase with a time stamp and
+skips the Twenty, RustFS and CMS steps whose images did not change
+(`tools/pilot_release/upgrade.py`). Deviation from §5.3 step 4: the env file
+keeps its image lines and `upgrade` rewrites them from `release-images.env`
+(old file kept 0600 next to the assets). A second `--env-file` would have to
+reach every reader of the env file (doctor, backup timer, maintenance, CMS
+migration, restore, systemd units); one file keeps all of them correct. The
+staging pull model is `infra/pilot/systemd/leonaid-auto-upgrade.timer`:
+`upgrade --channel edge` every five minutes follows the `edge` pre-release
+(build of the newest `main` commit) and is a no-op while that commit is
+installed. Safety rails (2026-12-18): the edge channel needs
+`LEONAID_UPGRADE_CHANNEL=edge` in `upgrade.env` and never goes back to an
+older commit; backup, upgrade and restore share one `flock`
+(`/var/lib/leonaid/stack.lock`); a failure after maintenance-on writes
+`upgrade-failed` next to the backup manifest and every upgrade refuses until
+`./leonaid upgrade --clear-failed`; the recovery point carries the restic tag
+`pre-upgrade`, which the nightly retention keeps.
 
 ## 1. Context and terms
 
