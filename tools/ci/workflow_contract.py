@@ -42,8 +42,8 @@ NO_EVIDENCE = {"select", "gate", "survey-gate", "golden-journey"}
 # matrix leg, and each summary cost a runner slot per run.
 REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
 # Not part of the CI gate: the gates themselves (survey-gate mirrors the
-# CI gate).
-OUTSIDE_GATE = {"gate", "api-gate", "survey-gate"}
+# CI gate) and the edge channel, which publishes after the Build job on main.
+OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "edge"}
 
 # Editor load race (PR #37) and Caddy body drain (PR #38) were only visible here.
 EMDASH_GROUPS = (
@@ -318,6 +318,16 @@ def check(path: Path) -> list[str]:
         problems.append(
             "ci.yml: only the Build job of runs on main may write the shared cache."
         )
+    for job in jobs_of(text):
+        block = job_block(text, job)
+        if (
+            job != "build"
+            and "uses: ./.github/actions/build-cache" in block
+            and "images: ${{ needs.build.outputs.images }}" not in block
+        ):
+            problems.append(
+                f"ci.yml: {job} must use the images the Build job pushed, not rebuild them."
+            )
     problems.extend(check_emdash(text))
     problems.extend(check_tiers(text, "ci.yml"))
     problems.extend(check_drafts(text, "ci.yml"))

@@ -26,6 +26,11 @@ CI_MUTATIONS = (
         "the required 'Survey gate' must mirror the CI gate",
     ),
     (
+        "        with:\n          images: ${{ needs.build.outputs.images }}\n",
+        "        with:\n",
+        "must use the images the Build job pushed",
+    ),
+    (
         "github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'true' || 'false'",
         "github.event_name != 'pull_request' && 'true' || 'false'",
         "only the Build job of runs on main may write the shared cache",
@@ -391,8 +396,8 @@ ACTION_MUTATIONS = (
     ),
     (
         ".github/actions/build-cache/action.yml",
-        "    - name: Retry layer import and image build\n      if: steps.bake.outcome == 'failure'\n",
-        "    - name: Retry layer import and image build\n      if: false\n",
+        "    - name: Retry the image build\n      id: retry\n      if: steps.bake.outcome == 'failure'\n",
+        "    - name: Retry the image build\n      id: retry\n      if: false\n",
         "must be retried once",
     ),
     (

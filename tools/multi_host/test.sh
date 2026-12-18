@@ -94,7 +94,8 @@ services:
 EOF
 owned=true
 # Mailpit and the worker deliver the real login mail of the magic-link proof.
-compose --profile dev-mail up --build --detach --wait --wait-timeout 420 \
+build_shared_images
+compose --profile dev-mail up --detach --wait --wait-timeout 420 \
   proxy worker mailpit
 
 # The proxy is healthy once `proxy` and `localhost` have certificates; the

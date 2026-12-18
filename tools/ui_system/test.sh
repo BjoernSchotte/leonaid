@@ -78,7 +78,8 @@ owned=true
 mkdir -p "$browser_results"
 chmod 700 "$browser_results"
 compose --profile '*' config --format json | python3 "$root/tools/testing/reserve_compose_networks.py" "$project" "$isolation_file"
-compose up --build --detach --wait --wait-timeout 420 proxy
+build_shared_images
+compose up --detach --wait --wait-timeout 420 proxy
 fi
 
 compose run --rm --no-deps \

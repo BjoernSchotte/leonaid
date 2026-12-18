@@ -1,15 +1,23 @@
 name: Release
 
 # Started by the annotated CalVer tag that ./leonaid release pushes, or by hand
-# on such a tag (./leonaid release resumes this way). Builds and pushes the seven
-# LeonAid images, pins them as <name>:<version>@<digest>, creates the release
-# manifest from the effective pilot Compose configuration and publishes the
-# GitHub release with these files attached.
+# on such a tag (./leonaid release resumes this way). Builds nothing: it
+# promotes the seven images CI built and tested for the tag's commit
+# (<image>:tree-<git tree>, pushed by ci.yml's Build job) to <image>:<version> by
+# digest, creates the release manifests from the effective pilot Compose
+# configuration (tools/release/release-files.sh) and publishes the GitHub
+# release with these files attached. A dispatch with dry-run checks the CI images of the
+# dispatched commit and builds the release files; it tags and publishes nothing.
 on:
   push:
     tags:
       - "v[0-9]*"
   workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Check this commit's CI images and build the release files; tag and publish nothing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,14 +28,15 @@ concurrency:
 
 jobs:
   release:
-    if: github.ref_type == 'tag'
+    if: github.ref_type == 'tag' || inputs.dry-run
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 30
     permissions:
       contents: write
       packages: write
     env:
       TAG: ${{ github.ref_name }}
+      DRY_RUN: ${{ inputs.dry-run && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,112 +47,53 @@ jobs:
       - name: Validate the CalVer tag
         run: |
           git fetch --force --tags origin
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]{4}\.(1[0-2]|[1-9])\.[1-9][0-9]*(\.[1-9][0-9]*)?$'; then
+          version=${TAG#v}
+          if [ "$DRY_RUN" = true ] && [ "$GITHUB_REF_TYPE" != tag ]; then
+            # A version no release ever has, so no published tag interferes.
+            version=9999.12.1
+          elif ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]{4}\.(1[0-2]|[1-9])\.[1-9][0-9]*(\.[1-9][0-9]*)?$'; then
             echo "::error::$TAG is not a CalVer release tag vYYYY.M.N[.P]"
             exit 1
-          fi
-          if [ "$(git cat-file -t "$TAG")" != tag ]; then
+          elif [ "$(git cat-file -t "$TAG")" != tag ]; then
             echo "::error::$TAG must be an annotated tag from ./leonaid release"
             exit 1
           fi
           owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
           {
-            echo "VERSION=${TAG#v}"
+            echo "VERSION=$version"
             echo "REGISTRY=ghcr.io/$owner/leonaid"
-            echo "REVISION=$(git rev-parse "$TAG^{commit}")"
+            echo "REVISION=$(git rev-parse 'HEAD^{commit}')"
             echo "OUT=$RUNNER_TEMP/release"
           } >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/release"
-
-      - uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e # v4.3.0
 
       - name: Log in to GitHub Container Registry
         env:
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
 
-      - name: Refuse to overwrite published images
+      # Every image of the bake file, as CI built and tested it for this
+      # commit: all resolved first, a version tag with another digest refuses
+      # the release, each promoted tag is read back; then both manifests from
+      # the effective pilot Compose configuration (the same script publishes
+      # the edge channel, ci.yml job edge).
+      - name: Promote the tested images and create the release files
         run: |
-          for name in core web pwa public proxy survey-validator campaign-site; do
-            if docker buildx imagetools inspect "$REGISTRY/$name:$VERSION" >/dev/null 2>&1; then
-              echo "::error::$REGISTRY/$name:$VERSION exists already; release tags and images are never replaced"
-              exit 1
-            fi
-          done
+          if [ "$DRY_RUN" = true ]; then set -- --dry-run; fi
+          sh tools/release/release-files.sh "$VERSION" "$VERSION" "$@"
 
-      - name: Build and push release images
-        run: >-
-          docker buildx bake
-          --file tools/release/docker-bake.hcl
-          --push
-          --metadata-file "$OUT/bake-metadata.json"
-
-      - name: Pin image references
+      - name: Show the dry-run release files
+        if: env.DRY_RUN == 'true'
         run: |
-          . infra/locks/images.env
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/release/release_assets.py images \
-            --metadata /out/bake-metadata.json \
-            --registry "$REGISTRY" --version "$VERSION" --commit "$REVISION" \
-            --output /out/release-images.env
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/release/release_assets.py render-env \
-            --template /workspace/infra/pilot/production.env.example \
-            --images /out/release-images.env \
-            --output /out/compose.env
-
-      - name: Create the release manifest
-        run: |
-          . infra/locks/images.env
-          docker compose \
-            --env-file "$OUT/compose.env" \
-            --file infra/compose/compose.yml \
-            --file infra/pilot/compose.yml \
-            config --format json > "$OUT/compose-config.json"
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -e PYTHONPATH=/workspace \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/pilot_release/manifest.py create \
-            --root /workspace \
-            --release-id "leonaid-$VERSION" \
-            --version "$VERSION" \
-            --git-commit "$REVISION" \
-            --deployment-mode production \
-            --compose-config /out/compose-config.json \
-            --output /out/release-manifest.json
-          # Installations with campaign pages (LEONAID_CMS_ENABLED=true) deploy
-          # with the CMS release contract (schema 2) of the same images.
-          docker compose \
-            --env-file "$OUT/compose.env" \
-            --file infra/compose/compose.yml \
-            --file infra/pilot/compose.yml \
-            --profile emdash \
-            config --format json > "$OUT/compose-config-cms.json"
-          docker run --rm --network none \
-            --user "$(id -u):$(id -g)" \
-            -e PYTHONPATH=/workspace \
-            -v "$PWD:/workspace:ro" -v "$OUT:/out" \
-            "$PYTHON_IMAGE" \
-            python /workspace/tools/pilot_release/manifest.py create \
-            --root /workspace \
-            --release-id "leonaid-$VERSION-cms" \
-            --version "$VERSION" \
-            --git-commit "$REVISION" \
-            --deployment-mode production \
-            --schema-version 2 \
-            --compose-config /out/compose-config-cms.json \
-            --output /out/release-manifest-cms.json
-          (cd "$OUT" && sha256sum release-images.env release-manifest.json release-manifest-cms.json > SHA256SUMS)
+          {
+            echo "### Release dry run of $REVISION (nothing tagged or published)"
+            echo '```'
+            cat "$OUT/release-images.env" "$OUT/SHA256SUMS"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Publish the GitHub release
+        if: env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

@@ -59,15 +59,20 @@ All paths relative to the repository root.
   `tools/release/release-lib.sh`) tags the next CalVer version after checking a
   clean tree, `HEAD == origin/main`, green CI and a `gh` login
   (`apps/docs/src/content/docs/en/ops/how-to/release-a-version.md`).
-- `.github/workflows/release.yml` builds the six LeonAid images (core, web,
-  pwa, public, proxy, survey-validator) with
-  `tools/release/docker-bake.hcl` (provenance and SBOM attestations), refuses
-  to overwrite an existing version, writes `release-images.env`
-  (`tools/release/release_assets.py`), renders `infra/pilot/production.env.example`
-  with these images, runs `docker compose config` and creates
-  `release-manifest.json` with `tools/pilot_release/manifest.py create`
-  (schema version 1). It attaches both files and `SHA256SUMS` to the GitHub
-  release. **Nothing is signed**; `SHA256SUMS` comes from the same place as the
+- `.github/workflows/release.yml` builds nothing. CI's Build job pushed the
+  seven LeonAid images of `tools/release/docker-bake.hcl` (core, web, pwa,
+  public, proxy, survey-validator, campaign-site; provenance and SBOM
+  attestations) once per git tree as `tree-<tree>` (never replaced), and CI
+  tested exactly these. The workflow
+  promotes them by digest to `<name>:<version>` (`tools/release/promote.py`:
+  all resolved first, no version tag moved to another digest, every tag read
+  back), writes `release-images.env`, renders
+  `infra/pilot/production.env.example` with these images
+  (`tools/release/release_assets.py`), runs `docker compose config` and
+  creates `release-manifest.json` (schema version 1) and
+  `release-manifest-cms.json` (schema version 2) with
+  `tools/pilot_release/manifest.py create`. It attaches these files and
+  `SHA256SUMS` to the GitHub release. **Nothing is signed**; `SHA256SUMS` comes from the same place as the
   files it hashes.
 - The manifest (`tools/pilot_release/manifest.py`) binds: git commit, the
   thirteen service images with tag and digest, every Alembic migration with

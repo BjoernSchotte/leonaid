@@ -35,7 +35,8 @@ compose config --format json | docker run --rm -i --network none "$NODE_IMAGE" \
   assert.deepEqual(Object.keys(services.api.depends_on??{}),[]);
   console.log("emdash-identity-profile: isolated API/SQL, no host ports");'
 compose up --detach --wait core-postgres
-compose up --no-deps --build --detach --wait api
+build_shared_images api
+compose up --no-deps --detach --wait api
 compose run --rm --user "$(id -u):$(id -g)" --no-deps --volume "$root:/repo:ro" \
   --env PYTHONPATH=/repo:/workspace/src --entrypoint python \
   api /repo/tools/seed/golden.py seed-core /repo/tests/fixtures/golden/v1

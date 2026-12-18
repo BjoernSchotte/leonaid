@@ -34,7 +34,8 @@ compose config --format json | docker run --rm -i --network none \
 compose up --detach --wait core-postgres rustfs
 compose run --rm --no-deps cms-db-operator
 compose run --rm --no-deps cms-storage-operator
-compose up --build --detach --wait campaign-site
+build_shared_images campaign-site
+compose up --detach --wait campaign-site
 compose exec -T campaign-site node -e 'require("node:assert/strict").notEqual(process.getuid(),0)'
 compose run --rm --no-deps cms-probe
 compose exec -T campaign-site node --input-type=module -e '

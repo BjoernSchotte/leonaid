@@ -81,7 +81,8 @@ existing=$(docker network ls -q --filter "label=com.docker.compose.project=$proj
 python3 "$root/tools/surveys/network_override.py" "$proof/compose.yml"
 owned=true
 compose --profile '*' config --format json | python3 "$root/tools/testing/reserve_compose_networks.py" "$project" "$proof/compose.yml"
-compose up --build --detach --wait --wait-timeout 420 proxy worker mailpit
+build_shared_images
+compose up --detach --wait --wait-timeout 420 proxy worker mailpit
 compose run --rm --no-deps --volume "$root:/repo:ro" --workdir /repo \
   --entrypoint alembic api upgrade head
 fi

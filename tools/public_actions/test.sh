@@ -73,7 +73,8 @@ existing=$(docker network ls -q --filter "label=com.docker.compose.project=$proj
 [ -z "$existing" ]
 python3 "$root/tools/surveys/network_override.py" "$isolation_file"
 owned=true
-compose up --build --detach --wait --wait-timeout 420 proxy
+build_shared_images
+compose up --detach --wait --wait-timeout 420 proxy
 
 fi
 

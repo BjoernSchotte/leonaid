@@ -3,7 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -13,24 +17,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 
+from tools.release import build_images, promote  # noqa: E402
 from tools.release.release_assets import (  # noqa: E402
     ReleaseAssetError,
-    image_environment,
     render_environment,
 )
 
 LIB = HERE / "release-lib.sh"
 SCRIPT = HERE / "release.sh"
 COMMIT = "a" * 40
-TARGETS = (
-    "core",
-    "web",
-    "pwa",
-    "public",
-    "proxy",
-    "survey-validator",
-    "campaign-site",
-)
+# The CI tag of the commit's git tree.
+SOURCE = "tree-" + "d" * 40
+REPOSITORY = "ghcr.io/bjoernschotte/leonaid"
+SOURCE_DIGEST = "sha256:" + "b" * 64
+OTHER_DIGEST = "sha256:" + "c" * 64
 
 
 def git(repository: Path, *arguments: str) -> str:
@@ -276,49 +276,300 @@ class ReleaseScriptTest(unittest.TestCase):
         self.assertFalse(marker.exists(), "the tag push already starts the workflow")
 
 
-class ReleaseAssetsTest(unittest.TestCase):
-    def metadata(self) -> dict[str, object]:
-        return {
-            target: {"containerimage.digest": "sha256:" + "b" * 64}
-            for target in TARGETS
-        }
+class FakeRegistry:
+    """Tags as a dict; tag() copies the digest a reference points at."""
 
-    def test_pins_every_image_with_tag_and_digest(self) -> None:
-        environment = image_environment(
-            self.metadata(),
-            registry="ghcr.io/bjoernschotte/leonaid",
-            version="2026.11.1",
+    def __init__(self, tags: dict[str, str]) -> None:
+        self.tags = dict(tags)
+        self.created: list[str] = []
+
+    def digest(self, reference: str) -> str | None:
+        if "@" in reference:
+            return reference.split("@", 1)[1]
+        return self.tags.get(reference)
+
+    def tag(self, source: str, target: str) -> None:
+        self.created.append(target)
+        self.tags[target] = source.split("@", 1)[1]
+
+
+def bake_print(names: tuple[str, ...]) -> dict[str, object]:
+    """The shape of `docker buildx bake --print` for the release file."""
+    return {
+        "group": {"default": {"targets": ["image"]}, "image": {"targets": list(names)}},
+        "target": {
+            name: {"tags": [f"{REPOSITORY}/{name}:{SOURCE}"]} for name in sorted(names)
+        },
+    }
+
+
+class PromoteTest(unittest.TestCase):
+    names = ("core", "survey-validator")
+
+    def images(self) -> dict[str, str]:
+        return promote.release_images(bake_print(self.names))
+
+    def pushed(self, **extra: str) -> FakeRegistry:
+        tags = {f"{REPOSITORY}/{name}:{SOURCE}": SOURCE_DIGEST for name in self.names}
+        return FakeRegistry({**tags, **extra})
+
+    def run_promote(self, registry: FakeRegistry, **options: object) -> dict[str, str]:
+        return promote.promote(
+            self.images(),
+            registry,
+            source=SOURCE,
             commit=COMMIT,
+            version="2026.11.1",
+            log=lambda _: None,
+            **options,  # type: ignore[arg-type]
+        )
+
+    def test_bake_file_is_the_image_list_and_the_template_has_every_key(self) -> None:
+        bake = (HERE / "docker-bake.hcl").read_text(encoding="utf-8")
+        match = re.search(r"name = \[([^\]]*)\]", bake)
+        assert match is not None
+        names = re.findall(r'"([a-z-]+)"', match.group(1))
+        self.assertIn("campaign-site", names)
+        template = (HERE.parents[1] / "infra/pilot/production.env.example").read_text(
+            encoding="utf-8"
+        )
+        for name in names:
+            with self.subTest(name=name):
+                self.assertRegex(template, rf"(?m)^{promote.variable(name)}=")
+        self.assertEqual(list(promote.release_images(bake_print(tuple(names)))), names)
+
+    def test_promotes_every_image_by_digest_and_pins_it(self) -> None:
+        registry = self.pushed()
+        environment = self.run_promote(registry)
+        self.assertEqual(
+            registry.created,
+            [f"{REPOSITORY}/{name}:2026.11.1" for name in self.names],
         )
         self.assertEqual(environment["LEONAID_SERVICE_VERSION"], "2026.11.1")
+        self.assertEqual(environment["LEONAID_RELEASE_COMMIT"], COMMIT)
         self.assertEqual(
             environment["LEONAID_SURVEY_VALIDATOR_IMAGE"],
-            "ghcr.io/bjoernschotte/leonaid/survey-validator:2026.11.1@sha256:"
-            + "b" * 64,
+            f"{REPOSITORY}/survey-validator:2026.11.1@{SOURCE_DIGEST}",
         )
 
-    def test_rejects_incomplete_or_malformed_input(self) -> None:
-        incomplete = self.metadata()
-        del incomplete["proxy"]
-        bad_digest = self.metadata()
-        bad_digest["web"] = {"containerimage.digest": "sha256:short"}
-        cases = [
-            (incomplete, "2026.11.1", COMMIT, "lacks targets: proxy"),
-            (bad_digest, "2026.11.1", COMMIT, "web: missing or invalid"),
-            (self.metadata(), "v2026.11.1", COMMIT, "not CalVer"),
-            (self.metadata(), "2026.13.1", COMMIT, "not CalVer"),
-            (self.metadata(), "2026.11.1", "abc", "40-character"),
-        ]
-        for metadata, version, commit, message in cases:
+    def test_dry_run_checks_everything_and_tags_nothing(self) -> None:
+        registry = self.pushed()
+        environment = self.run_promote(registry, dry_run=True)
+        self.assertEqual(registry.created, [])
+        self.assertIn("LEONAID_CORE_IMAGE", environment)
+
+    def test_missing_ci_images_fail_before_any_tag(self) -> None:
+        registry = self.pushed()
+        del registry.tags[f"{REPOSITORY}/survey-validator:{SOURCE}"]
+        with self.assertRaisesRegex(
+            ReleaseAssetError,
+            f"main's Build job has not pushed images for {COMMIT} "
+            f"\\(missing {SOURCE}: survey-validator",
+        ):
+            self.run_promote(registry)
+        self.assertEqual(registry.created, [])
+
+    def test_refuses_to_overwrite_and_resumes_the_same_digest(self) -> None:
+        registry = self.pushed(**{f"{REPOSITORY}/core:2026.11.1": OTHER_DIGEST})
+        with self.assertRaisesRegex(ReleaseAssetError, "never replaced"):
+            self.run_promote(registry)
+        self.assertEqual(registry.created, [])
+        # A rerun after a partial promotion only tags what is still missing.
+        registry = self.pushed(**{f"{REPOSITORY}/core:2026.11.1": SOURCE_DIGEST})
+        self.run_promote(registry)
+        self.assertEqual(registry.created, [f"{REPOSITORY}/survey-validator:2026.11.1"])
+
+    def test_edge_moves_the_main_tag_and_pins_it(self) -> None:
+        registry = self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST})
+        environment = promote.promote(
+            self.images(),
+            registry,
+            source=SOURCE,
+            commit=COMMIT,
+            version="edge-aaaaaaa",
+            tag="main",
+            move=True,
+            log=lambda _: None,
+        )
+        self.assertEqual(
+            registry.created, [f"{REPOSITORY}/{name}:main" for name in self.names]
+        )
+        self.assertEqual(environment["LEONAID_SERVICE_VERSION"], "edge-aaaaaaa")
+        self.assertEqual(
+            environment["LEONAID_CORE_IMAGE"], f"{REPOSITORY}/core:main@{SOURCE_DIGEST}"
+        )
+        # Without --move the moving tag is refused like a release tag.
+        with self.assertRaisesRegex(ReleaseAssetError, "never replaced"):
+            promote.promote(
+                self.images(),
+                self.pushed(**{f"{REPOSITORY}/core:main": OTHER_DIGEST}),
+                source=SOURCE,
+                commit=COMMIT,
+                version="edge-aaaaaaa",
+                tag="main",
+                log=lambda _: None,
+            )
+        with self.assertRaisesRegex(ReleaseAssetError, "not a version of commit"):
+            promote.promote(
+                self.images(),
+                self.pushed(),
+                source=SOURCE,
+                commit=COMMIT,
+                version="edge-bbbbbbb",
+            )
+
+    def test_a_tag_that_reads_back_differently_fails(self) -> None:
+        class Drifting(FakeRegistry):
+            def tag(self, source: str, target: str) -> None:
+                super().tag(source, target)
+                self.tags[target] = OTHER_DIGEST
+
+        registry = Drifting(self.pushed().tags)
+        with self.assertRaisesRegex(ReleaseAssetError, "reads back"):
+            self.run_promote(registry)
+
+    def test_rejects_malformed_version_or_commit(self) -> None:
+        for version, commit, message in (
+            ("v2026.11.1", COMMIT, "neither CalVer"),
+            ("2026.13.1", COMMIT, "neither CalVer"),
+            ("2026.11.1", "abc", "40-character"),
+        ):
             with self.subTest(message=message):
                 with self.assertRaisesRegex(ReleaseAssetError, message):
-                    image_environment(
-                        metadata,
-                        registry="ghcr.io/bjoernschotte/leonaid",
-                        version=version,
+                    promote.promote(
+                        self.images(),
+                        self.pushed(),
+                        source=SOURCE,
                         commit=commit,
+                        version=version,
                     )
 
+    def test_docker_registry_tells_missing_from_broken(self) -> None:
+        def runner(stdout: str, stderr: str, code: int) -> promote.Runner:
+            return lambda arguments: subprocess.CompletedProcess(
+                arguments, code, stdout, stderr
+            )
+
+        found = promote.DockerRegistry(
+            runner(json.dumps({"digest": SOURCE_DIGEST}), "", 0)
+        )
+        self.assertEqual(found.digest("x:1"), SOURCE_DIGEST)
+        missing = promote.DockerRegistry(runner("", "ERROR: x:1: not found", 1))
+        self.assertIsNone(missing.digest("x:1"))
+        broken = promote.DockerRegistry(runner("", "denied: unauthorized", 1))
+        with self.assertRaisesRegex(ReleaseAssetError, "cannot inspect"):
+            broken.digest("x:1")
+
+    def test_cli_writes_the_release_env(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            bake = Path(directory) / "bake.json"
+            bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
+            output = Path(directory) / "release-images.env"
+            arguments = [
+                "--bake",
+                str(bake),
+                "--source",
+                SOURCE,
+                "--commit",
+                COMMIT,
+                "--version",
+                "2026.11.1",
+                "--output",
+                str(output),
+            ]
+            self.assertEqual(promote.main(arguments, self.pushed()), 0)
+            self.assertIn(
+                f"LEONAID_CORE_IMAGE={REPOSITORY}/core:2026.11.1@{SOURCE_DIGEST}\n",
+                output.read_text(encoding="utf-8"),
+            )
+            empty = FakeRegistry({})
+            self.assertEqual(promote.main(arguments, empty), 1)
+
+
+class BuildImagesTest(unittest.TestCase):
+    names = ("core", "web", "proxy")
+
+    def images(self) -> dict[str, str]:
+        return promote.release_images(bake_print(self.names))
+
+    def builder(self, digest: str) -> tuple[list[list[str]], build_images.Builder]:
+        calls: list[list[str]] = []
+
+        def build(names: list[str]) -> dict[str, str]:
+            calls.append(names)
+            return {name: digest for name in names}
+
+        return calls, build
+
+    def test_reuses_existing_tree_tags_and_builds_only_the_missing(self) -> None:
+        registry = FakeRegistry({f"{REPOSITORY}/core:{SOURCE}": OTHER_DIGEST})
+        calls, build = self.builder(SOURCE_DIGEST)
+        digests = build_images.ensure(
+            self.images(), registry, SOURCE, build, log=lambda _: None
+        )
+        self.assertEqual(calls, [["web", "proxy"]])
+        self.assertEqual(
+            digests,
+            {"core": OTHER_DIGEST, "web": SOURCE_DIGEST, "proxy": SOURCE_DIGEST},
+        )
+        self.assertEqual(registry.tags[f"{REPOSITORY}/core:{SOURCE}"], OTHER_DIGEST)
+        # A second run of the same tree builds nothing.
+        calls, build = self.builder(SOURCE_DIGEST)
+        again = build_images.ensure(
+            self.images(), registry, SOURCE, build, log=lambda _: None
+        )
+        self.assertEqual((calls, again), ([], digests))
+
+    def test_a_tag_another_run_set_meanwhile_is_kept_and_used(self) -> None:
+        registry = FakeRegistry({})
+
+        def build(names: list[str]) -> dict[str, str]:
+            # A concurrent run tags web while this one builds.
+            registry.tags[f"{REPOSITORY}/web:{SOURCE}"] = OTHER_DIGEST
+            return {name: SOURCE_DIGEST for name in names}
+
+        digests = build_images.ensure(
+            self.images(), registry, SOURCE, build, log=lambda _: None
+        )
+        self.assertEqual(digests["web"], OTHER_DIGEST)
+        self.assertEqual(digests["core"], SOURCE_DIGEST)
+        self.assertNotIn(f"{REPOSITORY}/web:{SOURCE}", registry.created)
+
+    def test_cli_prints_the_images_and_requires_a_tree_tag(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            bake = Path(directory) / "bake.json"
+            bake.write_text(json.dumps(bake_print(self.names)), encoding="utf-8")
+            arguments = [
+                "--file",
+                "unused.hcl",
+                "--bake",
+                str(bake),
+                "--tag",
+                SOURCE,
+                "--metadata",
+                str(Path(directory) / "metadata.json"),
+            ]
+            _, build = self.builder(SOURCE_DIGEST)
+            output = io.StringIO()
+            with contextlib.redirect_stdout(output):
+                code = build_images.main(arguments, FakeRegistry({}), build)
+            self.assertEqual(code, 0)
+            self.assertEqual(
+                output.getvalue().split(),
+                [f"{name}={REPOSITORY}/{name}@{SOURCE_DIGEST}" for name in self.names],
+            )
+
+            def broken(names: list[str]) -> dict[str, str]:
+                return {}
+
+            self.assertEqual(build_images.main(arguments, FakeRegistry({}), broken), 1)
+            with self.assertRaises(SystemExit):
+                build_images.main(
+                    [*arguments[:5], "sha-x", *arguments[6:]], FakeRegistry({}), build
+                )
+
+
+class ReleaseAssetsTest(unittest.TestCase):
     def test_render_replaces_each_key_once_and_requires_all(self) -> None:
         template = "# comment\nA=old\nB=keep\n"
         self.assertEqual(
