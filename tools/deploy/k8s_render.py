@@ -708,7 +708,17 @@ class Renderer:
             spec["automountServiceAccountToken"] = True
         self.out.objects.append(self.job(job.name, service, spec, wave, job.hook))
 
-    def claims(self) -> list[JsonObject]:
+    def claims(self, waves: dict[str, int]) -> list[JsonObject]:
+        # A claim joins the wave of its first consumer: with a
+        # WaitForFirstConsumer storage class it stays Pending (Argo CD:
+        # Progressing) until a pod uses it, so an earlier wave would never
+        # become healthy.
+        first_use: dict[str, int] = {}
+        for name, service in self.services.items():
+            for volume in service.get("volumes") or []:
+                if volume.get("type") == "volume":
+                    claim = volume["source"]
+                    first_use[claim] = min(first_use.get(claim, waves[name]), waves[name])
         declared = set((self.config.get("volumes") or {}).keys())
         unknown = self.out.volumes - declared
         if unknown:
@@ -717,7 +727,7 @@ class Renderer:
             {
                 "apiVersion": "v1",
                 "kind": "PersistentVolumeClaim",
-                "metadata": metadata(claim, -1),
+                "metadata": metadata(claim, first_use[claim]),
                 "spec": {
                     "accessModes": ["ReadWriteOnce"],
                     "resources": {
@@ -798,7 +808,7 @@ class Renderer:
             self.extra_job(job, waves.get(job.name, last + 1))
         return [
             *self.network_policies(),
-            *self.claims(),
+            *self.claims(waves),
             *self.out.config_maps.values(),
             *self.out.objects,
         ]

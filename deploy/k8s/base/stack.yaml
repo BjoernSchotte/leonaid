@@ -551,7 +551,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "5"
     },
     "labels": {
       "app.kubernetes.io/name": "caddy-config",
@@ -576,7 +576,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "5"
     },
     "labels": {
       "app.kubernetes.io/name": "caddy-data",
@@ -601,7 +601,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "core-postgres-data",
@@ -626,7 +626,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "1"
     },
     "labels": {
       "app.kubernetes.io/name": "mailpit-data",
@@ -651,7 +651,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "3"
     },
     "labels": {
       "app.kubernetes.io/name": "maintenance-state",
@@ -676,7 +676,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "rustfs-data",
@@ -701,7 +701,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "staging-mail-tls",
@@ -726,7 +726,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "survey-erasure-archive",
@@ -751,7 +751,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "twenty-postgres-data",
@@ -776,7 +776,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "0"
     },
     "labels": {
       "app.kubernetes.io/name": "twenty-redis-data",
@@ -801,7 +801,7 @@
   "kind": "PersistentVolumeClaim",
   "metadata": {
     "annotations": {
-      "argocd.argoproj.io/sync-wave": "-1"
+      "argocd.argoproj.io/sync-wave": "1"
     },
     "labels": {
       "app.kubernetes.io/name": "twenty-server-data",
