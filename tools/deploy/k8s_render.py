@@ -283,15 +283,25 @@ def security_context(service: JsonObject) -> JsonObject:
     return context
 
 
-def probe(service: JsonObject, env: EnvBuilder) -> JsonObject | None:
+def probe_text(value: str) -> str:
+    """A healthcheck word as exec probe text: Kubernetes expands no $(VAR)
+    there, so a secret sentinel cannot work and Compose's $$ is a plain $."""
+    if SENTINEL.search(value):
+        raise RenderError(
+            f"healthcheck {value!r} uses a secret: exec probes expand no variables"
+        )
+    return value.replace("$$", "$")
+
+
+def probe(service: JsonObject) -> JsonObject | None:
     check = service.get("healthcheck")
     if not check or check.get("disable") or not check.get("test"):
         return None
     test = list(check["test"])
     if test[0] == "CMD":
-        command = [env.text(part) for part in test[1:]]
+        command = [probe_text(part) for part in test[1:]]
     elif test[0] == "CMD-SHELL":
-        command = ["/bin/sh", "-c", env.text(" ".join(test[1:]))]
+        command = ["/bin/sh", "-c", probe_text(" ".join(test[1:]))]
     elif test[0] == "NONE":
         return None
     else:
@@ -508,7 +518,7 @@ class Renderer:
             container["args"] = [env.text(part) for part in service["command"]]
         if service.get("working_dir"):
             container["workingDir"] = service["working_dir"]
-        check = probe(service, env)
+        check = probe(service)
         if check:
             container["readinessProbe"] = check
         context = security_context(service)

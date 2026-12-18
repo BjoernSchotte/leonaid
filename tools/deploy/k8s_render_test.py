@@ -272,6 +272,19 @@ class RendererTest(unittest.TestCase):
             )
         with self.assertRaisesRegex(k8s_render.RenderError, "unknown duration"):
             k8s_render.duration_seconds("5 minutes", 0)
+        with self.assertRaisesRegex(k8s_render.RenderError, "exec probes expand"):
+            k8s_render.probe(
+                {"healthcheck": {"test": ["CMD-SHELL", "check __ENV_TOKEN__"]}}
+            )
+
+    def test_probes_keep_shell_text_literal(self) -> None:
+        check = k8s_render.probe(
+            {"healthcheck": {"test": ["CMD-SHELL", "test $$(cat /x) = ok"]}}
+        )
+        assert check is not None
+        self.assertEqual(
+            check["exec"]["command"], ["/bin/sh", "-c", "test $(cat /x) = ok"]
+        )
 
 
 class EdgeReleaseTest(unittest.TestCase):
