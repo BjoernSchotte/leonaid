@@ -20,8 +20,12 @@ ACTION = "267b6a5e-c820-475c-969d-ea7c253f417e"
 
 def page(files: dict[str, bytes]) -> dict[str, Any]:
     media = [
-        {"id": f"01M7GMYJMFPWNKNT8WGRRXK1{index:02d}", "storage_key": key,
-         "author_id": "prod-user", "mime_type": "image/png"}
+        {
+            "id": f"01M7GMYJMFPWNKNT8WGRRXK1{index:02d}",
+            "storage_key": key,
+            "author_id": "prod-user",
+            "mime_type": "image/png",
+        }
         for index, key in enumerate(sorted(files))
     ]
     return {
@@ -85,8 +89,12 @@ class PackTest(unittest.TestCase):
     def test_sha_is_of_the_whole_file(self) -> None:
         files = {"a.png": b"abc" * 400000}
         text = seed.pack(page(files), files)["edge-campaign.yaml"]
-        manifest = json.loads(json.loads(text.split("\n", 1)[1])["data"]["manifest.json"])
-        self.assertEqual(manifest["a.png"]["sha256"], hashlib.sha256(files["a.png"]).hexdigest())
+        manifest = json.loads(
+            json.loads(text.split("\n", 1)[1])["data"]["manifest.json"]
+        )
+        self.assertEqual(
+            manifest["a.png"]["sha256"], hashlib.sha256(files["a.png"]).hexdigest()
+        )
 
 
 class ExportTest(unittest.TestCase):

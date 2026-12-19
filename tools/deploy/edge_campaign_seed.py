@@ -152,7 +152,9 @@ def pack(page: dict[str, Any], files: dict[str, bytes]) -> dict[str, str]:
         )
     }
     for name, contents in zip(MEDIA_CONFIG_MAPS, bins):
-        binary = {key: base64.b64encode(value).decode() for key, value in contents.items()}
+        binary = {
+            key: base64.b64encode(value).decode() for key, value in contents.items()
+        }
         result[f"edge-campaign-media-{name.rsplit('-', 1)[1]}.yaml"] = config_map(
             name, comment, binaryData=binary
         )

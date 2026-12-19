@@ -269,7 +269,12 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
             JobStep(
                 "cms-content",
                 "api",
-                ("python", "/repo/tools/deploy/edge_campaign_seed.py", "import", "/campaign"),
+                (
+                    "python",
+                    "/repo/tools/deploy/edge_campaign_seed.py",
+                    "import",
+                    "/campaign",
+                ),
                 env=(
                     ("CMS_POSTGRES_PASSWORD", "__ENV_CMS_POSTGRES_PASSWORD__"),
                     ("CMS_S3_SECRET_ACCESS_KEY", "__ENV_CMS_S3_SECRET_ACCESS_KEY__"),

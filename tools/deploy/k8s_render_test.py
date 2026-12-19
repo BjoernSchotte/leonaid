@@ -388,7 +388,14 @@ class CmsJobsTest(unittest.TestCase):
         spec = job["spec"]["template"]["spec"]
         self.assertEqual(
             [c["name"] for c in spec["initContainers"]],
-            ["checkout", "prepare", "cms-arm", "cms-setup", "cms-install", "cms-content"],
+            [
+                "checkout",
+                "prepare",
+                "cms-arm",
+                "cms-setup",
+                "cms-install",
+                "cms-content",
+            ],
         )
         self.assertEqual(spec["containers"][0]["name"], "post-sync")
         labels = job["spec"]["template"]["metadata"]["labels"]
@@ -397,7 +404,9 @@ class CmsJobsTest(unittest.TestCase):
         self.assertEqual(labels.get("leonaid.org/net-cms-data"), "true")
         for container in spec["initContainers"][1:] + spec["containers"]:
             mounts = {m["mountPath"] for m in container["volumeMounts"]}
-            self.assertTrue({"/repo", "/work", "/campaign"} <= mounts, container["name"])
+            self.assertTrue(
+                {"/repo", "/work", "/campaign"} <= mounts, container["name"]
+            )
         campaign = next(v for v in spec["volumes"] if v["name"] == "campaign-seed")
         sources = campaign["projected"]["sources"]
         self.assertEqual(len(sources), 17)
