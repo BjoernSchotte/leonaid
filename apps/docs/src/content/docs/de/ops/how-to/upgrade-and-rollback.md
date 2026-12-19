@@ -204,7 +204,7 @@ nimmt den Build des neuesten `main`-Commits (das Pre-Release `edge`, Version
 `edge-<shortsha>`) und checkt diesen Commit aus, der auf `main` liegen und
 vom installierten Commit abstammen muss (kein Downgrade). Er verweigert den
 Lauf, solange `/etc/leonaid/upgrade.env` nicht `LEONAID_UPGRADE_CHANNEL=edge`
-enthält; das setzt nur ein Staging-Host. Produktion bleibt bei expliziten
+enthält; das setzt nur die Upgrade-Probe in der CI. Produktion bleibt bei expliziten
 Versionen. Die Langform mit `--release-manifest`
 funktioniert weiter für einen Checkout, den du selbst umgeschaltet hast:
 Übernimm dann zuerst die Pin-Zeilen aus `release-images.env` in die
@@ -228,15 +228,13 @@ git fetch --force --tags && git checkout v2026.12.5
 ./leonaid upgrade v2026.12.5
 ```
 
-Staging ist freiwillig. Für einen Probelauf spielst du die letzte
-Produktionssicherung mit `./leonaid pilot-restore` auf dem Staging-Host ein,
-führst dort dasselbe `upgrade` aus und prüfst die Oberfläche. Eine
-Staging-Installation wartet auf keine Entscheidung im Register.
+Staging ist Edge auf Kubernetes (nächster Abschnitt): jeder `main`-Build,
+für Rückmeldung und Tests. Das Upgrade vom vorigen Release probt die CI,
+bevor es ein Release gibt (Job `Upgrade rehearsal`).
 
 ## Edge auf Kubernetes
 
-Edge kann statt auf einem Staging-Host auch auf einem Kubernetes-Cluster
-unter Argo CD laufen. Der CI-Job `edge` schreibt dann die Digests jedes Builds
+Edge läuft auf einem Kubernetes-Cluster unter Argo CD. Der CI-Job `edge` schreibt dann die Digests jedes Builds
 in den Branch `deploy/edge`, und Argo CD rollt `deploy/k8s/overlays/edge`
 dieses Branches aus. Die Manifeste entstehen aus denselben Compose-Dateien wie
 Staging und Produktion (`sh tools/deploy/render.sh`; CI schlägt fehl, wenn sie
@@ -246,9 +244,11 @@ dieser Admin die EmDash-Einrichtung ab (Anmeldecode aus dem Edge-Mailpit),
 installiert das Kampagnen-Schema und prüft Edge über den Proxy. Ein Release
 mit neuen EmDash-Migrationen spielt sie bei geschlossenem CMS-Traffic ein,
 bevor der CMS neu startet. Edge-Daten sind
-wegwerfbar: kein Backup, kein Wartungsmodus. Ein Compose-Host mit
-`LEONAID_UPGRADE_CHANNEL=stable` probt weiter das Produktions-Upgrade jedes
-Releases.
+wegwerfbar: kein Backup, kein Wartungsmodus. Das Produktions-Upgrade selbst
+probt die CI: Bei jedem Push auf `main` installiert der Job `Upgrade
+rehearsal` das neueste Release auf einem frischen Runner, legt eine Aktion an
+und führt `./leonaid upgrade --channel edge` auf diesen Build aus. Ein
+Release braucht ihn grün auf seinem Commit.
 
 Edge startet ohne Aktion. Um mit der Konfiguration einer echten Aktion zu
 testen, exportierst du sie auf der Quellinstallation (nur lesend; nur
@@ -274,53 +274,6 @@ CMS-Einrichtung lädt der Sync die Bilder in den Edge-Bucket, legt die Seite
 an, solange Edge keine hat, und schaltet für den Alias der Aktion die
 Kampagnenseite ein, wie die Quellinstallation es hat.
 
-## Staging: automatisch aktualisieren
-
-Ein Staging-Host kann sich selbst aktualisieren, wie ein Image-Updater:
-`leonaid-auto-upgrade.timer` führt jede Minute `./leonaid upgrade --follow`
-aus, und `LEONAID_UPGRADE_CHANNEL` in `/etc/leonaid/upgrade.env` sagt, wem er
-folgt. Ohne diese Zeile tut die Unit nichts.
-
-- `edge` folgt `main` (wie `--channel edge`). Edge erscheint etwa zwei
-  Minuten nach jedem Push auf `main`, bevor die Prüfungen dieses Pushs fertig
-  sind; Staging ist also eine Frühwarnung, kein geprüfter Build.
-- `stable` folgt den Releases (wie `--latest`). So arbeitet der Host, der
-  Releases probt, wenn Edge auf einem Kubernetes-Cluster läuft (siehe unten):
-  Jedes neue Release durchläuft dort zuerst genau das Produktions-Upgrade.
-  Ein Host, der vorher Edge gefolgt ist, läuft auf einem neueren `main`-Commit
-  als das neueste Release: Er wartet auf das nächste Release, statt
-  zurückzugehen.
-
-Ist der neueste Build schon installiert, fragt der Lauf GitHub über eine
-Release-Download-URL oder die Weiterleitung `releases/latest`, nie über die
-GitHub-REST-API mit ihrer Grenze von 60 Anfragen pro Stunde ohne Token. Er
-schreibt eine Zeile ins Journal und endet nach wenigen Sekunden. systemd
-startet keinen zweiten Lauf, solange einer aktiv ist, und solange ein Backup,
-Restore oder Upgrade von Hand die Sperre hält, entfällt der Lauf mit einer
-Zeile. Die Unit schreibt ihre Ausgabe mit `notice` und lässt die Start- und
-Stoppzeilen von systemd weg (`SyslogLevel=notice`, `LogLevelMax=notice`);
-Fehler bleiben im Journal. Nach einer Änderung der Unit-Dateien `systemctl
-daemon-reload && systemctl restart leonaid-auto-upgrade.timer` ausführen. Ein
-Fehler lässt den Wartungsmodus an, wie ein gescheitertes Upgrade von Hand,
-und jeder spätere Lauf verweigert, bis du den Fehler quittierst (siehe
-„Rollback“); das Journal (`journalctl -u leonaid-auto-upgrade`) nennt den
-Restore-Befehl. Aktiviere den
-Timer nie auf einem Produktionshost.
-
-Auf dem Staging-Host als root:
-
-```sh
-cp /opt/leonaid/infra/pilot/systemd/leonaid-auto-upgrade.* /etc/systemd/system/
-install -o leonaid -g leonaid -m 0600 \
-  /opt/leonaid/infra/pilot/systemd/upgrade.env.example /etc/leonaid/upgrade.env
-# in /etc/leonaid/upgrade.env: LEONAID_ENV_FILE auf die Staging-Umgebungsdatei
-# setzen (z. B. /etc/leonaid/staging.env) und LEONAID_UPGRADE_CHANNEL=edge ergänzen
-systemctl daemon-reload && systemctl enable --now leonaid-auto-upgrade.timer
-```
-
-Das Konto `leonaid` muss `/opt/leonaid` und `/var/lib/leonaid/releases`
-besitzen, GitHub erreichen und Docker benutzen dürfen.
-
 ## Rollback
 
 Scheitert ein Upgrade nach dem Backup, bleibt der Wartungsmodus an, und der
@@ -338,23 +291,22 @@ Markierung nennt `recovery manifest: none`; nach `--clear-failed` setzt
 dasselbe Upgrade im Wartungsmodus fort und erstellt zuerst einen neuen
 Recovery Point. Der Befehl schreibt dieselben zwei Angaben
 außerdem nach `/var/lib/leonaid/evidence/upgrade-failed` (neben das
-Backup-Manifest). Solange diese Datei existiert, verweigert jedes Upgrade,
-auch der Staging-Timer; so läuft kein Upgrade immer wieder über eine kaputte
-Installation.
+Backup-Manifest). Solange diese Datei existiert, verweigert jedes Upgrade;
+so läuft kein Upgrade immer wieder über eine kaputte Installation.
 
 Um vorwärts zu gehen, behebe die Ursache (zum Beispiel mit einem korrigierten
 Build), quittiere dann den Fehler und führe das Upgrade erneut aus:
 
 ```sh
 ./leonaid upgrade --clear-failed
-./leonaid upgrade v2026.12.6        # auf Staging: --channel edge
+./leonaid upgrade v2026.12.6
 ```
 
 `--clear-failed` entfernt die Markierung und schreibt die Fortsetzungsnotiz
 `/var/lib/leonaid/evidence/upgrade-resume` mit dem Recovery-Manifest des
 gescheiterten Versuchs. Fehlt die Markierung, ist aber der Wartungsmodus an,
 nimmt er das neueste `….pre-upgrade-*.json`. Bei eingeschaltetem
-Wartungsmodus läuft ein Upgrade nur mit dieser Notiz, auch der Staging-Timer.
+Wartungsmodus läuft ein Upgrade nur mit dieser Notiz.
 Es setzt fort: Der Wartungsmodus bleibt an, es entsteht kein neues Backup
 (die Datenbank ist schon über den Recovery Point hinaus), und Migrationen,
 Deploy und Healthcheck laufen erneut. Jede Fehlermeldung nennt den

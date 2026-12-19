@@ -21,8 +21,8 @@ any of the decisions due in `specs/leonaid-pilot/DECISIONS.md`.
   release (see `apps/docs/.../ops/how-to/release-a-version.md`). An image
   whose build inputs did not change keeps its digest from release to
   release.
-- The **operator** upgrades an installation to exactly this manifest, with
-  an optional rehearsal on staging first.
+- The **operator** upgrades an installation to exactly this manifest; CI
+  has already rehearsed that upgrade from the previous release (section 2).
 - The **functional approver** confirms the golden journey, invoice content
   and relevant configuration; they do not work directly in the database.
 - On the target system only `pull`, `up --no-build`, documented migrations,
@@ -97,18 +97,12 @@ cd /opt/leonaid && ./leonaid upgrade v2026.12.5
 ```
 
 `--latest` takes the newest release; `--channel edge` takes the build of the
-newest `main` commit (pre-release `edge`, version `edge-<shortsha>`, staging
-only; `infra/pilot/systemd/leonaid-auto-upgrade.timer` runs `--follow` every
-minute, which is `--channel edge` or `--latest` by `LEONAID_UPGRADE_CHANNEL`
-edge or stable).
-Both do nothing when that build is installed already: `--latest` after one
-request for the `releases/latest` redirect (not the rate-limited REST API), `--channel edge` after downloading only the edge
-`release-images.env` (a release download URL, no REST API rate limit). An
-idle edge run logs one line and ends within seconds; systemd starts no
-second run while one is active, and the stack lock skips a run during a
-backup, restore or manual upgrade. Edge is published right after CI's Build
-job, before the checks of that push finish: staging is an early warning, and
-a release still requires the green `CI gate` of its commit.
+newest `main` commit (pre-release `edge`, version `edge-<shortsha>`; only
+with `LEONAID_UPGRADE_CHANNEL=edge` in the upgrade config, which only the CI
+upgrade rehearsal sets). Both do nothing when that build is installed
+already: `--latest` after one request for the `releases/latest` redirect
+(not the rate-limited REST API), `--channel edge` after downloading only the
+edge `release-images.env`.
 
 `./leonaid upgrade --prepare v2026.12.5` (also `--latest`, `--channel edge`)
 does the slow part ahead of the maintenance window and changes nothing: it
@@ -192,18 +186,23 @@ switched and whose env file already carries the pins:
 Production builds no images and runs no unbound `head` migration. Target
 revision, files and SHAs come from the verified manifest.
 
-## 2. Staging (optional)
+## 2. Staging and the upgrade rehearsal
 
-Staging is a rehearsal, not a gate: production does not ask for it. A staging
-installation may run on another host, for example a VM in the club's own
-network, and waits for no decision in `DECISIONS.md`.
+Staging is edge on the homelab Kubernetes cluster: Argo CD deploys every
+`main` build within minutes (specs/edge-argocd), for feedback and tests. It
+runs no Compose upgrade, so it says nothing about the production upgrade.
 
-1. Restore the latest production backup into the staging project with
-   `./leonaid pilot-restore` (staging has its own domains, bucket, SMTP and
-   secrets; see [`README.md`](README.md)).
-2. Run the same `upgrade` there with the new release manifest.
-3. Check the golden journey, documents and campaign pages.
-4. Then run `upgrade` on production.
+That is what the upgrade rehearsal proves (ci.yml job `Upgrade rehearsal`,
+`tools/upgrade_rehearsal/rehearse.sh`), on every push to `main` after the
+edge build: on a fresh runner it installs the newest release from its
+published images and release files the way an operator sets up a host
+(pilot-install, System Admin, CMS with its editor setup, an action), then
+runs `./leonaid upgrade --channel edge` to that push's build, exactly the
+production upgrade with backup, migrations, CMS migration and health check,
+and checks that the installation serves and kept the action.
+`./leonaid release` and `release.yml` refuse a commit without a green
+rehearsal, so every release was upgraded from its predecessor before an
+operator runs it.
 
 ## 3. CMS and monitoring
 
@@ -260,7 +259,7 @@ timer too, refuses while it exists. `./leonaid upgrade --clear-failed` is the
 acknowledgement. It removes the marker and writes `upgrade-resume`, which
 holds the failed attempt's recovery manifest. Without a marker but with
 maintenance mode on, it takes the newest `*.pre-upgrade-*.json` instead.
-While maintenance mode is on, an upgrade (by hand or the staging timer) runs
+While maintenance mode is on, an upgrade runs
 only with that note. It resumes under maintenance mode, skips the pre-check
 doctor and the backup (the database is past the recovery point already),
 names the recorded recovery manifest in every failure message, and deletes
