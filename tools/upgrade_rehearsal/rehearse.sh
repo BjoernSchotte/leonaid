@@ -278,8 +278,15 @@ log "installs $from with pilot-install"
   --release-manifest "$work/files/$from/release-manifest.json" \
   --twenty-bootstrap-file "$work/twenty-bootstrap.env" \
   --password-file "$work/restic-password" --credentials-file "$work/backup-s3.env"
+# Its output names the address, which the public CI evidence must not carry
+# (tools/ci/sanitize_artifacts.py accepts only .invalid addresses): keep it in
+# the work folder and print it without the address.
 "$checkout/leonaid" pilot-create-system-admin --env-file "$env_file" \
-  --email "$admin" --display-name "Rehearsal Admin"
+  --email "$admin" --display-name "Rehearsal Admin" >"$work/system-admin.log" 2>&1 || {
+  sed "s/$admin/<rehearsal admin>/g" "$work/system-admin.log" >&2
+  exit 1
+}
+sed "s/$admin/<rehearsal admin>/g" "$work/system-admin.log"
 
 client() {
   (cd "$root" && LEONAID_REHEARSAL_ACTION_FILE=$work/action-id python3 -m tools.upgrade_rehearsal.client "$1" \
