@@ -68,6 +68,6 @@ Check:
 
 ```sh
 docker run --rm -v "$PWD:/workspace:ro" \
-  python:3.13.18-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 \
+  python:3.13.18-slim-trixie@sha256:cf20bb3fefbf62d66eeab943c46dedc1f9258a34420d874a52e6316667b50d2d \
   /bin/sh /workspace/tools/golden/test.sh /workspace
 ```
