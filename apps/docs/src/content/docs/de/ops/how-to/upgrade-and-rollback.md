@@ -246,6 +246,22 @@ wegwerfbar: kein Backup, kein Wartungsmodus. Ein Compose-Host mit
 `LEONAID_UPGRADE_CHANNEL=stable` probt weiter das Produktions-Upgrade jedes
 Releases.
 
+Edge startet ohne Aktion. Um mit der Konfiguration einer echten Aktion zu
+testen, exportierst du sie auf der Quellinstallation (nur lesend; nur
+Konfiguration, keine Bestellungen, Kontakte oder Mitglieder):
+
+```sh
+python3 tools/deploy/edge_seed.py export-sql krapfentaxi-2027 \
+  | docker exec -i <core-postgres-Container> psql -U leonaid -d leonaid -tA \
+  > action.json
+```
+
+Lege `action.json` in die ConfigMap `leonaid-edge-seed` des Edge-Namespace,
+außerhalb dieses Repositorys. Der nächste Sync kopiert die Aktion nach Edge,
+solange Edge noch keine hat: Der Fortschritt beginnt bei null, der
+Edge-System-Admin wird ihr Vereins-Admin, und die öffentliche App zeigt sie
+an, weil Edge keine Kampagnenseite betreibt.
+
 ## Staging: automatisch aktualisieren
 
 Ein Staging-Host kann sich selbst aktualisieren, wie ein Image-Updater:

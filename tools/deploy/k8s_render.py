@@ -132,6 +132,9 @@ class ExtraJob:
     before: tuple[str, ...] = ()
     secret_keys: tuple[tuple[str, str, bool], ...] = ()
     service_account: str | None = None
+    # (ConfigMap, mount path): mounted read-only and optional, so the Job runs
+    # without it.
+    config_maps: tuple[tuple[str, str], ...] = ()
 
 
 EXTRA_JOBS: tuple[ExtraJob, ...] = (
@@ -152,8 +155,9 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
         ),
         service_account="leonaid-bootstrap",
     ),
-    # After every healthy sync: CRM match keys, the edge System Admin and the
-    # smoke test through the proxy.
+    # After every healthy sync: CRM match keys, the edge System Admin, the
+    # optional action seed (tools/deploy/edge_seed.py) and the smoke test
+    # through the proxy.
     ExtraJob(
         name="post-sync",
         base="api",
@@ -165,6 +169,7 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
             ("LEONAID_EDGE_ADMIN_NAME", ENV_SECRET, False),
             ("LEONAID_EDGE_NTFY_URL", ENV_SECRET, True),
         ),
+        config_maps=(("leonaid-edge-seed", "/seed"),),
     ),
 )
 
@@ -708,6 +713,16 @@ class Renderer:
             {"name": "repo", "mountPath": "/repo", "readOnly": True}
         )
         spec.setdefault("volumes", []).append({"name": "repo", "emptyDir": {}})
+        for config_map, mount_path in job.config_maps:
+            container["volumeMounts"].append(
+                {"name": config_map, "mountPath": mount_path, "readOnly": True}
+            )
+            spec["volumes"].append(
+                {
+                    "name": config_map,
+                    "configMap": {"name": config_map, "optional": True},
+                }
+            )
         # The tools are not part of the image; the Job checks out exactly the
         # release commit of the images it runs with.
         spec["initContainers"] = [
