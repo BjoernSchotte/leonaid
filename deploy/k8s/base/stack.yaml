@@ -6360,6 +6360,11 @@
                 "mountPath": "/seed",
                 "name": "leonaid-edge-seed",
                 "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
+                "readOnly": true
               }
             ],
             "workingDir": "/repo"
@@ -6867,6 +6872,11 @@
                 "mountPath": "/seed",
                 "name": "leonaid-edge-seed",
                 "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
+                "readOnly": true
               }
             ],
             "workingDir": "/repo"
@@ -7067,6 +7077,11 @@
               {
                 "mountPath": "/seed",
                 "name": "leonaid-edge-seed",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
                 "readOnly": true
               }
             ],
@@ -7508,6 +7523,11 @@
                 "mountPath": "/seed",
                 "name": "leonaid-edge-seed",
                 "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
+                "readOnly": true
               }
             ],
             "workingDir": "/repo"
@@ -7709,6 +7729,467 @@
                 "mountPath": "/seed",
                 "name": "leonaid-edge-seed",
                 "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
+                "readOnly": true
+              }
+            ],
+            "workingDir": "/repo"
+          },
+          {
+            "args": [
+              "python",
+              "/repo/tools/deploy/edge_campaign_seed.py",
+              "import",
+              "/campaign"
+            ],
+            "env": [
+              {
+                "name": "EDGE_REF_CORE_POSTGRES_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "CORE_POSTGRES_PASSWORD",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "CORE_DATABASE_URL",
+                "value": "postgresql://leonaid:$(EDGE_REF_CORE_POSTGRES_PASSWORD)@core-postgres:5432/leonaid"
+              },
+              {
+                "name": "LEONAID_ALLOWED_ORIGINS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_ALLOWED_ORIGINS",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_API_VERSION",
+                "value": "v1"
+              },
+              {
+                "name": "LEONAID_CLUB_NAME",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_CLUB_NAME",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_CMS_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "LEONAID_DISABLED_MODULES",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_ENV",
+                "value": "production"
+              },
+              {
+                "name": "LEONAID_FRESH_LOGIN_SECONDS",
+                "value": "900"
+              },
+              {
+                "name": "LEONAID_GEOCODER_URL",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_GEOCODER_USER_AGENT",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_INVITATION_TTL_MINUTES",
+                "value": "4320"
+              },
+              {
+                "name": "LEONAID_LOGIN_CHALLENGE_TTL_MINUTES",
+                "value": "10"
+              },
+              {
+                "name": "LEONAID_MAINTENANCE_FLAG_PATH",
+                "value": "/run/leonaid-maintenance/enabled"
+              },
+              {
+                "name": "LEONAID_MAP_ATTRIBUTION",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_MAP_TILE_ORIGIN",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_MAP_TILE_URL",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_ORDER_SUBMISSION_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_ORDER_SUBMISSION_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_PUBLIC_BASE_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_PUBLIC_BASE_URL",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_PUBLIC_DOMAIN_ALIASES",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_PUBLIC_HOST_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "LEONAID_PUBLIC_ORIGINS",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_RELEASE_COMMIT",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "LEONAID_RELEASE_COMMIT",
+                    "name": "leonaid-release"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SECRET_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_SECRET_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SERVICE_NAME",
+                "value": "leonaid-api"
+              },
+              {
+                "name": "LEONAID_SERVICE_VERSION",
+                "valueFrom": {
+                  "configMapKeyRef": {
+                    "key": "LEONAID_SERVICE_VERSION",
+                    "name": "leonaid-release"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SESSION_ENCRYPTION_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_SESSION_ENCRYPTION_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SITE_BASE_URL",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_SITE_HOST_CHECK_ALLOW_PRIVATE",
+                "value": "false"
+              },
+              {
+                "name": "LEONAID_SITE_HOST_CHECK_HTTP_PORT",
+                "value": "80"
+              },
+              {
+                "name": "LEONAID_SITE_HOST_EDGE_ADDRESSES",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_SITE_HOST_EDGE_ADDRESSES",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SITE_HOST_EDGE_NAME",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_SITE_HOST_PUBLIC_RESOLVERS",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_SITE_HOST_PUBLIC_RESOLVERS",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_SITE_HOST_RECHECK_INTERVAL_SECONDS",
+                "value": "600"
+              },
+              {
+                "name": "LEONAID_SITE_HOST_TLS_CA_FILE",
+                "value": ""
+              },
+              {
+                "name": "LEONAID_SITE_HOST_TLS_EDGE",
+                "value": "proxy:443"
+              },
+              {
+                "name": "LEONAID_SURVEY_ERASURE_ARCHIVE_DIR",
+                "value": "/recovery/survey-erasure"
+              },
+              {
+                "name": "LEONAID_TRUST_PROXY_HEADERS",
+                "value": "true"
+              },
+              {
+                "name": "LEONAID_VAPID_PRIVATE_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_VAPID_PRIVATE_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_VAPID_SUBJECT",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_VAPID_SUBJECT",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "MAIL_HEALTH_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "MAIL_HEALTH_URL",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "OBJECT_STORAGE_ACCESS_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_ACCESS_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "OBJECT_STORAGE_BUCKET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_BUCKET",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "OBJECT_STORAGE_ENDPOINT_URL",
+                "value": "http://rustfs:9000"
+              },
+              {
+                "name": "OBJECT_STORAGE_PATH_STYLE",
+                "value": "true"
+              },
+              {
+                "name": "OBJECT_STORAGE_REGION",
+                "value": "us-east-1"
+              },
+              {
+                "name": "OBJECT_STORAGE_SECRET_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_SECRET_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "PILOT_ALERTMANAGER_URL",
+                "value": "http://alertmanager:9093"
+              },
+              {
+                "name": "PILOT_MONITOR_STATUS_URL",
+                "value": "http://pilot-exporter:8020/status"
+              },
+              {
+                "name": "RUSTFS_ACCESS_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_ACCESS_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "RUSTFS_BUCKET",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_BUCKET",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "RUSTFS_ENDPOINT_URL",
+                "value": "http://rustfs:9000"
+              },
+              {
+                "name": "RUSTFS_HEALTH_URL",
+                "value": "http://rustfs:9000/health"
+              },
+              {
+                "name": "RUSTFS_SECRET_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "RUSTFS_SECRET_KEY",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "TWENTY_BASE_URL",
+                "value": "http://twenty-server:3000"
+              },
+              {
+                "name": "TWENTY_HEALTH_URL",
+                "value": "http://twenty-server:3000/healthz"
+              },
+              {
+                "name": "TWENTY_INTEGRATION_API_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "TWENTY_INTEGRATION_API_KEY",
+                    "name": "leonaid-twenty-key",
+                    "optional": true
+                  }
+                }
+              },
+              {
+                "name": "TWENTY_ORIGIN",
+                "value": "http://localhost:3000"
+              },
+              {
+                "name": "WORKER_HEALTH_URL",
+                "value": "http://worker:8010/health/ready"
+              },
+              {
+                "name": "CMS_POSTGRES_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "CMS_POSTGRES_PASSWORD",
+                    "name": "leonaid-cms"
+                  }
+                }
+              },
+              {
+                "name": "CMS_S3_SECRET_ACCESS_KEY",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "CMS_S3_SECRET_ACCESS_KEY",
+                    "name": "leonaid-cms"
+                  }
+                }
+              },
+              {
+                "name": "HOME",
+                "value": "/tmp"
+              },
+              {
+                "name": "PYTHONPATH",
+                "value": "/repo:/workspace/src"
+              },
+              {
+                "name": "LEONAID_EDGE_ADMIN_EMAIL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_EDGE_ADMIN_EMAIL",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_EDGE_ADMIN_NAME",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_EDGE_ADMIN_NAME",
+                    "name": "leonaid-env"
+                  }
+                }
+              },
+              {
+                "name": "LEONAID_EDGE_NTFY_URL",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "LEONAID_EDGE_NTFY_URL",
+                    "name": "leonaid-env",
+                    "optional": true
+                  }
+                }
+              }
+            ],
+            "image": "ghcr.io/bjoernschotte/leonaid/core",
+            "name": "cms-content",
+            "resources": {
+              "limits": {
+                "cpu": "1.5",
+                "memory": "384Mi"
+              },
+              "requests": {
+                "cpu": "20m",
+                "memory": "192Mi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsGroup": 10001,
+              "runAsNonRoot": true,
+              "runAsUser": 10001
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/tmp",
+                "name": "cms-content-tmpfs-0"
+              },
+              {
+                "mountPath": "/repo",
+                "name": "repo",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/work",
+                "name": "work"
+              },
+              {
+                "mountPath": "/seed",
+                "name": "leonaid-edge-seed",
+                "readOnly": true
+              },
+              {
+                "mountPath": "/campaign",
+                "name": "campaign-seed",
+                "readOnly": true
               }
             ],
             "workingDir": "/repo"
@@ -7759,6 +8240,13 @@
               "medium": "Memory",
               "sizeLimit": "128Mi"
             },
+            "name": "cms-content-tmpfs-0"
+          },
+          {
+            "emptyDir": {
+              "medium": "Memory",
+              "sizeLimit": "128Mi"
+            },
             "name": "post-sync-tmpfs-0"
           },
           {
@@ -7767,6 +8255,115 @@
               "optional": true
             },
             "name": "leonaid-edge-seed"
+          },
+          {
+            "name": "campaign-seed",
+            "projected": {
+              "sources": [
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-1",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-2",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-3",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-4",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-5",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-6",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-7",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-8",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-9",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-10",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-11",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-12",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-13",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-14",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-15",
+                    "optional": true
+                  }
+                },
+                {
+                  "configMap": {
+                    "name": "leonaid-edge-campaign-16",
+                    "optional": true
+                  }
+                }
+              ]
+            }
           }
         ]
       }
