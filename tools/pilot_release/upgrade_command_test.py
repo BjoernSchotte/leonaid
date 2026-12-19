@@ -542,10 +542,11 @@ class UpgradeCommandTests(unittest.TestCase):
             (self.published / TAG / name).unlink()
         result = self.upgrade("--follow")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(
+        # Every minute on the rehearsal host: one journal line, nothing else.
+        self.assertEqual(
+            result.stdout,
             f"upgrade: OK: the installed build edge-{newer[:7]} already contains "
             f"the newest release {TAG}; nothing to do\n",
-            result.stdout,
         )
         self.assertEqual(self.head(), self.installed)
         self.assertEqual(self.env_file.read_text(), self.original_env)
