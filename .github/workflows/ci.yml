@@ -840,16 +840,19 @@ jobs:
           fi
       # The upgrade rehearsal takes exactly these files, not the edge
       # pre-release, which the next push may replace mid-run.
+      - name: Collect the edge release files for the upgrade rehearsal
+        if: steps.tip.outputs.current == 'true'
+        run: |
+          mkdir -p .artifacts/ci/edge-release-files
+          cp "$OUT/release-images.env" "$OUT/release-manifest.json" \
+            "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
+            .artifacts/ci/edge-release-files/
       - name: Keep the edge release files for the upgrade rehearsal
         if: steps.tip.outputs.current == 'true'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: edge-release-files
-          path: |
-            ${{ env.OUT }}/release-images.env
-            ${{ env.OUT }}/release-manifest.json
-            ${{ env.OUT }}/release-manifest-cms.json
-            ${{ env.OUT }}/SHA256SUMS
+          path: .artifacts/ci/edge-release-files
           retention-days: 7
       - name: Deploy the build to the edge cluster (branch deploy/edge)
         # Argo CD in the homelab cluster deploys deploy/k8s/overlays/edge of

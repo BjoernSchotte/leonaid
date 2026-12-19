@@ -71,6 +71,7 @@ cleanup() {
   docker rm --force "$backup_container" >/dev/null 2>&1 || true
   docker volume rm "$backup_container" >/dev/null 2>&1 || true
   if [ "${alert_files_owned:-false}" = true ]; then
+    # host-write-user: the alert URL files belong to Alertmanager's UID 65534.
     docker run --rm --volume "$work:/secrets" "$ALPINE_IMAGE" \
       rm -f /secrets/alert-webhook-url /secrets/alert-heartbeat-url >/dev/null 2>&1 || true
   fi
@@ -122,6 +123,7 @@ git -C "$checkout" checkout --quiet --detach "$from"
 # --- external services of the operator --------------------------------------
 log "starts the backup target"
 docker volume create "$backup_container" >/dev/null
+# host-write-user: a named volume of the backup target, no host path.
 docker run --detach --name "$backup_container" \
   --env RUSTFS_ACCESS_KEY=rehearsal-backup-access \
   --env RUSTFS_SECRET_KEY=rehearsal-backup-secret-key \
