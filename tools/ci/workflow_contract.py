@@ -46,7 +46,15 @@ REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
 # CI gate), the edge channel, which publishes right after the Build job on
 # main, the attestation of main's images it waits for, and the edge scan
 # record attached after the Vulnerability gate.
-OUTSIDE_GATE = {"gate", "api-gate", "survey-gate", "attest", "edge", "edge-scan"}
+OUTSIDE_GATE = {
+    "gate",
+    "api-gate",
+    "survey-gate",
+    "attest",
+    "edge",
+    "edge-scan",
+    "upgrade-rehearsal",
+}
 # Permissions that sign artifact attestations; only ci.yml's attest job.
 SIGNING = {("id-token", "write"), ("attestations", "write")}
 # Jobs that run tools/release/promote.py or build_images.py and so verify
@@ -194,8 +202,10 @@ def check(path: Path) -> list[str]:
         if f"\n  {job}:\n" not in text:
             problems.append(f"Job missing: {job}")
     # Summaries have no test output; their matrix legs publish evidence.
-    evidence_jobs = len(REQUIRED_JOBS - NO_EVIDENCE)
-    if text.count("actions/upload-artifact@") < evidence_jobs:
+    # Plus the upgrade rehearsal's evidence; the edge job's release files are
+    # one more upload, a hand-over made only when edge published them.
+    evidence_jobs = len(REQUIRED_JOBS - NO_EVIDENCE) + 1
+    if text.count("actions/upload-artifact@") < evidence_jobs + 1:
         problems.append("Not every job publishes evidence artifacts.")
     if text.count("if: always()") < evidence_jobs:
         problems.append("Not every artifact upload also runs after failures.")
@@ -394,6 +404,19 @@ def check_edge(text: str) -> list[str]:
             "ci.yml: edge-scan must attach the Vulnerability gate's scan record "
             "after edge, only while the edge tag is this commit."
         )
+    rehearsal = job_block(text, "upgrade-rehearsal")
+    found = re.search(r"(?m)^    if: (.*)$", rehearsal)
+    condition = found.group(1) if found else ""
+    if (
+        needs_of(rehearsal) != {"edge"}
+        or "needs.edge.outputs.published == 'true'" not in condition
+        or '--target-files "$RUNNER_TEMP/edge-release-files"' not in rehearsal
+        or '--require-commit "$GITHUB_SHA"' not in rehearsal
+    ):
+        problems.append(
+            "ci.yml: upgrade-rehearsal must upgrade to the release files this "
+            "push's edge job published, and only after it published them."
+        )
     vulnerability = job_block(text, "vulnerability")
     for variable in ("LEONAID_REQUIRE_PREBUILT", "LEONAID_SCAN_RECORD"):
         if (
@@ -418,11 +441,21 @@ def check_release(text: str) -> list[str]:
     problems: list[str] = []
     if (
         "check-runs?check_name=CI%20gate" not in text
-        or '"completed success")' not in text
+        or '"completed success") echo "release: the CI gate of $REVISION is green" ;;'
+        not in text
         or "      checks: read\n" not in text
     ):
         problems.append(
             "release.yml: the release must require a successful CI gate on its commit."
+        )
+    if (
+        "check-runs?check_name=Upgrade%20rehearsal" not in text
+        or '"completed success") echo "release: the upgrade rehearsal of $REVISION is green" ;;'
+        not in text
+    ):
+        problems.append(
+            "release.yml: the release must require a successful upgrade rehearsal "
+            "on its commit."
         )
     if (
         "python3 tools/security/scan_record.py check" not in text

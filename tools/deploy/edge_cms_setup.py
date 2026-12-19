@@ -44,7 +44,8 @@ class Proxy:
     The Mailpit code used to sign in travels over the same in-namespace path.
     """
 
-    def __init__(self, origin: str) -> None:
+    def __init__(self, origin: str, address: tuple[str, int] = ("proxy", 443)) -> None:
+        self.address = address
         parsed = urllib.parse.urlsplit(origin)
         if parsed.scheme != "https" or not parsed.hostname:
             raise Failure(f"the admin origin {origin!r} is no https URL")
@@ -62,7 +63,7 @@ class Proxy:
         body: dict[str, Any] | None = None,
         session: str | None = None,
     ) -> tuple[int, list[str], str]:
-        raw = socket.create_connection(("proxy", 443), timeout=20)
+        raw = socket.create_connection(self.address, timeout=20)
         connection = http.client.HTTPConnection(self.host, timeout=20)
         connection.sock = self.context.wrap_socket(raw, server_hostname=self.host)
         headers = {"Host": self.host, "Origin": self.origin}
@@ -91,7 +92,8 @@ class Proxy:
 class Mailpit:
     """The edge Mailpit API (service mailpit, port 8025, UI basic auth)."""
 
-    def __init__(self, auth: str) -> None:
+    def __init__(self, auth: str, address: tuple[str, int] = ("mailpit", 8025)) -> None:
+        self.address = address
         # MP_UI_AUTH holds "user:password" pairs separated by spaces.
         pair = auth.split()[0] if auth.split() else ""
         self.headers = {}
@@ -100,7 +102,7 @@ class Mailpit:
             self.headers["Authorization"] = f"Basic {token}"
 
     def get(self, path: str) -> Any:
-        connection = http.client.HTTPConnection("mailpit", 8025, timeout=20)
+        connection = http.client.HTTPConnection(*self.address, timeout=20)
         try:
             connection.request("GET", path, headers=self.headers)
             response = connection.getresponse()
@@ -119,10 +121,18 @@ class Mailpit:
 def sign_in(proxy: Proxy, mailpit: Mailpit, email: str) -> str:
     before = {message["ID"] for message in mailpit.login_mails(email)}
     proxy.expect(202, "POST", "/api/v1/auth/login", body={"email": email})
+    # A System Admin who never signed in gets no new mail: the account
+    # activates with the code of the sign-in mail its creation queued.
+    # Without a new mail after 30 s the newest earlier one is the code.
     deadline = time.monotonic() + 120
+    fallback_after = time.monotonic() + 30
     while True:
-        fresh = [m for m in mailpit.login_mails(email) if m["ID"] not in before]
+        mails = mailpit.login_mails(email)
+        fresh = [m for m in mails if m["ID"] not in before]
         if fresh:
+            break
+        if mails and time.monotonic() > fallback_after:
+            fresh = mails
             break
         if time.monotonic() > deadline:
             raise Failure(f"no sign-in mail for {email} within 120 s")
