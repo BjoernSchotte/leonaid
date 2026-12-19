@@ -9,7 +9,8 @@ from uuid import UUID, uuid4
 
 import asyncpg
 from leonaid.adapters.postgres.retry import (
-    RETRYABLE_ERRORS,
+    is_retryable,
+    RETRY_CANDIDATES,
     SERIALIZABLE_ATTEMPTS,
     serialization_pause,
 )
@@ -136,7 +137,9 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                             occurred_at=occurred_at,
                             mail_links=mail_links,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "commitment_concurrent_retry",
@@ -583,12 +586,10 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                             occurred_at=occurred_at,
                             mail_links=mail_links,
                         )
-                except (*RETRYABLE_ERRORS, asyncpg.UniqueViolationError) as error:
-                    # A taken order number is retried like a lost
+                except RETRY_CANDIDATES as error:
+                    # A taken order or document number is retried like a lost
                     # serialization check: the next run derives a new one.
-                    if isinstance(
-                        error, asyncpg.UniqueViolationError
-                    ) and not order_number_taken(error):
+                    if not (is_retryable(error) or order_number_taken(error)):
                         raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(

@@ -19,11 +19,13 @@ takes its locks in this order and skips the levels it does not need:
 8. its ``invoice`` row;
 9. the ``document_series`` row a new document number comes from (ADR-0015);
    it is held to the end of the command, for every action on that prefix;
+   then the transaction lock of each candidate number it checks;
 10. task lists and tasks (the "Nachliefern" follow-up).
 
 Commands following it cannot deadlock with each other. A command that still
 loses a deadlock or a serialization check (SERIALIZABLE transactions, other
-callers) retries on ``RETRYABLE_ERRORS`` instead of answering 500.
+callers) retries on ``RETRYABLE_ERRORS`` instead of answering 500, and so does
+one whose document number another series took (``is_retryable``).
 """
 
 from __future__ import annotations
@@ -32,6 +34,8 @@ import asyncio
 import random
 
 import asyncpg
+
+from leonaid.adapters.postgres.document_series import document_number_taken
 
 SERIALIZABLE_ATTEMPTS = 5
 
@@ -45,3 +49,16 @@ async def serialization_pause(attempt: int) -> None:
     """Wait before retry `attempt + 1`; about 25, 50, 100 and 200 ms plus jitter."""
     base = 0.025 * 2**attempt
     await asyncio.sleep(base + random.uniform(0, base))
+
+
+RETRY_CANDIDATES: tuple[type[BaseException], ...] = (
+    *RETRYABLE_ERRORS,
+    asyncpg.UniqueViolationError,
+)
+
+
+def is_retryable(error: BaseException) -> bool:
+    """A lost serialization check, a deadlock or a document number taken by a
+    transaction of another series that committed after this one's snapshot."""
+
+    return isinstance(error, RETRYABLE_ERRORS) or document_number_taken(error)

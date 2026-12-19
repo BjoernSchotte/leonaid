@@ -29,7 +29,8 @@ from leonaid.adapters.postgres.invoice_payments import (
     payments_for_invoice,
 )
 from leonaid.adapters.postgres.retry import (
-    RETRYABLE_ERRORS,
+    is_retryable,
+    RETRY_CANDIDATES,
     SERIALIZABLE_ATTEMPTS,
     serialization_pause,
 )
@@ -94,7 +95,9 @@ class AsyncpgInvoiceSettlementRepository(InvoiceSettlementRepository):
                             request_id=request_id,
                             occurred_at=occurred_at,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "invoice_payment_concurrent_retry",
@@ -135,7 +138,9 @@ class AsyncpgInvoiceSettlementRepository(InvoiceSettlementRepository):
                             request_id=request_id,
                             occurred_at=occurred_at,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "invoice_payment_concurrent_retry",
@@ -174,7 +179,9 @@ class AsyncpgInvoiceSettlementRepository(InvoiceSettlementRepository):
                             occurred_at=occurred_at,
                             send_document=send_document,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "invoice_cancellation_concurrent_retry",
@@ -209,7 +216,9 @@ class AsyncpgInvoiceSettlementRepository(InvoiceSettlementRepository):
                             request_id=request_id,
                             occurred_at=occurred_at,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "invoice_cancellation_concurrent_retry",
