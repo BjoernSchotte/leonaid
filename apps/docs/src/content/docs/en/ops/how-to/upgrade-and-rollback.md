@@ -246,6 +246,8 @@ follows. Without that line the unit does nothing.
 - `stable` follows releases (the same as `--latest`). This is the release
   rehearsal host when edge runs on a Kubernetes cluster (see below): each new
   release runs the exact production upgrade there first.
+  A host that followed edge before runs a newer `main` commit than the newest
+  release: it waits for the next release instead of going back.
 
 When the newest build is installed already, the run asks GitHub through a
 release download URL or the `releases/latest` redirect, never the GitHub

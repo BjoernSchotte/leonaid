@@ -491,6 +491,65 @@ class UpgradeCommandTests(unittest.TestCase):
         self.assertIn("installed already; nothing to do", result.stdout)
         self.assertEqual(self.head(), self.installed)
 
+    def follow(self, channel: str) -> None:
+        with self.config.open("a") as handle:
+            handle.write(f"LEONAID_UPGRADE_CHANNEL={channel}\n")
+
+    def test_follow_needs_a_channel(self) -> None:
+        result = self.upgrade("--follow")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(
+            "--follow needs LEONAID_UPGRADE_CHANNEL=edge or stable", result.stderr
+        )
+        self.assertEqual(self.head(), self.installed)
+
+    def test_follow_edge_is_the_edge_channel(self) -> None:
+        self.follow("edge")
+        version = self.publish_edge(self.release_commit)
+        self.releases.mkdir()
+        (self.releases / "installed-release").write_text(
+            f"{version} {self.release_commit}\n"
+        )
+        result = self.upgrade("--follow")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            f"edge build {self.release_commit} is installed already", result.stdout
+        )
+
+    def test_follow_stable_waits_while_the_edge_build_contains_the_release(
+        self,
+    ) -> None:
+        # The release rehearsal host followed edge before: it runs a main
+        # commit newer than the newest release and waits for the next one.
+        self.follow("stable")
+        (self.tmp / "latest.json").write_text(json.dumps({"tag_name": TAG}))
+        newer = git(
+            "commit-tree",
+            f"{self.release_commit}^{{tree}}",
+            "-p",
+            self.release_commit,
+            "-m",
+            "main after the release",
+            cwd=self.checkout,
+        )
+        self.releases.mkdir()
+        (self.releases / "installed-release").write_text(f"edge-{newer[:7]} {newer}\n")
+        for name in (
+            "release-manifest.json",
+            "release-manifest-cms.json",
+            "SHA256SUMS",
+        ):
+            (self.published / TAG / name).unlink()
+        result = self.upgrade("--follow")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn(
+            f"upgrade: OK: the installed build edge-{newer[:7]} already contains "
+            f"the newest release {TAG}; nothing to do\n",
+            result.stdout,
+        )
+        self.assertEqual(self.head(), self.installed)
+        self.assertEqual(self.env_file.read_text(), self.original_env)
+
     def test_latest_refuses_an_invalid_tag(self) -> None:
         (self.tmp / "latest.json").write_text(json.dumps({"tag_name": "v1; rm -rf /"}))
         result = self.upgrade("--latest")
