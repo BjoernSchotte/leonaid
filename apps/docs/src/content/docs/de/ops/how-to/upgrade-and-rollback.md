@@ -259,6 +259,9 @@ folgt. Ohne diese Zeile tut die Unit nichts.
 - `stable` folgt den Releases (wie `--latest`). So arbeitet der Host, der
   Releases probt, wenn Edge auf einem Kubernetes-Cluster läuft (siehe unten):
   Jedes neue Release durchläuft dort zuerst genau das Produktions-Upgrade.
+  Ein Host, der vorher Edge gefolgt ist, läuft auf einem neueren `main`-Commit
+  als das neueste Release: Er wartet auf das nächste Release, statt
+  zurückzugehen.
 
 Ist der neueste Build schon installiert, fragt der Lauf GitHub über eine
 Release-Download-URL oder die Weiterleitung `releases/latest`, nie über die
