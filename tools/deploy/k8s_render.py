@@ -60,11 +60,16 @@ OWN_IMAGE_PREFIX = "ghcr.io/bjoernschotte/leonaid/"
 
 # Keys that do not come from the instance Secret. The release values change
 # with every deployment (the overlay's release component writes them); the
-# integration key is minted by the twenty-provision Job on the first sync.
+# integration key is minted by the twenty-provision Job on the first sync;
+# the CMS keys live in their own Secret leonaid-cms (homelab repository).
+CMS_SECRET = "leonaid-cms"
 REFERENCES: dict[str, tuple[str, str, bool]] = {
     "LEONAID_SERVICE_VERSION": ("configMapKeyRef", "leonaid-release", False),
     "LEONAID_RELEASE_COMMIT": ("configMapKeyRef", "leonaid-release", False),
     "TWENTY_INTEGRATION_API_KEY": ("secretKeyRef", "leonaid-twenty-key", True),
+    "CMS_POSTGRES_PASSWORD": ("secretKeyRef", CMS_SECRET, False),
+    "CMS_S3_SECRET_ACCESS_KEY": ("secretKeyRef", CMS_SECRET, False),
+    "CMS_ENCRYPTION_KEY": ("secretKeyRef", CMS_SECRET, False),
 }
 
 # Container ports. Compose needs none inside one network; a Kubernetes

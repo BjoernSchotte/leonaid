@@ -374,6 +374,15 @@ class CmsJobsTest(unittest.TestCase):
         )
         self.assertEqual(spec["securityContext"]["fsGroup"], 1000)
 
+    def test_cms_keys_come_from_their_own_secret(self) -> None:
+        site = self.get("Deployment", "campaign-site")
+        env = {
+            item["name"]: item.get("valueFrom", {}).get("secretKeyRef", {})
+            for item in site["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        for name in ("PGPASSWORD", "S3_SECRET_ACCESS_KEY", "EMDASH_ENCRYPTION_KEY"):
+            self.assertEqual(env[name]["name"], "leonaid-cms", name)
+
     def test_post_sync_runs_the_cms_steps_in_order(self) -> None:
         job = self.get("Job", "post-sync")
         spec = job["spec"]["template"]["spec"]

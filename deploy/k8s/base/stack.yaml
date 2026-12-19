@@ -1440,7 +1440,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_ENCRYPTION_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -1517,7 +1517,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_POSTGRES_PASSWORD",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -1546,7 +1546,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_S3_SECRET_ACCESS_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               }
@@ -5182,7 +5182,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_ENCRYPTION_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -5259,7 +5259,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_POSTGRES_PASSWORD",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -5288,7 +5288,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_S3_SECRET_ACCESS_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -5788,7 +5788,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_S3_SECRET_ACCESS_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -6883,7 +6883,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_ENCRYPTION_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -6960,7 +6960,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_POSTGRES_PASSWORD",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -6989,7 +6989,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_S3_SECRET_ACCESS_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -7524,7 +7524,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_ENCRYPTION_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -7601,7 +7601,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_POSTGRES_PASSWORD",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
@@ -7630,7 +7630,7 @@
                 "valueFrom": {
                   "secretKeyRef": {
                     "key": "CMS_S3_SECRET_ACCESS_KEY",
-                    "name": "leonaid-env"
+                    "name": "leonaid-cms"
                   }
                 }
               },
