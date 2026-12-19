@@ -124,7 +124,9 @@ async def import_seed(path: Path, admin_email: str) -> str:
             )
         counts = ", ".join(f"{table} {len(rows[table])}" for table in TABLES)
         admin = "charity admin set" if granted.endswith(" 1") else "no admin found"
-        return f"seeded action {rows['charity_action'][0]['name']!r} ({counts}; {admin})"
+        return (
+            f"seeded action {rows['charity_action'][0]['name']!r} ({counts}; {admin})"
+        )
     finally:
         await connection.close()
 

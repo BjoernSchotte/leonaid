@@ -65,7 +65,14 @@ def main() -> int:
             "argocd@edge",
         )
         if SEED.is_file():
-            run(PREFIX, sys.executable, "-m", "tools.deploy.edge_seed", "import", str(SEED))
+            run(
+                PREFIX,
+                sys.executable,
+                "-m",
+                "tools.deploy.edge_seed",
+                "import",
+                str(SEED),
+            )
     except SystemExit as error:
         notify(
             os.environ.get("LEONAID_EDGE_NTFY_URL", ""),

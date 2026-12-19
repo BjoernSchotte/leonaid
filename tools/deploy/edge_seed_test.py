@@ -5,18 +5,23 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.deploy import edge_seed  # noqa: E402
 
 
-def document() -> dict:
+def document() -> dict[str, Any]:
     return {
         "slug": "krapfentaxi-2027",
         "tables": {
-            "charity_action": [{"id": "a", "name": "Krapfentaxi", "actual_value": 1234}],
-            "action_template_snapshot": [{"action_id": "a", "copied_from_action_id": "old"}],
+            "charity_action": [
+                {"id": "a", "name": "Krapfentaxi", "actual_value": 1234}
+            ],
+            "action_template_snapshot": [
+                {"action_id": "a", "copied_from_action_id": "old"}
+            ],
             "public_action_alias": [{"action_id": "a", "campaign_redirect": True}],
             "offering": [{"action_id": "a", "name": "Box"}],
         },
@@ -32,7 +37,13 @@ class ExportTest(unittest.TestCase):
 
     def test_no_tables_with_personal_data(self) -> None:
         sql = edge_seed.export_sql("krapfentaxi-2027")
-        for table in ("commitment", "user_account", "action_membership", "donation", "invoice"):
+        for table in (
+            "commitment",
+            "user_account",
+            "action_membership",
+            "donation",
+            "invoice",
+        ):
             self.assertNotIn(f" {table} ", sql)
 
     def test_refuses_a_slug_that_is_not_one(self) -> None:
