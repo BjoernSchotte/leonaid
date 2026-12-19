@@ -4791,7 +4791,6 @@ upgrade_to_release() {
   installed=$(cat "$releases/installed-release" 2>/dev/null || true)
   case "$target" in
     --latest)
-      upgrade_phase find-latest
       release=$(upgrade_latest_tag "$repository")
       if [ "${installed%% *}" = "$release" ]; then
         echo "upgrade: OK: $release is the newest release and installed already; nothing to do"
