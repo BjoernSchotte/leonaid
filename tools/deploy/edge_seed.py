@@ -4,8 +4,9 @@ Edge starts empty. With the optional ConfigMap leonaid-edge-seed (key
 action.json, kept outside this public repository), the post-sync Job copies
 one action's configuration into edge once: the action, its offerings, order
 form, delivery settings and windows, beneficiaries, buyer mail settings and
-public alias. No orders, contacts, members, documents or files: those tables
-are not exported. The edge System Admin becomes the action's charity admin.
+public alias (campaign page off: the page itself is CMS content). No
+orders, contacts, members, documents or files: those tables are not
+exported. The edge System Admin becomes the action's charity admin.
 
 Export on the source installation (read-only):
 
@@ -79,7 +80,8 @@ def prepare(document: dict[str, Any]) -> dict[str, list[dict[str, Any]]]:
         # The action it was copied from does not exist here.
         snapshot["copied_from_action_id"] = None
     for alias in rows["public_action_alias"]:
-        # Edge runs no campaign site (CMS): the public app renders the action.
+        # Edge's CMS holds no campaign page for it (only the configuration
+        # is copied): the public app renders the action.
         alias["campaign_redirect"] = False
     return rows
 

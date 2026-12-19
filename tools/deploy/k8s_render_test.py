@@ -338,6 +338,68 @@ class SeedMountTest(unittest.TestCase):
         )
 
 
+class CmsJobsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.stack = committed_stack()
+
+    def get(self, kind: str, name: str) -> dict[str, Any]:
+        return next(
+            item
+            for item in self.stack
+            if item["kind"] == kind and item["metadata"]["name"] == name
+        )
+
+    def wave(self, kind: str, name: str) -> int:
+        annotations = self.get(kind, name)["metadata"]["annotations"]
+        return int(annotations["argocd.argoproj.io/sync-wave"])
+
+    def test_cms_is_provisioned_before_it_starts(self) -> None:
+        provision = self.wave("Job", "cms-provision")
+        self.assertGreater(provision, self.wave("Deployment", "core-postgres"))
+        self.assertGreater(provision, self.wave("Deployment", "rustfs"))
+        self.assertGreater(self.wave("Deployment", "campaign-site"), provision)
+        # The Job mounts the bootstrap state: its claim must exist by then.
+        self.assertEqual(
+            self.wave("PersistentVolumeClaim", "cms-bootstrap-state"), provision
+        )
+        spec = self.get("Job", "cms-provision")["spec"]["template"]["spec"]
+        self.assertEqual(
+            [c["name"] for c in spec["initContainers"]], ["checkout", "cms-storage"]
+        )
+        main = spec["containers"][0]
+        self.assertEqual(main["args"], ["sh", "/repo/tools/deploy/edge_cms.sh", "sync"])
+        self.assertIn(
+            {"name": "cms-bootstrap-state", "mountPath": "/app/bootstrap-state"},
+            main["volumeMounts"],
+        )
+        self.assertEqual(spec["securityContext"]["fsGroup"], 1000)
+
+    def test_cms_keys_come_from_their_own_secret(self) -> None:
+        site = self.get("Deployment", "campaign-site")
+        env = {
+            item["name"]: item.get("valueFrom", {}).get("secretKeyRef", {})
+            for item in site["spec"]["template"]["spec"]["containers"][0]["env"]
+        }
+        for name in ("PGPASSWORD", "S3_SECRET_ACCESS_KEY", "EMDASH_ENCRYPTION_KEY"):
+            self.assertEqual(env[name]["name"], "leonaid-cms", name)
+
+    def test_post_sync_runs_the_cms_steps_in_order(self) -> None:
+        job = self.get("Job", "post-sync")
+        spec = job["spec"]["template"]["spec"]
+        self.assertEqual(
+            [c["name"] for c in spec["initContainers"]],
+            ["checkout", "prepare", "cms-arm", "cms-setup", "cms-install"],
+        )
+        self.assertEqual(spec["containers"][0]["name"], "post-sync")
+        labels = job["spec"]["template"]["metadata"]["labels"]
+        # Mailpit (sign-in code) and the CMS database are reachable.
+        self.assertEqual(labels.get("leonaid.org/net-mail-egress"), "true")
+        self.assertEqual(labels.get("leonaid.org/net-cms-data"), "true")
+        for container in spec["initContainers"][1:] + spec["containers"]:
+            mounts = {m["mountPath"] for m in container["volumeMounts"]}
+            self.assertTrue({"/repo", "/work"} <= mounts, container["name"])
+
+
 class EdgeReleaseTest(unittest.TestCase):
     def release(self, extra: str = "") -> str:
         lines = [
