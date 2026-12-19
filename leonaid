@@ -4423,16 +4423,22 @@ upgrade_download_release() {
 # release download URL (no GitHub REST API, so no rate limit of 60 requests
 # per hour). The staging timer asks every minute; an unchanged build costs
 # this one small download.
-upgrade_edge_commit() {
-  edge_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$1/releases/download}
-  edge_probe=$(mktemp "$2/.edge-probe.XXXXXX") || return 1
-  upgrade_curl --output "$edge_probe" "$edge_base/edge/release-images.env" || {
-    rm -f "$edge_probe"
-    echo "upgrade: BLOCKED: cannot download release-images.env of edge" >&2
+# The commit of release TAG (vX or edge) from its release-images.env: a release
+# download URL, not the rate-limited REST API.
+upgrade_release_commit() {
+  commit_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$1/releases/download}
+  commit_probe=$(mktemp "$2/.release-probe.XXXXXX") || return 1
+  upgrade_curl --output "$commit_probe" "$commit_base/$3/release-images.env" || {
+    rm -f "$commit_probe"
+    echo "upgrade: BLOCKED: cannot download release-images.env of $3" >&2
     return 1
   }
-  pilot_environment_value LEONAID_RELEASE_COMMIT "$edge_probe"
-  rm -f "$edge_probe"
+  pilot_environment_value LEONAID_RELEASE_COMMIT "$commit_probe"
+  rm -f "$commit_probe"
+}
+
+upgrade_edge_commit() {
+  upgrade_release_commit "$1" "$2" edge
 }
 
 # Move a verified download to RELEASES/VERSION. Only the four release files
@@ -4790,6 +4796,18 @@ upgrade_to_release() {
       if [ "${installed%% *}" = "$release" ]; then
         echo "upgrade: OK: $release is the newest release and installed already; nothing to do"
         return 0
+      fi
+      # A host that followed edge runs a newer main commit than the newest
+      # release; going back would fail the schema preflight every minute.
+      # Wait for the next release instead.
+      installed_commit=${installed#* }
+      if [ -n "$installed" ] && [ "$installed_commit" != "$installed" ]; then
+        release_commit=$(upgrade_release_commit "$repository" "$releases" "$release") || exit 1
+        if [ -n "$release_commit" ] &&
+          git -C "$root" merge-base --is-ancestor "$release_commit" "$installed_commit" 2>/dev/null; then
+          echo "upgrade: OK: the installed build ${installed%% *} already contains the newest release $release; nothing to do"
+          return 0
+        fi
       fi
       echo "upgrade: the newest release is $release"
       ;;
