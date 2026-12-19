@@ -34,6 +34,14 @@ class Proxy:
 
     It serves its local CA (LEONAID_EDGE_TLS); the check sends the host as
     SNI and Host and does not verify the certificate (edge_k8s.https_status).
+
+    Why no verification although a session cookie goes over it: the local CA
+    is generated inside the proxy's own volume, which no Job can mount, and
+    it changes whenever that volume is recreated. Answering as the Service
+    "proxy" takes write access to the namespace, and that access already
+    exposes every Secret, a stronger credential than this session. The
+    session exists only for the setup request and is logged out right after.
+    The Mailpit code used to sign in travels over the same in-namespace path.
     """
 
     def __init__(self, origin: str) -> None:
