@@ -29,8 +29,8 @@ Schemaänderung führt der sichere Rückweg über einen Fresh-Volume-Restore sta
 
 Ein Upgrade ist ein Befehl, wie bei anderen selbst betriebenen Projekten: Er
 prüft, ob die Version die installierte Datenbank lesen kann, sichert, migriert
-und prüft den Zustand. Staging ist freiwillig: Spiele eine Produktionssicherung
-auf einem Staging-Host ein und führe dort zuerst dasselbe Upgrade aus.
+und prüft den Zustand. Die CI probt dieses Upgrade vom vorigen Release, bevor
+es ein Release gibt; Staging ist Edge auf Kubernetes, jeder `main`-Build.
 Konfiguration, Secrets, Domains, Buckets, SMTP und Backupziel bleiben zwischen
 Staging und Produktion getrennt. Synthetische Tests belegen den
 Mechanismus; Betreiber müssen DNS, TLS, Mailzustellung, Restore-Zeit und

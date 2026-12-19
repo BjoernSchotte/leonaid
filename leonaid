@@ -239,15 +239,13 @@ Commands:
                     database, media bucket, editor setup grant, campaign
                     schema; repeatable, resumes where it stopped (exit 75:
                     the System Admin completes the setup, then run again)
-  upgrade VERSION|--latest|--channel edge|--follow [--config FILE] [--full]
+  upgrade VERSION|--latest|--channel edge [--config FILE] [--full]
                     Upgrade to a GitHub release in one command: download and
                     verify its assets, check out its commit, write its image
                     pins into the env file, then the upgrade below; paths
                     come from /etc/leonaid/upgrade.env; --latest (newest
                     release) and --channel edge (main's edge build, staging)
-                    do nothing when that build is installed already;
-                    --follow is one of both by LEONAID_UPGRADE_CHANNEL
-                    (edge or stable; the staging auto-upgrade timer)
+                    do nothing when that build is installed already
   upgrade --prepare VERSION|--latest|--channel edge [--config FILE]
                     Prepare that upgrade without changing anything: download
                     and verify the assets, pull every image, run the
@@ -3778,7 +3776,7 @@ stack_lock() {
 
 # A failed upgrade after maintenance mode started leaves a marker next to the
 # backup manifest: upgrade-failed names the recovery manifest and the restore
-# command. Every upgrade (both forms, the staging timer too) refuses while it
+# command. Every upgrade (both forms) refuses while it
 # exists, so nothing upgrades over a broken installation again and again.
 # ./leonaid upgrade --clear-failed is the operator's acknowledgement: it
 # removes the marker and writes the resume note upgrade-resume with the
@@ -4382,8 +4380,7 @@ upgrade_latest_tag() {
   else
     # github.com/OWNER/NAME/releases/latest redirects to .../releases/tag/<tag>
     # of the newest release (never a pre-release). Unlike the REST API (60
-    # requests an hour without a token) this has no rate limit, so the
-    # auto-upgrade timer may ask every minute.
+    # requests an hour without a token) this has no rate limit.
     latest_url=https://github.com/$1/releases/latest
     latest_effective=$(upgrade_curl --head --output /dev/null --write-out '%{url_effective}' "$latest_url") || {
       echo "upgrade: BLOCKED: cannot ask GitHub for the newest release ($latest_url)" >&2
@@ -4421,24 +4418,17 @@ upgrade_download_release() {
 
 # The commit of the current edge build: only its release-images.env, from the
 # release download URL (no GitHub REST API, so no rate limit of 60 requests
-# per hour). The staging timer asks every minute; an unchanged build costs
-# this one small download.
-# The commit of release TAG (vX or edge) from its release-images.env: a release
-# download URL, not the rate-limited REST API.
-upgrade_release_commit() {
+# per hour).
+upgrade_edge_commit() {
   commit_base=${LEONAID_RELEASE_DOWNLOAD_URL:-https://github.com/$1/releases/download}
   commit_probe=$(mktemp "$2/.release-probe.XXXXXX") || return 1
-  upgrade_curl --output "$commit_probe" "$commit_base/$3/release-images.env" || {
+  upgrade_curl --output "$commit_probe" "$commit_base/edge/release-images.env" || {
     rm -f "$commit_probe"
-    echo "upgrade: BLOCKED: cannot download release-images.env of $3" >&2
+    echo "upgrade: BLOCKED: cannot download release-images.env of edge" >&2
     return 1
   }
   pilot_environment_value LEONAID_RELEASE_COMMIT "$commit_probe"
   rm -f "$commit_probe"
-}
-
-upgrade_edge_commit() {
-  upgrade_release_commit "$1" "$2" edge
 }
 
 # Move a verified download to RELEASES/VERSION. Only the four release files
@@ -4755,25 +4745,12 @@ upgrade_to_release() {
   releases=$(CDPATH='' cd -- "$releases" && pwd)
   backup_manifest=$(pilot_absolute_path upgrade "$backup_manifest")
 
-  # The auto-upgrade timer follows the channel its host names: edge (main,
-  # on staging) or stable (the newest release; the release rehearsal host).
-  if [ "$target" = --follow ]; then
-    follow=${LEONAID_UPGRADE_CHANNEL:-$(upgrade_setting "" LEONAID_UPGRADE_CHANNEL)}
-    case "$follow" in
-      edge) target=--channel channel=edge ;;
-      stable) target=--latest ;;
-      *)
-        echo "upgrade: BLOCKED: --follow needs LEONAID_UPGRADE_CHANNEL=edge or stable in /etc/leonaid/upgrade.env (staging only; production upgrades by hand)" >&2
-        exit 1
-        ;;
-    esac
-  fi
-
-  # Edge builds follow main untested by a person: a host must opt in.
+  # Edge builds follow main untested by a person: a host must opt in (the
+  # upgrade rehearsal in CI, tools/upgrade_rehearsal).
   if [ "$target" = --channel ]; then
     opt_in=${LEONAID_UPGRADE_CHANNEL:-$(upgrade_setting "" LEONAID_UPGRADE_CHANNEL)}
     [ "$opt_in" = edge ] || {
-      echo "upgrade: BLOCKED: --channel edge needs LEONAID_UPGRADE_CHANNEL=edge in /etc/leonaid/upgrade.env (staging only; production installs release versions)" >&2
+      echo "upgrade: BLOCKED: --channel edge needs LEONAID_UPGRADE_CHANNEL=edge in /etc/leonaid/upgrade.env (the CI upgrade rehearsal only; production installs release versions)" >&2
       exit 1
     }
   fi
@@ -4796,18 +4773,6 @@ upgrade_to_release() {
         echo "upgrade: OK: $release is the newest release and installed already; nothing to do"
         return 0
       fi
-      # A host that followed edge runs a newer main commit than the newest
-      # release; going back would fail the schema preflight every minute.
-      # Wait for the next release instead.
-      installed_commit=${installed#* }
-      if [ -n "$installed" ] && [ "$installed_commit" != "$installed" ]; then
-        release_commit=$(upgrade_release_commit "$repository" "$releases" "$release") || exit 1
-        if [ -n "$release_commit" ] &&
-          git -C "$root" merge-base --is-ancestor "$release_commit" "$installed_commit" 2>/dev/null; then
-          echo "upgrade: OK: the installed build ${installed%% *} already contains the newest release $release; nothing to do"
-          return 0
-        fi
-      fi
       echo "upgrade: the newest release is $release"
       ;;
     --channel)
@@ -4816,8 +4781,6 @@ upgrade_to_release() {
         exit 64
       }
       release=edge
-      # Every minute on staging: an unchanged edge build prints this one
-      # line and nothing else.
       edge_commit=$(upgrade_edge_commit "$repository" "$releases") || exit 1
       if [ -n "$edge_commit" ] && [ "${installed#* }" = "$edge_commit" ]; then
         echo "upgrade: OK: edge build $edge_commit is installed already; nothing to do"
@@ -6318,7 +6281,7 @@ case "$command" in
     upgrade_target=${1:-}
     [ "$upgrade_target" != --prepare ] || upgrade_target=${2:-}
     case "$upgrade_target" in
-      v[0-9]*|edge-*|--latest|--channel|--follow|--clear-failed) upgrade_to_release "$@" ;;
+      v[0-9]*|edge-*|--latest|--channel|--clear-failed) upgrade_to_release "$@" ;;
       *) upgrade_release "$@" ;;
     esac
     ;;
