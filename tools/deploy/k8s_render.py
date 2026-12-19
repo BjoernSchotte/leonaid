@@ -166,6 +166,9 @@ class ExtraJob:
     config_maps: tuple[tuple[str, str], ...] = ()
     # Compose networks the pod joins besides those of its steps' services.
     networks: tuple[str, ...] = ()
+    # (volume, mount path, ConfigMaps): one read-only directory projected
+    # from several optional ConfigMaps (data larger than one ConfigMap).
+    projected: tuple[tuple[str, str, tuple[str, ...]], ...] = ()
 
     @property
     def containers(self) -> tuple[JobStep, ...]:
@@ -262,6 +265,21 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
                 ("sh", "/repo/tools/deploy/edge_cms.sh", "install"),
                 keep_volumes=True,
             ),
+            # The optional campaign page seed (tools/deploy/edge_campaign_seed.py).
+            JobStep(
+                "cms-content",
+                "api",
+                (
+                    "python",
+                    "/repo/tools/deploy/edge_campaign_seed.py",
+                    "import",
+                    "/campaign",
+                ),
+                env=(
+                    ("CMS_POSTGRES_PASSWORD", "__ENV_CMS_POSTGRES_PASSWORD__"),
+                    ("CMS_S3_SECRET_ACCESS_KEY", "__ENV_CMS_S3_SECRET_ACCESS_KEY__"),
+                ),
+            ),
         ),
         main=JobStep(
             "post-sync",
@@ -275,6 +293,16 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
             ("LEONAID_EDGE_NTFY_URL", ENV_SECRET, True),
         ),
         config_maps=(("leonaid-edge-seed", "/seed"),),
+        projected=(
+            (
+                "campaign-seed",
+                "/campaign",
+                (
+                    "leonaid-edge-campaign",
+                    *(f"leonaid-edge-campaign-{index}" for index in range(1, 17)),
+                ),
+            ),
+        ),
         # The setup reads the admin's sign-in code from Mailpit.
         networks=("mail-egress",),
     ),
@@ -836,6 +864,10 @@ class Renderer:
             mounts.append(
                 {"name": config_map, "mountPath": mount_path, "readOnly": True}
             )
+        for volume_name, mount_path, _ in job.projected:
+            mounts.append(
+                {"name": volume_name, "mountPath": mount_path, "readOnly": True}
+            )
         container["volumeMounts"] = mounts
         container["workingDir"] = "/repo"
         return container, volumes
@@ -858,6 +890,18 @@ class Renderer:
                 {
                     "name": config_map,
                     "configMap": {"name": config_map, "optional": True},
+                }
+            )
+        for volume_name, _, config_maps in job.projected:
+            volumes.append(
+                {
+                    "name": volume_name,
+                    "projected": {
+                        "sources": [
+                            {"configMap": {"name": name, "optional": True}}
+                            for name in config_maps
+                        ]
+                    },
                 }
             )
         # The tools are not part of the images; the Job checks out exactly

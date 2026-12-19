@@ -253,6 +253,14 @@ when edge has none yet; its progress starts at zero, the edge System Admin
 becomes its charity admin, and the public app renders it until edge has a
 campaign page for it.
 
+The campaign page comes the same way with `tools/deploy/edge_campaign_seed.py`
+(`export-sql`, `export-media-js`, `pack`): the published page, its live
+revision, its images and their files, in the ConfigMaps
+`leonaid-edge-campaign` and `leonaid-edge-campaign-1` to `-16`. After the CMS
+setup the sync uploads the images to the edge bucket, inserts the page while
+edge has none, and turns on the campaign page for the action's alias as the
+source installation has it.
+
 ## Staging: upgrade automatically
 
 A staging host can upgrade by itself, as an image updater does:
