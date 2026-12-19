@@ -230,6 +230,16 @@ CI_MUTATIONS = (
         "evidence artifacts",
     ),
     (
+        '          --require-commit "$GITHUB_SHA"\n',
+        "",
+        "upgrade-rehearsal must upgrade to the release files",
+    ),
+    (
+        " && needs.edge.outputs.published == 'true' }}",
+        " }}",
+        "upgrade-rehearsal must upgrade to the release files",
+    ),
+    (
         "            --selectable unit=checks \\\n",
         "",
         "unit must run whenever the selector succeeded and selected the checks",
@@ -402,6 +412,18 @@ OTHER_MUTATIONS = (
         '"completed success")',
         '"completed success"|completed\\ *)',
         "release.yml: the release must require a successful CI gate",
+    ),
+    (
+        "release.yml",
+        "check_name=Upgrade%20rehearsal",
+        "check_name=Upgrade%20probe",
+        "release.yml: the release must require a successful upgrade rehearsal",
+    ),
+    (
+        "release.yml",
+        '"completed success") echo "release: the upgrade rehearsal',
+        '"completed success"|completed\\ *) echo "release: the upgrade rehearsal',
+        "release.yml: the release must require a successful upgrade rehearsal",
     ),
     (
         "release.yml",

@@ -479,6 +479,8 @@ RULES: tuple[Rule, ...] = (
             "tools/pilot_import/**",
             "tools/pilot_backup/**",
             "tools/upgrade/**",
+            # Proved by ci.yml's Upgrade rehearsal on every push to main.
+            "tools/upgrade_rehearsal/**",
             "tools/mail_relay/**",
             "tools/pilot_alerting/**",
         ),

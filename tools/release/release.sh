@@ -56,9 +56,11 @@ case $branch in
   *) die "releases come from main or release/YYYY.M.N, not $branch" ;;
 esac
 
-# All check runs on the commit finished, none failed, and the CI gate (the
-# required check of ci.yml) succeeded: the edge channel publishes before the
-# checks finish, so a published edge build says nothing about them.
+# All check runs on the commit finished, none failed, the CI gate (the
+# required check of ci.yml) succeeded, and so did the upgrade rehearsal (the
+# newest release upgraded to this commit's edge build, ci.yml job
+# upgrade-rehearsal): the edge channel publishes before the checks finish, so
+# a published edge build says nothing about them.
 # RELEASE_CHECK_RUNS (a file of "name<TAB>status<TAB>conclusion" lines)
 # replaces the GitHub query in tests.
 ci_state() {
@@ -71,12 +73,14 @@ ci_state() {
     $2 != "completed" { pending++ ; next }
     $3 != "success" && $3 != "skipped" && $3 != "neutral" { failed++ }
     $1 == "CI gate" && $3 == "success" { gate++ }
+    $1 == "Upgrade rehearsal" && $3 == "success" { rehearsal++ }
     { total++ }
     END {
       if (failed) print "failed"
       else if (pending) print "pending"
       else if (!total) print "none"
       else if (!gate) print "no-gate"
+      else if (!rehearsal) print "no-rehearsal"
       else print "green"
     }'
 }
@@ -89,6 +93,7 @@ require_green_ci() {
     pending) die "CI still runs on $1; wait for it" ;;
     none) die "no CI checks found on $1" ;;
     no-gate) die "no successful CI gate on $1; a release needs ci.yml's gate on this commit" ;;
+    no-rehearsal) die "no successful upgrade rehearsal on $1; release a main commit whose push rehearsed the upgrade (ci.yml job upgrade-rehearsal)" ;;
     *) die "CI failed on $1; fix it before releasing" ;;
   esac
 }

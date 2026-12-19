@@ -7,8 +7,9 @@ name: Release
 # digest, creates the release manifests from the effective pilot Compose
 # configuration (tools/release/release-files.sh) and publishes the GitHub
 # release with these files attached. It requires a successful CI gate (the
-# required check of ci.yml) on the commit: the edge channel publishes before
-# the checks finish, so an edge build says nothing about them. Before any
+# required check of ci.yml) and upgrade rehearsal (ci.yml job
+# upgrade-rehearsal) on the commit: the edge channel publishes before the
+# checks finish, so an edge build says nothing about them. Before any
 # image tag the FULL vulnerability gate (every unwaived fixable HIGH/CRITICAL
 # finding blocks, no per-change rule) must have passed on exactly the digests
 # it then promotes and on every pinned third-party image: either the scan
@@ -102,6 +103,33 @@ jobs:
               ;;
             *)
               echo "::error::the CI gate of $REVISION still runs ($state); start the release again when it is green"
+              exit 1
+              ;;
+          esac
+
+      # The newest release upgraded to this commit's edge build with the
+      # production upgrade (ci.yml job upgrade-rehearsal), as the staging VM
+      # did before. A dry run of an unpushed commit has none and skips this.
+      - name: Require a green upgrade rehearsal on this commit
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$REVISION/check-runs?check_name=Upgrade%20rehearsal&per_page=100" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions")] | sort_by(.started_at) | last
+              | if . == null then "missing" else "\(.status) \(.conclusion)" end')
+          case $state in
+            "completed success") echo "release: the upgrade rehearsal of $REVISION is green" ;;
+            missing)
+              echo "::error::no upgrade rehearsal ran on $REVISION (a newer push replaced its edge build); release a main commit whose push rehearsed it"
+              exit 1
+              ;;
+            completed\ *)
+              echo "::error::the upgrade rehearsal of $REVISION is $state; fix it before releasing"
+              exit 1
+              ;;
+            *)
+              echo "::error::the upgrade rehearsal of $REVISION still runs ($state); start the release again when it is green"
               exit 1
               ;;
           esac
