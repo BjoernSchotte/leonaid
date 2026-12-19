@@ -227,8 +227,12 @@ host. The CI job `edge` then commits the digests of each build to the branch
 `deploy/edge`, and Argo CD deploys `deploy/k8s/overlays/edge` of that branch.
 The manifests are generated from the same Compose files as staging and
 production (`sh tools/deploy/render.sh`; CI fails when they are stale). The
-first sync provisions Twenty, and after each sync a job creates the edge
-System Admin and runs a smoke test through the proxy. Edge data is
+first sync provisions Twenty and the CMS database and media bucket. After
+each sync a job creates the edge System Admin, completes the EmDash editor
+setup as that admin (sign-in code from the edge Mailpit), installs the
+campaign schema and runs a smoke test through the proxy. A release with new
+EmDash migrations applies them under closed CMS traffic before the CMS
+restarts. Edge data is
 disposable: there is no backup and no maintenance mode. A Compose host with
 `LEONAID_UPGRADE_CHANNEL=stable` keeps rehearsing the production upgrade for
 each release.
@@ -246,8 +250,8 @@ python3 tools/deploy/edge_seed.py export-sql krapfentaxi-2027 \
 Put `action.json` into the ConfigMap `leonaid-edge-seed` of the edge
 namespace, outside this repository. The next sync copies the action into edge
 when edge has none yet; its progress starts at zero, the edge System Admin
-becomes its charity admin, and the public app renders it, since edge runs no
-campaign site.
+becomes its charity admin, and the public app renders it until edge has a
+campaign page for it.
 
 ## Staging: upgrade automatically
 

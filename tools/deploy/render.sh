@@ -15,6 +15,7 @@ docker compose \
   --file "$root/infra/compose/compose.yml" \
   --file "$root/infra/pilot/compose.yml" \
   --profile staging-mail \
+  --profile emdash \
   config --format json >"$work/config.json"
 # Bind-mount sources are absolute host paths; the renderer maps them back
 # into the repository it gets as ROOT.

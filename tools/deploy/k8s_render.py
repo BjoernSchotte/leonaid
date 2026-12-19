@@ -72,6 +72,7 @@ REFERENCES: dict[str, tuple[str, str, bool]] = {
 # getting no Service.
 PORTS: dict[str, tuple[int, ...]] = {
     "api": (8000,),
+    "campaign-site": (3000,),
     "core-postgres": (5432,),
     "mailpit": (465, 8025),
     "proxy": (80, 443),
@@ -92,6 +93,8 @@ PORTS: dict[str, tuple[int, ...]] = {
 # never run as root need the image user's group (docker inspect / id).
 FS_GROUPS: dict[str, int] = {
     "api": 10001,
+    # The image's node user (Dockerfile.campaign-site).
+    "campaign-site": 1000,
     "rustfs": 10001,
     "twenty-server": 1000,
     "twenty-worker": 1000,
@@ -121,21 +124,54 @@ GIT_IMAGE = (
 
 
 @dataclass(frozen=True)
-class ExtraJob:
-    """A Job that runs a repository tool with the environment of a service."""
+class JobStep:
+    """One container of an ExtraJob, run with the environment of a service.
+
+    ``env`` adds variables (a value may be a sentinel); ``keep_volumes``
+    mounts the service's named volumes, the way ``docker compose run`` does.
+    """
 
     name: str
     base: str
+    command: tuple[str, ...]
+    env: tuple[tuple[str, str], ...] = ()
+    keep_volumes: bool = False
+
+
+@dataclass(frozen=True)
+class ExtraJob:
+    """A Job that runs repository tools with the environment of services.
+
+    The steps run in order as init containers after the checkout of the
+    release commit; ``main`` is the last container. Every container gets the
+    checkout at /repo, a shared scratch directory at /work and the
+    ``secret_keys``.
+    """
+
+    name: str
     hook: str
-    script: str
+    main: JobStep
     after: tuple[str, ...]
     before: tuple[str, ...] = ()
+    steps: tuple[JobStep, ...] = ()
     secret_keys: tuple[tuple[str, str, bool], ...] = ()
     service_account: str | None = None
     # (ConfigMap, mount path): mounted read-only and optional, so the Job runs
     # without it.
     config_maps: tuple[tuple[str, str], ...] = ()
+    # Compose networks the pod joins besides those of its steps' services.
+    networks: tuple[str, ...] = ()
 
+    @property
+    def containers(self) -> tuple[JobStep, ...]:
+        return (*self.steps, self.main)
+
+
+CORE_OPERATOR_ENV = (
+    ("CORE_POSTGRES_DB", "leonaid"),
+    ("CORE_POSTGRES_USER", "leonaid"),
+    ("CORE_POSTGRES_PASSWORD", "__ENV_CORE_POSTGRES_PASSWORD__"),
+)
 
 EXTRA_JOBS: tuple[ExtraJob, ...] = (
     # First sync: create the Twenty workspace schema, roles and integration
@@ -144,9 +180,10 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
     # key at start, so they wait for this Job.
     ExtraJob(
         name="twenty-provision",
-        base="api",
         hook="Sync",
-        script="tools/deploy/edge_twenty.py",
+        main=JobStep(
+            "twenty-provision", "api", ("python", "/repo/tools/deploy/edge_twenty.py")
+        ),
         after=("twenty-server",),
         before=("api", "worker"),
         secret_keys=(
@@ -155,14 +192,77 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
         ),
         service_account="leonaid-bootstrap",
     ),
-    # After every healthy sync: CRM match keys, the edge System Admin, the
-    # optional action seed (tools/deploy/edge_seed.py) and the smoke test
-    # through the proxy.
+    # Every sync, before the CMS starts: the CMS database and media bucket
+    # (steps 1 and 2 of ./leonaid pilot-cms-provision) and a release's EmDash
+    # migrations under closed CMS traffic (the cms-migrate phase of
+    # ./leonaid upgrade). tools/deploy/edge_cms.sh.
+    ExtraJob(
+        name="cms-provision",
+        hook="Sync",
+        steps=(
+            JobStep(
+                "cms-storage",
+                "api",
+                ("python", "-m", "leonaid.entrypoints.cms_storage"),
+                env=(
+                    ("CMS_S3_ACCESS_KEY_ID", "leonaid-emdash"),
+                    ("CMS_S3_SECRET_ACCESS_KEY", "__ENV_CMS_S3_SECRET_ACCESS_KEY__"),
+                ),
+            ),
+        ),
+        main=JobStep(
+            "cms-provision",
+            "campaign-site",
+            ("sh", "/repo/tools/deploy/edge_cms.sh", "sync"),
+            env=CORE_OPERATOR_ENV,
+            keep_volumes=True,
+        ),
+        after=("core-postgres", "rustfs"),
+        before=("campaign-site",),
+    ),
+    # After every healthy sync: CRM match keys, the edge System Admin and the
+    # optional action seed (tools/deploy/edge_post_sync.py prepare); the CMS
+    # editor setup by that admin and the campaign schema (steps 3 and 4 of
+    # ./leonaid pilot-cms-provision, tools/deploy/edge_cms.sh and
+    # edge_cms_setup.py); then the smoke test through the proxy.
     ExtraJob(
         name="post-sync",
-        base="api",
         hook="PostSync",
-        script="tools/deploy/edge_post_sync.py",
+        steps=(
+            JobStep(
+                "prepare",
+                "api",
+                ("python", "/repo/tools/deploy/edge_post_sync.py", "prepare"),
+            ),
+            JobStep(
+                "cms-arm",
+                "campaign-site",
+                ("sh", "/repo/tools/deploy/edge_cms.sh", "arm"),
+                keep_volumes=True,
+            ),
+            JobStep(
+                "cms-setup",
+                "api",
+                ("python", "/repo/tools/deploy/edge_cms_setup.py"),
+                env=(
+                    (
+                        "LEONAID_STAGING_MAILPIT_UI_AUTH",
+                        "__ENV_LEONAID_STAGING_MAILPIT_UI_AUTH__",
+                    ),
+                ),
+            ),
+            JobStep(
+                "cms-install",
+                "campaign-site",
+                ("sh", "/repo/tools/deploy/edge_cms.sh", "install"),
+                keep_volumes=True,
+            ),
+        ),
+        main=JobStep(
+            "post-sync",
+            "api",
+            ("python", "/repo/tools/deploy/edge_post_sync.py", "smoke"),
+        ),
         after=(),
         secret_keys=(
             ("LEONAID_EDGE_ADMIN_EMAIL", ENV_SECRET, False),
@@ -170,6 +270,8 @@ EXTRA_JOBS: tuple[ExtraJob, ...] = (
             ("LEONAID_EDGE_NTFY_URL", ENV_SECRET, True),
         ),
         config_maps=(("leonaid-edge-seed", "/seed"),),
+        # The setup reads the admin's sign-in code from Mailpit.
+        networks=("mail-egress",),
     ),
 )
 
@@ -684,23 +786,27 @@ class Renderer:
         spec = self.pod_spec(name, service, "Never")
         self.out.objects.append(self.job(name, service, spec, wave, "Sync"))
 
-    def extra_job(self, job: ExtraJob, wave: int) -> None:
-        base = self.services[job.base]
-        service = {
-            key: value
-            for key, value in base.items()
-            if key
-            not in {"volumes", "healthcheck", "command", "entrypoint", "depends_on"}
-        }
-        service["command"] = ["python", f"/repo/{job.script}"]
-        spec = self.pod_spec(job.name, service, "Never")
-        container = spec["containers"][0]
-        container["env"].extend(
-            [
-                {"name": "HOME", "value": "/tmp"},
-                {"name": "PYTHONPATH", "value": "/repo:/workspace/src"},
+    def job_container(
+        self, job: ExtraJob, step: JobStep
+    ) -> tuple[JsonObject, list[JsonObject]]:
+        """One container of an ExtraJob and the volumes it needs."""
+        base = self.services[step.base]
+        dropped = {"volumes", "healthcheck", "command", "entrypoint", "depends_on"}
+        service = {key: value for key, value in base.items() if key not in dropped}
+        if step.keep_volumes:
+            service["volumes"] = [
+                volume
+                for volume in base.get("volumes") or []
+                if volume.get("type") == "volume"
             ]
-        )
+        service["command"] = list(step.command)
+        env = EnvBuilder()
+        container = self.container(step.name, service, env)
+        for key, value in step.env:
+            env.add(key, value)
+        env.add("HOME", "/tmp")
+        env.add("PYTHONPATH", "/repo:/workspace/src")
+        container["env"] = env.render()
         for key, secret, optional in job.secret_keys:
             selector: JsonObject = {"name": secret, "key": key}
             if optional:
@@ -708,74 +814,121 @@ class Renderer:
             container["env"].append(
                 {"name": key, "valueFrom": {"secretKeyRef": selector}}
             )
-        container["workingDir"] = "/repo"
-        container.setdefault("volumeMounts", []).append(
-            {"name": "repo", "mountPath": "/repo", "readOnly": True}
-        )
-        spec.setdefault("volumes", []).append({"name": "repo", "emptyDir": {}})
+        volumes, mounts = self.mounts(step.name, service)
+        # Scratch volumes are per container; claims are shared by name.
+        for volume in volumes:
+            if "emptyDir" in volume:
+                old = volume["name"]
+                volume["name"] = f"{step.name}-{old}"
+                for mount in mounts:
+                    if mount["name"] == old:
+                        mount["name"] = volume["name"]
+        mounts += [
+            {"name": "repo", "mountPath": "/repo", "readOnly": True},
+            {"name": "work", "mountPath": "/work"},
+        ]
         for config_map, mount_path in job.config_maps:
-            container["volumeMounts"].append(
+            mounts.append(
                 {"name": config_map, "mountPath": mount_path, "readOnly": True}
             )
-            spec["volumes"].append(
+        container["volumeMounts"] = mounts
+        container["workingDir"] = "/repo"
+        return container, volumes
+
+    def extra_job(self, job: ExtraJob, wave: int) -> None:
+        containers: list[JsonObject] = []
+        volumes: list[JsonObject] = [
+            {"name": "repo", "emptyDir": {}},
+            {"name": "work", "emptyDir": {}},
+            {"name": "checkout-tmp", "emptyDir": {"medium": "Memory"}},
+        ]
+        for step in job.containers:
+            container, needed = self.job_container(job, step)
+            containers.append(container)
+            for volume in needed:
+                if volume["name"] not in {known["name"] for known in volumes}:
+                    volumes.append(volume)
+        for config_map, _ in job.config_maps:
+            volumes.append(
                 {
                     "name": config_map,
                     "configMap": {"name": config_map, "optional": True},
                 }
             )
-        # The tools are not part of the image; the Job checks out exactly the
-        # release commit of the images it runs with.
-        spec["initContainers"] = [
-            {
-                "name": "checkout",
-                "image": GIT_IMAGE,
-                "command": [
-                    "/bin/sh",
-                    "-ec",
-                    'git init -q /repo && cd /repo && git remote add origin "$REPO" && '
-                    'git fetch -q --depth 1 origin "$COMMIT" && git checkout -q FETCH_HEAD',
-                ],
-                "env": [
-                    {"name": "REPO", "value": REPO_URL},
-                    {
-                        "name": "COMMIT",
-                        "valueFrom": {
-                            "configMapKeyRef": {
-                                "name": "leonaid-release",
-                                "key": "LEONAID_RELEASE_COMMIT",
-                            }
-                        },
+        # The tools are not part of the images; the Job checks out exactly
+        # the release commit of the images it runs with.
+        checkout: JsonObject = {
+            "name": "checkout",
+            "image": GIT_IMAGE,
+            "command": [
+                "/bin/sh",
+                "-ec",
+                'git init -q /repo && cd /repo && git remote add origin "$REPO" && '
+                'git fetch -q --depth 1 origin "$COMMIT" && git checkout -q FETCH_HEAD',
+            ],
+            "env": [
+                {"name": "REPO", "value": REPO_URL},
+                {
+                    "name": "COMMIT",
+                    "valueFrom": {
+                        "configMapKeyRef": {
+                            "name": "leonaid-release",
+                            "key": "LEONAID_RELEASE_COMMIT",
+                        }
                     },
-                    {"name": "HOME", "value": "/tmp"},
-                    # The emptyDir belongs to root; git refuses a repository
-                    # another user owns unless it is marked safe.
-                    {"name": "GIT_CONFIG_COUNT", "value": "1"},
-                    {"name": "GIT_CONFIG_KEY_0", "value": "safe.directory"},
-                    {"name": "GIT_CONFIG_VALUE_0", "value": "/repo"},
-                ],
-                "securityContext": {
-                    "runAsUser": 10001,
-                    "runAsGroup": 10001,
-                    "runAsNonRoot": True,
-                    "allowPrivilegeEscalation": False,
-                    "readOnlyRootFilesystem": True,
-                    "capabilities": {"drop": ["ALL"]},
                 },
-                "resources": {
-                    "limits": {"memory": "128Mi", "cpu": "1"},
-                    "requests": {"memory": "32Mi", "cpu": "20m"},
-                },
-                "volumeMounts": [
-                    {"name": "repo", "mountPath": "/repo"},
-                    {"name": "tmpfs-0", "mountPath": "/tmp"},
-                ],
-            }
-        ]
-        spec["securityContext"] = {"fsGroup": 10001}
+                {"name": "HOME", "value": "/tmp"},
+                # The emptyDir belongs to root; git refuses a repository
+                # another user owns unless it is marked safe.
+                {"name": "GIT_CONFIG_COUNT", "value": "1"},
+                {"name": "GIT_CONFIG_KEY_0", "value": "safe.directory"},
+                {"name": "GIT_CONFIG_VALUE_0", "value": "/repo"},
+            ],
+            "securityContext": {
+                "runAsUser": 10001,
+                "runAsGroup": 10001,
+                "runAsNonRoot": True,
+                "allowPrivilegeEscalation": False,
+                "readOnlyRootFilesystem": True,
+                "capabilities": {"drop": ["ALL"]},
+            },
+            "resources": {
+                "limits": {"memory": "128Mi", "cpu": "1"},
+                "requests": {"memory": "32Mi", "cpu": "20m"},
+            },
+            "volumeMounts": [
+                {"name": "repo", "mountPath": "/repo"},
+                {"name": "checkout-tmp", "mountPath": "/tmp"},
+            ],
+        }
+        claim_owner = next(
+            (step.base for step in job.containers if step.keep_volumes),
+            job.main.base,
+        )
+        spec: JsonObject = {
+            "affinity": affinity(),
+            "automountServiceAccountToken": False,
+            "enableServiceLinks": False,
+            "restartPolicy": "Never",
+            "initContainers": [checkout, *containers[:-1]],
+            "containers": containers[-1:],
+            "volumes": volumes,
+            # Claims keep the group of the service that owns them (FS_GROUPS),
+            # or kubelet would flip it on every mount; scratch emptyDirs are
+            # world-writable anyway.
+            "securityContext": {
+                "fsGroup": FS_GROUPS.get(claim_owner, 10001),
+                "fsGroupChangePolicy": "OnRootMismatch",
+            },
+        }
         if job.service_account:
             spec["serviceAccountName"] = job.service_account
             spec["automountServiceAccountToken"] = True
-        self.out.objects.append(self.job(job.name, service, spec, wave, job.hook))
+        networks: set[str] = set(job.networks)
+        for step in job.containers:
+            networks |= set((self.services[step.base].get("networks") or {}).keys())
+        pod = {"networks": {network: None for network in sorted(networks)}}
+        self.out.objects.append(self.job(job.name, pod, spec, wave, job.hook))
 
     def claims(self, waves: dict[str, int]) -> list[JsonObject]:
         # A claim joins the wave of its first consumer: with a
@@ -790,6 +943,18 @@ class Renderer:
                     first_use[claim] = min(
                         first_use.get(claim, waves[name]), waves[name]
                     )
+        for job in EXTRA_JOBS:
+            if job.name not in waves:
+                continue
+            for step in job.containers:
+                if not step.keep_volumes:
+                    continue
+                for volume in self.services[step.base].get("volumes") or []:
+                    if volume.get("type") == "volume":
+                        claim = volume["source"]
+                        first_use[claim] = min(
+                            first_use.get(claim, waves[job.name]), waves[job.name]
+                        )
         declared = set((self.config.get("volumes") or {}).keys())
         unknown = self.out.volumes - declared
         if unknown:

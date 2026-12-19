@@ -240,8 +240,12 @@ unter Argo CD laufen. Der CI-Job `edge` schreibt dann die Digests jedes Builds
 in den Branch `deploy/edge`, und Argo CD rollt `deploy/k8s/overlays/edge`
 dieses Branches aus. Die Manifeste entstehen aus denselben Compose-Dateien wie
 Staging und Produktion (`sh tools/deploy/render.sh`; CI schlägt fehl, wenn sie
-veraltet sind). Der erste Sync provisioniert Twenty; nach jedem Sync legt ein
-Job den Edge-System-Admin an und prüft Edge über den Proxy. Edge-Daten sind
+veraltet sind). Der erste Sync provisioniert Twenty sowie Datenbank und Media-Bucket des
+CMS. Nach jedem Sync legt ein Job den Edge-System-Admin an, schließt als
+dieser Admin die EmDash-Einrichtung ab (Anmeldecode aus dem Edge-Mailpit),
+installiert das Kampagnen-Schema und prüft Edge über den Proxy. Ein Release
+mit neuen EmDash-Migrationen spielt sie bei geschlossenem CMS-Traffic ein,
+bevor der CMS neu startet. Edge-Daten sind
 wegwerfbar: kein Backup, kein Wartungsmodus. Ein Compose-Host mit
 `LEONAID_UPGRADE_CHANNEL=stable` probt weiter das Produktions-Upgrade jedes
 Releases.
@@ -260,7 +264,7 @@ Lege `action.json` in die ConfigMap `leonaid-edge-seed` des Edge-Namespace,
 außerhalb dieses Repositorys. Der nächste Sync kopiert die Aktion nach Edge,
 solange Edge noch keine hat: Der Fortschritt beginnt bei null, der
 Edge-System-Admin wird ihr Vereins-Admin, und die öffentliche App zeigt sie
-an, weil Edge keine Kampagnenseite betreibt.
+an, bis Edge eine Kampagnenseite für sie hat.
 
 ## Staging: automatisch aktualisieren
 
