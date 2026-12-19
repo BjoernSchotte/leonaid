@@ -267,7 +267,46 @@ def user_context(user: str | None) -> JsonObject:
     return context
 
 
-def security_context(service: JsonObject) -> JsonObject:
+# Pod Security Standard "baseline" (the edge namespace enforces it) allows only
+# these added capabilities.
+BASELINE_CAPABILITIES = frozenset(
+    {
+        "AUDIT_WRITE",
+        "CHOWN",
+        "DAC_OVERRIDE",
+        "FOWNER",
+        "FSETID",
+        "KILL",
+        "MKNOD",
+        "NET_BIND_SERVICE",
+        "SETFCAP",
+        "SETGID",
+        "SETPCAP",
+        "SETUID",
+        "SYS_CHROOT",
+    }
+)
+# Compose asks for the narrowest capability; on the cluster the nearest one
+# baseline allows takes its place. DAC_OVERRIDE includes reading and searching
+# every directory (core-volume-init's chown -R through 0700 directories).
+CAPABILITY_SUBSTITUTES = {"DAC_READ_SEARCH": "DAC_OVERRIDE"}
+
+
+def baseline_capabilities(name: str, added: list[str]) -> list[str]:
+    result: list[str] = []
+    for capability in added:
+        capability = CAPABILITY_SUBSTITUTES.get(capability, capability)
+        if capability not in BASELINE_CAPABILITIES:
+            raise RenderError(
+                f"{name}: capability {capability} is not allowed by the Pod "
+                "Security Standard baseline; add a substitute or drop it"
+            )
+        if capability not in result:
+            result.append(capability)
+    return result
+
+
+def security_context(name: str, service: JsonObject) -> JsonObject:
     context: JsonObject = user_context(service.get("user"))
     if service.get("read_only"):
         context["readOnlyRootFilesystem"] = True
@@ -277,7 +316,7 @@ def security_context(service: JsonObject) -> JsonObject:
     if service.get("cap_drop"):
         capabilities["drop"] = list(service["cap_drop"])
     if service.get("cap_add"):
-        capabilities["add"] = list(service["cap_add"])
+        capabilities["add"] = baseline_capabilities(name, list(service["cap_add"]))
     if capabilities:
         context["capabilities"] = capabilities
     return context
@@ -521,7 +560,7 @@ class Renderer:
         check = probe(service)
         if check:
             container["readinessProbe"] = check
-        context = security_context(service)
+        context = security_context(name, service)
         if context:
             container["securityContext"] = context
         container["resources"] = resources(service)

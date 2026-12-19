@@ -5,6 +5,7 @@ Standard library only: python3 tools/deploy/k8s_render_test.py
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -16,6 +17,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from tools.deploy import edge_release, k8s_render  # noqa: E402
 
 DIGEST = "sha256:" + "a" * 64
+STACK_FILE = Path(__file__).resolve().parents[2] / "deploy/k8s/base/stack.yaml"
+
+
+def committed_stack() -> list[dict[str, Any]]:
+    """The generated stack.yaml: JSON documents after a comment header."""
+    text = STACK_FILE.read_text(encoding="utf-8")
+    body = "\n".join(line for line in text.splitlines() if not line.startswith("#"))
+    return [json.loads(part) for part in body.split("\n---\n") if part.strip()]
+
+
+STACK = committed_stack()
 
 
 def service(**fields: Any) -> dict[str, Any]:
@@ -285,6 +297,29 @@ class RendererTest(unittest.TestCase):
         self.assertEqual(
             check["exec"]["command"], ["/bin/sh", "-c", "test $(cat /x) = ok"]
         )
+
+    def test_capabilities_stay_within_pod_security_baseline(self) -> None:
+        context = k8s_render.security_context(
+            "init", {"cap_drop": ["ALL"], "cap_add": ["CHOWN", "DAC_READ_SEARCH"]}
+        )
+        self.assertEqual(
+            context["capabilities"],
+            {"drop": ["ALL"], "add": ["CHOWN", "DAC_OVERRIDE"]},
+        )
+        with self.assertRaisesRegex(
+            k8s_render.RenderError, "init: capability SYS_ADMIN"
+        ):
+            k8s_render.security_context("init", {"cap_add": ["SYS_ADMIN"]})
+        # The committed stack holds nothing the edge namespace would refuse.
+        for document in STACK:
+            pod = document.get("spec", {}).get("template", {}).get("spec", {})
+            for container in pod.get("initContainers", []) + pod.get("containers", []):
+                added = (
+                    container.get("securityContext", {})
+                    .get("capabilities", {})
+                    .get("add", [])
+                )
+                self.assertLessEqual(set(added), k8s_render.BASELINE_CAPABILITIES)
 
 
 class EdgeReleaseTest(unittest.TestCase):
