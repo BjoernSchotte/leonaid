@@ -233,6 +233,22 @@ disposable: there is no backup and no maintenance mode. A Compose host with
 `LEONAID_UPGRADE_CHANNEL=stable` keeps rehearsing the production upgrade for
 each release.
 
+Edge starts without an action. To test with the configuration of a real one,
+export it on the source installation (read-only; configuration only, no
+orders, contacts or members):
+
+```sh
+python3 tools/deploy/edge_seed.py export-sql krapfentaxi-2027 \
+  | docker exec -i <core-postgres container> psql -U leonaid -d leonaid -tA \
+  > action.json
+```
+
+Put `action.json` into the ConfigMap `leonaid-edge-seed` of the edge
+namespace, outside this repository. The next sync copies the action into edge
+when edge has none yet; its progress starts at zero, the edge System Admin
+becomes its charity admin, and the public app renders it, since edge runs no
+campaign site.
+
 ## Staging: upgrade automatically
 
 A staging host can upgrade by itself, as an image updater does:

@@ -1283,7 +1283,7 @@ check_infra() {
       --user "$host_user" -e HOME=/tmp \
       -v "$root:/workspace:ro" \
       "$PLAYWRIGHT_IMAGE" \
-      python3 /workspace/tools/deploy/k8s_render_test.py
+      sh -c 'python3 /workspace/tools/deploy/k8s_render_test.py && python3 /workspace/tools/deploy/edge_seed_test.py'
 }
 
 # One survey shard (decision E-027): the same command locally and in CI.

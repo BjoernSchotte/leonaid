@@ -322,6 +322,22 @@ class RendererTest(unittest.TestCase):
                 self.assertLessEqual(set(added), k8s_render.BASELINE_CAPABILITIES)
 
 
+class SeedMountTest(unittest.TestCase):
+    def test_post_sync_mounts_the_optional_seed(self) -> None:
+        jobs = [d for d in committed_stack() if d.get("kind") == "Job"]
+        post_sync = next(j for j in jobs if j["metadata"]["name"].endswith("post-sync"))
+        spec = post_sync["spec"]["template"]["spec"]
+        volume = next(v for v in spec["volumes"] if v["name"] == "leonaid-edge-seed")
+        self.assertEqual(
+            volume["configMap"], {"name": "leonaid-edge-seed", "optional": True}
+        )
+        mounts = spec["containers"][0]["volumeMounts"]
+        self.assertIn(
+            {"name": "leonaid-edge-seed", "mountPath": "/seed", "readOnly": True},
+            mounts,
+        )
+
+
 class EdgeReleaseTest(unittest.TestCase):
     def release(self, extra: str = "") -> str:
         lines = [
