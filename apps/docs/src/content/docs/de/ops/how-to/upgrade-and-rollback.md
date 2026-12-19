@@ -266,6 +266,14 @@ solange Edge noch keine hat: Der Fortschritt beginnt bei null, der
 Edge-System-Admin wird ihr Vereins-Admin, und die öffentliche App zeigt sie
 an, bis Edge eine Kampagnenseite für sie hat.
 
+Die Kampagnenseite kommt genauso mit `tools/deploy/edge_campaign_seed.py`
+(`export-sql`, `export-media-js`, `pack`): die veröffentlichte Seite, ihre
+Live-Version, ihre Bilder und deren Dateien, in den ConfigMaps
+`leonaid-edge-campaign` und `leonaid-edge-campaign-1` bis `-16`. Nach der
+CMS-Einrichtung lädt der Sync die Bilder in den Edge-Bucket, legt die Seite
+an, solange Edge keine hat, und schaltet für den Alias der Aktion die
+Kampagnenseite ein, wie die Quellinstallation es hat.
+
 ## Staging: automatisch aktualisieren
 
 Ein Staging-Host kann sich selbst aktualisieren, wie ein Image-Updater:
