@@ -5287,6 +5287,11 @@
                 "mountPath": "/repo",
                 "name": "repo",
                 "readOnly": true
+              },
+              {
+                "mountPath": "/seed",
+                "name": "leonaid-edge-seed",
+                "readOnly": true
               }
             ],
             "workingDir": "/repo"
@@ -5382,6 +5387,13 @@
           {
             "emptyDir": {},
             "name": "repo"
+          },
+          {
+            "configMap": {
+              "name": "leonaid-edge-seed",
+              "optional": true
+            },
+            "name": "leonaid-edge-seed"
           }
         ]
       }
