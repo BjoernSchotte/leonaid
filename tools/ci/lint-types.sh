@@ -54,7 +54,7 @@ python_lane() {
     tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
-    tools/upgrade tools/emdash_spike tools/proxy packages/testkit
+    tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
   run_python uv run --frozen --no-sync ruff format --check \
     migrations src tests tools/action_admin tools/actions tools/activities tools/backup \
     tools/activity_feed tools/assignments tools/ci tools/commitments tools/delivery \
@@ -65,7 +65,7 @@ python_lane() {
     tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
-    tools/upgrade tools/emdash_spike tools/proxy packages/testkit
+    tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
   run_python uv run --frozen --no-sync mypy \
     migrations src tools/action_admin tools/actions tools/activities tools/backup \
     tools/activity_feed tools/assignments tools/ci tools/commitments tools/delivery \
@@ -76,7 +76,7 @@ python_lane() {
     tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
-    tools/upgrade tools/emdash_spike tools/proxy packages/testkit
+    tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
   run_python uv run --frozen --no-sync \
     python tools/openapi/generate.py --root /workspace --check
   run_python uv run --frozen --no-sync \

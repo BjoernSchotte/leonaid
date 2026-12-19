@@ -756,6 +756,9 @@ jobs:
     # promotes only digests main's Build job attested (promote.py).
     name: Edge channel
     needs: [build, attest]
+    outputs:
+      # true when this run published edge (the commit was still main's tip).
+      published: ${{ steps.tip.outputs.current }}
     # !cancelled(): a cancelled run never publishes; build success is
     # required explicitly.
     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
@@ -835,6 +838,22 @@ jobs:
               "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
               --verify-tag --prerelease --latest=false --title "LeonAid edge" --notes "$notes"
           fi
+      # The upgrade rehearsal takes exactly these files, not the edge
+      # pre-release, which the next push may replace mid-run.
+      - name: Collect the edge release files for the upgrade rehearsal
+        if: steps.tip.outputs.current == 'true'
+        run: |
+          mkdir -p .artifacts/ci/edge-release-files
+          cp "$OUT/release-images.env" "$OUT/release-manifest.json" \
+            "$OUT/release-manifest-cms.json" "$OUT/SHA256SUMS" \
+            .artifacts/ci/edge-release-files/
+      - name: Keep the edge release files for the upgrade rehearsal
+        if: steps.tip.outputs.current == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: edge-release-files
+          path: .artifacts/ci/edge-release-files
+          retention-days: 7
       - name: Deploy the build to the edge cluster (branch deploy/edge)
         # Argo CD in the homelab cluster deploys deploy/k8s/overlays/edge of
         # this branch (specs/edge-argocd); polled every 60 s.
@@ -842,6 +861,53 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: sh tools/deploy/publish-edge-branch.sh "$OUT/release-images.env"
+
+  upgrade-rehearsal:
+    # The release rehearsal the staging VM did (tools/upgrade_rehearsal):
+    # installs the newest release from its published images and files the
+    # way an operator sets up a staging host, adds data, runs exactly the
+    # production upgrade (./leonaid upgrade) to this push's edge build and
+    # checks that it serves and kept the data. ./leonaid release and
+    # release.yml refuse a commit without this check. Outside the CI gate;
+    # only for a push whose edge job published edge.
+    name: Upgrade rehearsal
+    needs: [edge]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.edge.result == 'success' && needs.edge.outputs.published == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/upgrade-rehearsal
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release tags and the newest release's commit.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the edge release files of this push
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: edge-release-files
+          path: ${{ runner.temp }}/edge-release-files
+      - name: Start freeing runner disk from unused toolchains
+        run: sh tools/ci/free-runner-disk.sh start
+      - name: Finish freeing runner disk
+        run: sh tools/ci/free-runner-disk.sh wait
+      - name: Rehearse the upgrade from the newest release to this build
+        run: >-
+          bash tools/ci/run-job.sh upgrade-rehearsal
+          sh tools/upgrade_rehearsal/rehearse.sh .
+          --target-files "$RUNNER_TEMP/edge-release-files"
+          --require-commit "$GITHUB_SHA"
+      - name: Publish rehearsal evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: upgrade-rehearsal
+          path: .artifacts/ci/upgrade-rehearsal
+          if-no-files-found: ignore
+          retention-days: 30
 
   edge-scan:
     # The Vulnerability gate of this push scanned exactly the digests the

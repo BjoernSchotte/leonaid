@@ -311,6 +311,7 @@ class ReleaseScriptTest(unittest.TestCase):
         result = self.release_with_checks(
             "Lint and types\tcompleted\tsuccess",
             "CI gate\tcompleted\tsuccess",
+            "Upgrade rehearsal\tcompleted\tsuccess",
             "E2E 1/2\tcompleted\tskipped",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -333,6 +334,11 @@ class ReleaseScriptTest(unittest.TestCase):
                 "CI gate\tin_progress\t",
             ),
             "no CI checks found": (),
+            # The newest release must have upgraded to this build first.
+            "no successful upgrade rehearsal": (
+                "Edge channel\tcompleted\tsuccess",
+                "CI gate\tcompleted\tsuccess",
+            ),
         }
         for expected, runs in cases.items():
             with self.subTest(expected=expected):
