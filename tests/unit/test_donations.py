@@ -235,6 +235,26 @@ def test_the_three_series_need_three_prefixes() -> None:
         assert code_of(error) == "legal_number_prefixes_not_distinct"
 
 
+def test_no_prefix_extends_another_by_digits() -> None:
+    # Invoices "KT26-"/width 4 and pledges "KT26-0"/width 3 would both give
+    # "KT26-0001": the series compete for one number (ADR-0015).
+    for changes in (
+        {"pledge_prefix": "KT26-0"},
+        {"receipt_prefix": "KT26-1"},
+        {"pledge_prefix": "ZB26-1"},
+        {"pledge_prefix": "SP2", "receipt_prefix": "SP26"},
+    ):
+        with pytest.raises(DomainInvariantError) as error:
+            replace(valid_draft(), donations=body(**changes))
+        assert code_of(error) == "legal_number_prefixes_not_distinct"
+    # A prefix that goes on with a letter or a hyphen stays apart.
+    for changes in (
+        {"pledge_prefix": "KT26-S"},
+        {"pledge_prefix": "KT26-A-", "receipt_prefix": "KT26-B-"},
+    ):
+        assert replace(valid_draft(), donations=body(**changes)).donations
+
+
 def test_the_body_takes_a_known_legal_form() -> None:
     with pytest.raises(DomainInvariantError) as error:
         replace(valid_draft(), donations=body(legal_form="verein"))

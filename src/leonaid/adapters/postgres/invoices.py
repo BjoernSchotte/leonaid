@@ -11,7 +11,8 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from leonaid.adapters.postgres.retry import (
-    RETRYABLE_ERRORS,
+    is_retryable,
+    RETRY_CANDIDATES,
     SERIALIZABLE_ATTEMPTS,
     serialization_pause,
 )
@@ -232,7 +233,9 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                             request_id=request_id,
                             occurred_at=occurred_at,
                         )
-                except RETRYABLE_ERRORS:
+                except RETRY_CANDIDATES as error:
+                    if not is_retryable(error):
+                        raise
                     if attempt == SERIALIZABLE_ATTEMPTS - 1:
                         raise Conflict(
                             "invoice_concurrent_retry",

@@ -192,6 +192,24 @@ class LegalConfigurationDraft:
                     "Rechnungen, Spendenzusagen und Zuwendungsbestätigungen "
                     "benötigen je ein eigenes Präfix.",
                 )
+            # A number is prefix + digits, so two series can only ever share a
+            # number when one prefix is another one followed by digits ("R"
+            # and "R0": "R0001" of width 4 and 3). Without such a pair no two
+            # series can collide at any serial or width.
+            if any(
+                longer != shorter
+                and longer.startswith(shorter)
+                and longer[len(shorter) :].isdigit()
+                for shorter in prefixes
+                for longer in prefixes
+            ):
+                raise DomainInvariantError(
+                    "legal_number_prefixes_not_distinct",
+                    "Kein Präfix darf ein anderes nur um Ziffern verlängern "
+                    "(etwa „R“ und „R0“): sonst können Rechnungen, "
+                    "Spendenzusagen und Zuwendungsbestätigungen dieselbe "
+                    "Nummer erhalten.",
+                )
         for field_name, label, (minimum, maximum) in (
             ("privacy_policy_text", "Datenschutzerklärung", PRIVACY_POLICY_LIMITS),
             (
