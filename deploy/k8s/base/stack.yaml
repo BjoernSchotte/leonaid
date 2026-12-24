@@ -3266,7 +3266,7 @@
               "noeviction"
             ],
             "env": [],
-            "image": "docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee",
+            "image": "docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc",
             "name": "twenty-redis",
             "ports": [
               {
@@ -5051,7 +5051,7 @@
                 "value": "/repo"
               }
             ],
-            "image": "docker.io/alpine/git:v2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1",
+            "image": "docker.io/alpine/git:v2.56.1@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5",
             "name": "checkout",
             "resources": {
               "limits": {
@@ -5395,7 +5395,7 @@
                 "value": "/repo"
               }
             ],
-            "image": "docker.io/alpine/git:v2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1",
+            "image": "docker.io/alpine/git:v2.56.1@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5",
             "name": "checkout",
             "resources": {
               "limits": {
@@ -6409,7 +6409,7 @@
                 "value": "/repo"
               }
             ],
-            "image": "docker.io/alpine/git:v2.56.1@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1",
+            "image": "docker.io/alpine/git:v2.56.1@sha256:9715cfe170c5ace9f686bf65e325bca30296b8ad7ba20a910e4db2df17a224d5",
             "name": "checkout",
             "resources": {
               "limits": {

@@ -675,7 +675,7 @@ services:
   # service by this name. Valkey cannot read Redis 7.4 RDB files (format 12);
   # infra/upgrade/twenty-queue-store.sh drains and resets an old volume.
   twenty-redis:
-    image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:032c1b5d24d87497ad29fb4aeaad05205cf04a3659fa2971fb7a0c33644e6fee
+    image: docker.io/valkey/valkey:9.1.5-alpine3.25@sha256:c2047d12bffb8c00e1aafbb2b64322250bc3ca09a3da7e0cb740d678969e94bc
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
