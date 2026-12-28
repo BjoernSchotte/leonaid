@@ -5968,7 +5968,8 @@
               "enum": [
                 "system_admin",
                 "finance_reader",
-                "finance_manager"
+                "finance_manager",
+                "privacy_officer"
               ],
               "type": "string"
             },
@@ -12358,7 +12359,8 @@
               "enum": [
                 "system_admin",
                 "finance_reader",
-                "finance_manager"
+                "finance_manager",
+                "privacy_officer"
               ],
               "type": "string"
             },
@@ -12546,6 +12548,7 @@
               "system_admin",
               "finance_reader",
               "finance_manager",
+              "privacy_officer",
               "charity_admin",
               "acquirer",
               "driver"
@@ -34285,7 +34288,8 @@
               "enum": [
                 "system_admin",
                 "finance_reader",
-                "finance_manager"
+                "finance_manager",
+                "privacy_officer"
               ],
               "title": "Role",
               "type": "string"

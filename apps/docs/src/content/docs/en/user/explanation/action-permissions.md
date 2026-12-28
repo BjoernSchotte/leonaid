@@ -4,14 +4,15 @@ description: Why LeonAid binds navigation, records, and actions to global and ca
 docId: DOC-P019
 audience: [user]
 diataxis: explanation
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 2043b72b7c5453b37978f2a58436243dbc378a00
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 LeonAid separates global responsibility from work in one charity campaign.
-`system_admin`, `finance_reader`, and `finance_manager` may act globally.
+`system_admin`, `finance_reader`, `finance_manager`, and `privacy_officer`
+may act globally.
 `charity_admin`, `acquirer`, campaign-scoped `finance_reader`, and `driver`
 always belong to one campaign.
 

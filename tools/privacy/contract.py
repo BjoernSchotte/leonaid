@@ -32,6 +32,10 @@ SIMONE_ID = UUID("10000000-0000-4000-8000-000000000001")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
 BERND_ID = UUID("10000000-0000-4000-8000-000000000005")
 ANNA_ID = UUID("10000000-0000-4000-8000-000000000004")
+FINN_ID = UUID("10000000-0000-4000-8000-000000000007")
+# The club's data protection officer: synthetic, created by this contract.
+DORA_ID = UUID("10000000-0000-4000-8000-000000000099")
+DORA_EMAIL = "dora.datenschutz@leonaid.invalid"
 ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
 COMPANY_ID = UUID("40000000-0000-4000-8000-000000000001")
 FOREIGN_COMPANY_ID = UUID("40000000-0000-4000-8000-000000000002")
@@ -84,10 +88,12 @@ async def seed_sessions(connection: asyncpg.Connection[Any]) -> dict[str, str]:
         ("simone-stale", SIMONE_ID, now - timedelta(hours=1)),
         ("klara", KLARA_ID, now),
         ("anna", ANNA_ID, now),
+        ("finn", FINN_ID, now),
+        ("dora", DORA_ID, now),
     )
     await connection.execute(
         "DELETE FROM user_session WHERE user_id = ANY($1::uuid[])",
-        [SIMONE_ID, KLARA_ID, ANNA_ID],
+        [SIMONE_ID, KLARA_ID, ANNA_ID, FINN_ID, DORA_ID],
     )
     tokens: dict[str, str] = {}
     for label, user_id, fresh_at in sessions:
@@ -110,6 +116,112 @@ async def seed_sessions(connection: asyncpg.Connection[Any]) -> dict[str, str]:
             fresh_at,
         )
     return tokens
+
+
+async def seed_privacy_officer(connection: asyncpg.Connection[Any]) -> None:
+    """An active account without any role yet; the admin grants them by API."""
+    await connection.execute(
+        """
+        INSERT INTO user_account (
+            id, email, display_name, status, email_verified_at,
+            created_at, updated_at
+        )
+        VALUES ($1, $2, 'Dora Datenschutz', 'active', now(), now(), now())
+        ON CONFLICT (id) DO NOTHING
+        """,
+        DORA_ID,
+        DORA_EMAIL,
+    )
+    await connection.execute("DELETE FROM user_global_role WHERE user_id = $1", DORA_ID)
+
+
+async def change_role(
+    api: httpx.AsyncClient,
+    path: str,
+    *,
+    enabled: bool,
+    command_id: str,
+) -> dict[str, Any]:
+    """One role change by the system admin, against the member's revision."""
+    simone = headers(token_for("simone", SIMONE_ID))
+    detail = await api.get(f"/api/v1/admin/members/{DORA_ID}", headers=simone)
+    detail.raise_for_status()
+    changed = await api.patch(
+        f"/api/v1/admin/members/{DORA_ID}/{path}",
+        headers={**simone, "Idempotency-Key": command_id},
+        json={"enabled": enabled, "expectedRevision": detail.json()["revision"]},
+    )
+    if changed.status_code != 200:
+        raise ContractFailure(f"Role change {path} failed: {changed.text}")
+    return dict(changed.json())
+
+
+async def dora_roles(api: httpx.AsyncClient) -> tuple[set[str], set[str]]:
+    detail = await api.get(
+        f"/api/v1/admin/members/{DORA_ID}",
+        headers=headers(token_for("simone", SIMONE_ID)),
+    )
+    detail.raise_for_status()
+    payload = detail.json()
+    return set(payload["globalRoles"]), {
+        f"{item['actionId']}:{item['role']}" for item in payload["actionMemberships"]
+    }
+
+
+async def grant_several_roles(api: httpx.AsyncClient) -> None:
+    """One account, four roles: two club-wide, two in the same action.
+
+    The product owner wants that explicitly. Each role is granted and
+    revoked on its own; revoking one leaves the other three.
+    """
+    for path in (
+        "global-roles/privacy_officer",
+        "global-roles/finance_manager",
+        f"actions/{ACTION_ID}/roles/charity_admin",
+        f"actions/{ACTION_ID}/roles/acquirer",
+    ):
+        result = await change_role(
+            api, path, enabled=True, command_id=f"privacy-officer:grant:{path}"
+        )
+        if result.get("enabled") is not True:
+            raise ContractFailure(f"Role {path} was not granted")
+    expected = (
+        {"privacy_officer", "finance_manager"},
+        {f"{ACTION_ID}:charity_admin", f"{ACTION_ID}:acquirer"},
+    )
+    if await dora_roles(api) != expected:
+        raise ContractFailure("The account does not hold all four roles at once")
+    revoked = await change_role(
+        api,
+        "global-roles/finance_manager",
+        enabled=False,
+        command_id="privacy-officer:revoke:finance_manager",
+    )
+    if revoked.get("roleLabel") != "Finanzen" or revoked.get("enabled") is not False:
+        raise ContractFailure("Revoking finance_manager returned the wrong change")
+    if await dora_roles(api) != ({"privacy_officer"}, expected[1]):
+        raise ContractFailure("Revoking one role touched the others")
+    await change_role(
+        api,
+        "global-roles/finance_manager",
+        enabled=True,
+        command_id="privacy-officer:regrant:finance_manager",
+    )
+    if await dora_roles(api) != expected:
+        raise ContractFailure("The finance role did not come back beside the others")
+
+    me = await api.get(
+        "/api/v1/identity/me", headers=headers(token_for("dora", DORA_ID))
+    )
+    me.raise_for_status()
+    identity = me.json()
+    if sorted(identity["globalRoles"]) != ["finance_manager", "privacy_officer"]:
+        raise ContractFailure("The session does not carry both global roles")
+    if "Datenschutz" not in identity["roleLabels"]:
+        raise ContractFailure("The session does not name the privacy role")
+    web = {item["key"] for item in identity["navigation"] if item["surface"] == "web"}
+    if "privacy" not in web or web & {"system", "legal"}:
+        raise ContractFailure(f"Privacy officer navigation is wrong: {sorted(web)}")
 
 
 async def immutable_hashes(connection: asyncpg.Connection[Any]) -> dict[str, str]:
@@ -195,6 +307,7 @@ async def prepare(
     connection: asyncpg.Connection[Any],
     baseline_path: Path,
 ) -> None:
+    await seed_privacy_officer(connection)
     tokens = await seed_sessions(connection)
     await seed_inbox_cases(connection)
     # Before the erasure the search finds the subject's company by its name.
@@ -312,16 +425,43 @@ async def prepare(
         ):
             raise ContractFailure("Data export contains foreign or incomplete data")
 
-        forbidden = await api.post(
+        # Charity admin, finance reader and acquirer: no privacy access.
+        for label in ("klara", "finn", "anna"):
+            forbidden = await api.post(
+                "/api/v1/admin/privacy/lookup",
+                headers=headers(tokens[label]),
+                json={"email": EMAIL},
+            )
+            if (
+                forbidden.status_code != 403
+                or error_code(forbidden) != "privacy_access_required"
+            ):
+                raise ContractFailure(f"{label} could read global privacy data")
+
+        await grant_several_roles(api)
+        officer_lookup = await api.post(
             "/api/v1/admin/privacy/lookup",
-            headers=headers(tokens["klara"]),
+            headers=headers(tokens["dora"]),
             json={"email": EMAIL},
         )
+        officer_lookup.raise_for_status()
+        if officer_lookup.json().get("subjectEmail") != EMAIL:
+            raise ContractFailure("Privacy officer lookup did not find the subject")
+        officer_export = await api.post(
+            "/api/v1/admin/privacy/exports",
+            headers=headers(tokens["dora"]),
+            json={"email": EMAIL},
+        )
+        officer_export.raise_for_status()
+        # The privacy role opens no system administration.
+        officer_system = await api.get(
+            "/api/v1/admin/operations", headers=headers(tokens["dora"])
+        )
         if (
-            forbidden.status_code != 403
-            or error_code(forbidden) != "system_admin_required"
+            officer_system.status_code != 403
+            or error_code(officer_system) != "system_admin_required"
         ):
-            raise ContractFailure("Charity admin could read global privacy data")
+            raise ContractFailure("Privacy officer opened the system administration")
 
         stale = await api.post(
             "/api/v1/admin/privacy/exports",
@@ -333,19 +473,21 @@ async def prepare(
 
 
 async def act(connection: asyncpg.Connection[Any]) -> None:
-    """The admin's UI steps through the API: revoke the consent, then erase.
+    """The privacy officer's UI steps through the API: revoke, then erase.
 
     The erasure needs the address typed again exactly; the server enforces
     it. The client-side disabled button is proven in system-admin.test.tsx.
+    The system admin keeps the lookup in between.
     """
     simone = headers(token_for("simone", SIMONE_ID))
+    dora = headers(token_for("dora", DORA_ID))
     async with httpx.AsyncClient(
         base_url=require_env("API_BASE_URL").rstrip("/"),
         timeout=60,
     ) as api:
         revoked = await api.post(
             f"/api/v1/admin/privacy/consents/{CONSENT_ID}/revoke",
-            headers=simone,
+            headers=dora,
             json={"reason": "Kontaktwunsch der betroffenen Person"},
         )
         revoked.raise_for_status()
@@ -371,7 +513,7 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
         )
         mismatch = await api.post(
             "/api/v1/admin/privacy/erasures",
-            headers=simone,
+            headers=dora,
             json={"email": EMAIL, "confirmation": EMAIL[:-1]},
         )
         if (
@@ -398,7 +540,7 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
             raise ContractFailure("The refused erasure changed data")
         erased = await api.post(
             "/api/v1/admin/privacy/erasures",
-            headers=simone,
+            headers=dora,
             json={"email": EMAIL, "confirmation": EMAIL},
         )
         erased.raise_for_status()
@@ -546,6 +688,27 @@ async def assert_result(
     )
     if audit_leak:
         raise ContractFailure("Privacy audit contains the raw email address")
+    # The irreversible steps name the privacy officer who ran them.
+    actors = {
+        str(row["event_type"]): row["actor_user_id"]
+        for row in await connection.fetch(
+            """
+            SELECT event_type, actor_user_id
+            FROM audit_event
+            WHERE event_type IN (
+                'privacy_contact_suppressed', 'privacy_subject_anonymized'
+            )
+            ORDER BY occurred_at
+            """
+        )
+    }
+    if actors != {
+        "privacy_contact_suppressed": DORA_ID,
+        "privacy_subject_anonymized": DORA_ID,
+    }:
+        raise ContractFailure(f"Privacy audit does not name the officer: {actors}")
+    if erasure["requested_by_user_id"] != DORA_ID:
+        raise ContractFailure("Erasure case does not name the privacy officer")
 
     anna = token_for("anna", ANNA_ID)
     async with httpx.AsyncClient(
@@ -611,6 +774,34 @@ async def assert_result(
         raise ContractFailure("A new assignment did not end the erasure marker")
     if len(await sponsor_search_hits(klara, "Musterwerk")) != 2:
         raise ContractFailure("The search does not find the newly assigned sponsor")
+
+    # Revoking the privacy role ends the access at once; the other three
+    # roles stay.
+    async with httpx.AsyncClient(
+        base_url=require_env("API_BASE_URL").rstrip("/"),
+        timeout=60,
+    ) as api:
+        await change_role(
+            api,
+            "global-roles/privacy_officer",
+            enabled=False,
+            command_id="privacy-officer:revoke:privacy_officer",
+        )
+        refused = await api.post(
+            "/api/v1/admin/privacy/lookup",
+            headers=headers(token_for("dora", DORA_ID)),
+            json={"email": EMAIL},
+        )
+        if (
+            refused.status_code != 403
+            or error_code(refused) != "privacy_access_required"
+        ):
+            raise ContractFailure("A revoked privacy officer kept the access")
+        if await dora_roles(api) != (
+            {"finance_manager"},
+            {f"{ACTION_ID}:charity_admin", f"{ACTION_ID}:acquirer"},
+        ):
+            raise ContractFailure("Revoking the privacy role touched the others")
 
 
 async def run(command: str, baseline_path: Path) -> None:

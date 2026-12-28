@@ -23,6 +23,13 @@ from leonaid.platform.http import (
     TransportModel as TransportModel,
 )
 
+GlobalRoleValue = Literal[
+    "system_admin",
+    "finance_reader",
+    "finance_manager",
+    "privacy_officer",
+]
+
 
 class PlatformStatusResponse(TransportModel):
     service: str = Field(examples=["leonaid-api"])
@@ -189,7 +196,7 @@ class CurrentIdentityResponse(TransportModel):
     user_id: UUID
     display_name: str
     email: str
-    global_roles: list[Literal["system_admin", "finance_reader", "finance_manager"]]
+    global_roles: list[GlobalRoleValue]
     action_memberships: list[IdentityMembershipResponse]
     role_labels: list[str]
     navigation: list[NavigationItemResponse]
@@ -232,7 +239,7 @@ class MemberDirectoryMemberResponse(TransportModel):
     status: Literal["invited", "active", "suspended", "archived"]
     status_label: str
     revision: int = Field(ge=1)
-    global_roles: list[Literal["system_admin", "finance_reader", "finance_manager"]]
+    global_roles: list[GlobalRoleValue]
     global_role_labels: list[str]
     action_memberships: list[MemberDirectoryMembershipResponse]
     last_login_at: datetime | None
@@ -269,6 +276,7 @@ class MemberRoleChangeResponse(TransportModel):
         "system_admin",
         "finance_reader",
         "finance_manager",
+        "privacy_officer",
         "charity_admin",
         "acquirer",
         "driver",

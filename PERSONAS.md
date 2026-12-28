@@ -136,6 +136,21 @@ for `finance_manager` yet; the role exists technically.
 
 **Interface:** ERP-light area of the back-office web app.
 
+### Data protection officer
+
+**Goal:** Answer data subject requests (access, objection, erasure) for the
+club without operating the installation.
+
+**Context:** The club's appointed data protection contact; often also active
+in other roles, for example finance or one action.
+
+**Core tasks in the PoC:** with the global role `privacy_officer` (UI:
+**Datenschutz**), only the **Datenschutz** page: look up evidence and contact
+blocks for an exact email address, export the data access report, revoke a
+consent and run the anonymization with the typed confirmation. The audit
+records them as the actor. No users, global roles, system or legal settings.
+Only the system admin grants the role; it combines with any other role.
+
 ### System admin
 
 **Goal:** Run a single club installation securely, available and recoverable.
@@ -208,6 +223,7 @@ images; receive the result.
 | `system_admin`    | global                 | operations, users and integrations     |
 | `finance_reader`  | global or action       | read invoices and finance status       |
 | `finance_manager` | global                 | record finance status, control cancels |
+| `privacy_officer` | global                 | data subject requests (Datenschutz)    |
 | `charity_admin`   | action                 | fully manage their own charity action  |
 | `acquirer`        | action                 | acquire assigned sponsors              |
 | `driver`          | action with `delivery` | later delivery                         |

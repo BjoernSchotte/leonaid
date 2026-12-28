@@ -106,6 +106,21 @@ export interface AppProps {
   readonly client: LeonAidApiClient;
 }
 
+function RedirectInAdmin({ href }: { readonly href: string }) {
+  useEffect(() => {
+    window.location.replace(href);
+  }, [href]);
+
+  return (
+    <main className="ui-main">
+      <div aria-live="polite" className="action-loading" role="status">
+        <span aria-hidden="true" />
+        <h1>Verwaltung wird geöffnet</h1>
+      </div>
+    </main>
+  );
+}
+
 function RedirectToOperationalApp({
   landingPath,
 }: {
@@ -315,6 +330,22 @@ export function App({ client }: AppProps) {
   }
 
   const currentRoute = route(availableModules);
+  // Without the admin overview (the data protection officer alone has only
+  // the privacy area) the start page is the first area Core lists.
+  const firstArea = identity.data.navigation.find(
+    (item) =>
+      item.surface === "web" &&
+      !webModules.some((module) => module.id === item.key),
+  );
+  if (
+    currentRoute.kind === "dashboard" &&
+    firstArea &&
+    !identity.data.navigation.some(
+      (item) => item.surface === "web" && item.key === "overview-web",
+    )
+  ) {
+    return <RedirectInAdmin href={firstArea.href} />;
+  }
   const scoped = CAMPAIGN_SCOPED_ROUTES.has(currentRoute.kind);
   const campaigns = railCampaigns(identity.data);
   const usable = (id: string) => campaigns.some((item) => item.id === id);

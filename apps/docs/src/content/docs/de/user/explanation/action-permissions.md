@@ -4,15 +4,15 @@ description: Warum LeonAid Navigation, Datensätze und Aktionen an globale und a
 docId: DOC-P019
 audience: [user]
 diataxis: explanation
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 2043b72b7c5453b37978f2a58436243dbc378a00
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 LeonAid trennt globale Verantwortung von der Arbeit in einer einzelnen
-Charity-Aktion. `system_admin`, `finance_reader` und `finance_manager` können
-global wirken. `charity_admin`, `acquirer`, aktionsbezogenes
+Charity-Aktion. `system_admin`, `finance_reader`, `finance_manager` und
+`privacy_officer` können global wirken. `charity_admin`, `acquirer`, aktionsbezogenes
 `finance_reader` und `driver` gehören immer zu einer konkreten Aktion.
 
 Deshalb kann dieselbe Person in Aktion A Charity-Admin, in Aktion B
