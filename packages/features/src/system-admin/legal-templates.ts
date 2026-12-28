@@ -7,7 +7,7 @@
  * decide or know (legal bases, service providers, retention in plain words,
  * supervisory authority) is a [[...]] placeholder. A placeholder blocks
  * production activation (`template_placeholder_open`), and every text goes
- * through the four-eyes draft/approval flow before it is published.
+ * through the draft, review and activation flow before it is published.
  *
  * The section "Bestellungen, die ein Mitglied für Sie erfasst" is P1 of
  * specs/mails-documents-donations-push/PLAN.md (§13, Appendix A.1): the
@@ -73,7 +73,7 @@ Sie haben nach der Datenschutz-Grundverordnung das Recht auf Auskunft (Art. 15),
  * specs/pwa-offline-queue/PLAN.md (§8.2–§8.5, §14): it describes the
  * offline queue, read cache and identity summary of the acquisition app.
  * Text proposed by Claude Code for Björn Schotte's review; the legal
- * configuration's four-eyes flow activates it.
+ * configuration's review and activation flow activates it.
  *
  * The section "Benachrichtigungen auf deinem Gerät" is the proposal of
  * specs/mails-documents-donations-push/PLAN.md, Appendix A.4 (P4), in the

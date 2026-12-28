@@ -548,7 +548,7 @@ class LegalConfigurationApproval:
         if EVIDENCE_ID.fullmatch(self.evidence_id) is None:
             raise DomainInvariantError(
                 "legal_approval_evidence_invalid",
-                "Die Evidence-ID der Vier-Augen-Freigabe ist ungültig.",
+                "Die Evidence-ID der Freigabe ist ungültig.",
             )
 
 

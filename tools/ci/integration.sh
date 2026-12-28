@@ -60,7 +60,7 @@ case "$shard" in
     /bin/sh "$root/tools/delivery/test-foundation.sh"
     ;;
   privacy)
-    # Privacy erasure/suppression and the four-eyes legal activation.
+    # Privacy erasure/suppression and the legal approval and activation.
     python3 "$root/tools/testing/shared_stack.py" golden \
       tools/privacy/test.sh tools/legal_configuration/test.sh
     ;;

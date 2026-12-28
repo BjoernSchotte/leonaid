@@ -114,4 +114,4 @@ for step in prepare act assert; do
 done
 
 echo "legal-configuration-test: OK: real PostgreSQL versioning and"
-echo "legal-configuration-test:     four-eyes activation proven"
+echo "legal-configuration-test:     single-admin approval and activation proven"

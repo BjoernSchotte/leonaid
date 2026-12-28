@@ -6,14 +6,12 @@ import {
   FilePen,
   History,
   Info,
-  Lock,
   Save,
   ShieldCheck,
 } from "lucide-react";
 import {
   Fragment,
   useCallback,
-  useId,
   useMemo,
   useState,
   type ChangeEvent,
@@ -22,7 +20,6 @@ import {
 
 import {
   ApiError,
-  type CurrentIdentityResponse,
   type LegalConfigurationStateResponse,
   type LegalConfigurationValuesResponse,
   type LeonAidApiClient,
@@ -416,7 +413,7 @@ function formFromValues(values: LegalConfigurationValuesResponse): LegalForm {
     issuerEmail: values.issuer.email,
     legalForm: values.legalForm ?? "",
     legalName: values.issuer.legalName,
-    // Shows what is stored: an empty text stays empty (four-eyes review).
+    // Shows what is stored: an empty text stays empty (review before activation).
     memberPrivacyNoticeText: values.memberPrivacyNoticeText ?? "",
     numberPrefix: values.numberPrefix,
     numberWidth: String(values.numberWidth),
@@ -1231,31 +1228,27 @@ const fieldId = (key: FieldKey) => `legal-field-${key}`;
 
 export interface LegalConfigurationPageProps {
   readonly client: LeonAidApiClient;
-  readonly identity: CurrentIdentityResponse;
 }
 
 /**
  * Rechtliches (prototype pages/Legal.tsx): the installation's legal basis,
  * shown part by part. Changes start as a draft and become effective only
- * after a second system admin approves them (four eyes). The server
- * enforces that rule; this page only explains it and hides the approval
- * from the author.
+ * after a system admin reviews and activates them. One admin may do both
+ * (ADR-0018): "Prüfen und aktivieren" approves the draft (the server
+ * records the evidence id) and then activates it.
  */
 export function LegalConfigurationPage({
   client,
-  identity,
 }: LegalConfigurationPageProps) {
   const queryClient = useQueryClient();
   const toast = useOptionalToast();
   const discard = useDiscardDialog("Sie");
-  const approveFormId = useId();
   const href = useLocationHref();
   const partId = legalPart(href.split("?")[0] ?? "");
   const part = PARTS.find((item) => item.id === partId)!;
 
   const [form, setForm] = useState<LegalForm | null>(null);
   const [baseline, setBaseline] = useState<LegalForm | null>(null);
-  const [approvalEvidence, setApprovalEvidence] = useState("");
   const [confirmActivate, setConfirmActivate] = useState(false);
   const [error, setError] = useState<ActionErrorMessage>();
 
@@ -1286,33 +1279,25 @@ export function LegalConfigurationPage({
       setBaseline(null);
       setError(undefined);
       toast?.show({
-        title: `Entwurf Version ${state.draft?.version ?? ""} gespeichert. Eine zweite Person muss ihn freigeben.`,
+        title: `Entwurf Version ${state.draft?.version ?? ""} gespeichert. Prüfen und aktivieren Sie ihn, damit er gilt.`,
         tone: "success",
       });
     },
     onError: failed,
   });
-  const approve = useMutation({
-    mutationFn: () => {
-      const state = configuration.data;
-      if (!state?.draft) throw new Error("Entwurf fehlt.");
-      return client.approveLegalConfigurationDraft(state.draft.id, {
-        evidenceId: evidenceId(approvalEvidence),
-        expectedRevision: state.revision,
-      });
-    },
-    onSuccess: (state) => {
-      applyState(state);
-      setApprovalEvidence("");
-      setError(undefined);
-      toast?.show({ title: "Entwurf freigegeben.", tone: "success" });
-    },
-    onError: failed,
-  });
+  // One step for the admin, two API calls: approve (unless an approval
+  // exists already), then activate with the revision the approval returned.
   const activate = useMutation({
-    mutationFn: () => {
-      const state = configuration.data;
+    mutationFn: async () => {
+      let state = configuration.data;
       if (!state?.draft) throw new Error("Entwurf fehlt.");
+      if (!state.draftApproval) {
+        state = await client.approveLegalConfigurationDraft(state.draft.id, {
+          expectedRevision: state.revision,
+        });
+        applyState(state);
+        if (!state.draft) throw new Error("Entwurf fehlt.");
+      }
       return client.activateLegalConfigurationDraft(state.draft.id, {
         expectedRevision: state.revision,
       });
@@ -1484,7 +1469,6 @@ export function LegalConfigurationPage({
   const { active, draft, draftApproval } = state;
   const activeForm = active ? formFromValues(active.values) : null;
   const draftForm = draft ? formFromValues(draft.values) : null;
-  const authoredByViewer = draft?.createdByUserId === identity.userId;
   const blockers = draft?.values.activationBlockers ?? [];
   const warnings = draft?.values.activationWarnings ?? [];
   // The active version can lack legal parts (activated with warnings, or
@@ -1501,16 +1485,16 @@ export function LegalConfigurationPage({
   const headerCount = draft
     ? draftApproval
       ? `Entwurf Version ${draft.version} freigegeben, Aktivierung offen`
-      : `Entwurf Version ${draft.version} wartet auf Freigabe`
+      : `Entwurf Version ${draft.version} wartet auf Prüfung`
     : "Keine offenen Entwürfe";
 
   return (
     <div className="legal" data-testid="legal-page">
       <LegalHeader count={headerCount} />
       <p className="small muted legal-intro">
-        Angaben, die rechtlich wirken, ändern sich nur nach dem
-        Vier-Augen-Prinzip: Eine Person entwirft, eine zweite gibt frei. Jede
-        Version bleibt nachvollziehbar.
+        Angaben, die rechtlich wirken, ändern sich nur über einen Entwurf, den
+        Sie prüfen und aktivieren. Jede Version bleibt mit Person und Zeitpunkt
+        nachvollziehbar.
       </p>
 
       {active && activeWarnings.length ? (
@@ -1641,8 +1625,8 @@ export function LegalConfigurationPage({
               <footer className="panel-pad legal-edit-footer">
                 <p className="small muted">
                   Gespeichert wird der ganze Entwurf mit allen Bereichen. Die
-                  aktive Version bleibt unverändert, bis eine zweite Person
-                  freigibt und die Version aktiviert wird.
+                  aktive Version bleibt unverändert, bis Sie den Entwurf prüfen
+                  und aktivieren.
                 </p>
                 <div className="cluster">
                   <Button
@@ -1676,7 +1660,7 @@ export function LegalConfigurationPage({
                   </Badge>
                 ) : (
                   <Badge icon={Clock} tone="warn">
-                    Wartet auf zweite Freigabe
+                    Wartet auf Prüfung
                   </Badge>
                 )}
               </header>
@@ -1744,7 +1728,7 @@ export function LegalConfigurationPage({
                       <span>
                         {draftApproval
                           ? `2. Freigegeben von ${draftApproval.approvedByDisplayName} am ${formatDateTime(draftApproval.approvedAt)} · Nachweis ${draftApproval.evidenceId}`
-                          : "2. Freigabe durch eine zweite Person mit Systemverwaltung"}
+                          : "2. Prüfung und Freigabe durch eine Person mit Systemverwaltung"}
                       </span>
                     </li>
                     <li className="approval">
@@ -1785,65 +1769,7 @@ export function LegalConfigurationPage({
                     </span>
                   </div>
                 ) : null}
-                {authoredByViewer && !draftApproval ? (
-                  <div
-                    className="callout tone-warn"
-                    data-testid="legal-author-lock"
-                  >
-                    <Icon icon={Lock} size={16} />
-                    <span>
-                      {identity.displayName}, Sie haben diesen Entwurf erstellt.
-                      Freigeben muss eine andere Person mit Systemverwaltung.
-                    </span>
-                  </div>
-                ) : null}
-
-                {!draftApproval && !authoredByViewer ? (
-                  <form
-                    className="stack"
-                    id={approveFormId}
-                    onSubmit={(event) => {
-                      event.preventDefault();
-                      if (approvalEvidence.trim().length >= 3) approve.mutate();
-                    }}
-                  >
-                    <Field
-                      hint="Nur eine Referenz auf die fachliche Prüfung eintragen, keine vertraulichen Inhalte. Großbuchstaben, Ziffern und . _ : -"
-                      label="Nachweis-ID der Freigabe"
-                      required
-                    >
-                      <Input
-                        autoComplete="off"
-                        onChange={(event) =>
-                          setApprovalEvidence(event.target.value)
-                        }
-                        placeholder="z. B. FREIGABE-2026-01"
-                        value={approvalEvidence}
-                      />
-                    </Field>
-                    <NextStep
-                      action={
-                        <Button
-                          disabled={approvalEvidence.trim().length < 3}
-                          form={approveFormId}
-                          icon={ShieldCheck}
-                          loading={approve.isPending}
-                          type="submit"
-                          variant="primary"
-                        >
-                          Entwurf freigeben
-                        </Button>
-                      }
-                      alternatives={
-                        <Button onClick={startEditing} variant="ghost">
-                          Entwurf bearbeiten
-                        </Button>
-                      }
-                      consequence={`Sie bestätigen als zweite Person die Änderungen von ${draft.createdByDisplayName}. Danach kann Version ${draft.version} aktiviert werden.`}
-                      data-testid="legal-next-step"
-                    />
-                  </form>
-                ) : draftApproval && blockers.length === 0 ? (
+                {blockers.length === 0 ? (
                   <NextStep
                     action={
                       <Button
@@ -1852,13 +1778,18 @@ export function LegalConfigurationPage({
                         onClick={() => setConfirmActivate(true)}
                         variant="primary"
                       >
-                        Version {draft.version} aktivieren
+                        Prüfen und aktivieren
+                      </Button>
+                    }
+                    alternatives={
+                      <Button onClick={startEditing} variant="ghost">
+                        Entwurf bearbeiten
                       </Button>
                     }
                     consequence={`Version ${draft.version} gilt danach für alle neuen Rechnungen und Bestellungen.`}
                     data-testid="legal-next-step"
                   />
-                ) : draftApproval ? (
+                ) : (
                   <NextStep
                     action={
                       <Button
@@ -1869,19 +1800,9 @@ export function LegalConfigurationPage({
                         Entwurf bearbeiten
                       </Button>
                     }
-                    consequence="Beheben Sie die offenen Punkte im Entwurf. Ein neuer Entwurf braucht wieder eine zweite Freigabe."
+                    consequence="Beheben Sie die offenen Punkte im Entwurf. Danach können Sie ihn prüfen und aktivieren."
                     data-testid="legal-next-step"
                   />
-                ) : (
-                  <div className="cluster">
-                    <Button
-                      icon={FilePen}
-                      onClick={startEditing}
-                      variant="secondary"
-                    >
-                      Entwurf bearbeiten
-                    </Button>
-                  </div>
                 )}
               </div>
             </div>
@@ -1899,8 +1820,8 @@ export function LegalConfigurationPage({
                 }
                 description={
                   active
-                    ? `Version ${active.version} ist aktiv. Änderungen beginnen als Entwurf und werden erst nach zweiter Freigabe wirksam.`
-                    : "Es gibt noch keine aktive Grundlage. Legen Sie einen Entwurf an; eine zweite Person gibt ihn frei."
+                    ? `Version ${active.version} ist aktiv. Änderungen beginnen als Entwurf und werden erst wirksam, wenn Sie ihn prüfen und aktivieren.`
+                    : "Es gibt noch keine aktive Grundlage. Legen Sie einen Entwurf an und prüfen und aktivieren Sie ihn."
                 }
                 icon={FilePen}
                 title="Kein offener Entwurf"
@@ -1996,8 +1917,8 @@ export function LegalConfigurationPage({
       </div>
 
       <ConfirmDialog
-        confirmLabel="Jetzt aktivieren"
-        description={`Version ${draft?.version ?? ""} wird sofort wirksam und gilt für alle neuen Rechnungen und Bestellungen. Die bisherige Version bleibt im Verlauf erhalten.`}
+        confirmLabel="Prüfen und aktivieren"
+        description={`Sie haben die Änderungen geprüft. Version ${draft?.version ?? ""} wird freigegeben, sofort wirksam und gilt für alle neuen Rechnungen und Bestellungen. Die bisherige Version bleibt im Verlauf erhalten.`}
         onConfirm={() => activate.mutate()}
         onOpenChange={(open) => {
           if (!open && !activate.isPending) setConfirmActivate(false);

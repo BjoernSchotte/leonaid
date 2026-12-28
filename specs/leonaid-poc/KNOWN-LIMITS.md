@@ -351,8 +351,10 @@ pilot-create-system-admin` an (Anmeldemail, kein Passwort).
   host page (`edition_link`).
 
 - Impressum (`/impressum`) und Datenschutzerklärung (`/datenschutz`) kommen
-  aus der aktiven rechtlichen Konfiguration (Vier-Augen-Freigabe, Migration
-  0054). Im Produktivbetrieb blockieren fehlende Vertretungsberechtigte,
+  aus der aktiven rechtlichen Konfiguration (Migration 0054). Seit ADR-0018
+  darf eine System-Administration einen Entwurf allein freigeben und
+  aktivieren; es gibt keine Vier-Augen-Kontrolle mehr, nur das Audit nennt
+  die handelnde Person jedes Schritts. Im Produktivbetrieb blockieren fehlende Vertretungsberechtigte,
   fehlendes Telefon, eine nicht gewählte Rechtsform, ein fehlender
   Registereintrag bei einer Rechtsform mit Register (e. V., GmbH, gGmbH, eG),
   eine fehlende USt-ID, wenn die Steuerkennung eine ist, fehlende
@@ -373,7 +375,7 @@ pilot-create-system-admin` an (Anmeldemail, kein Passwort).
   eigenen Anmeldung (Name, Aktionen, Rollen) für den Offline-Start und die
   Rechnungsadresse einer noch nicht gesendeten Bestellung; Claude Code hat
   diesen Text vorgeschlagen, die Prüfung durch Björn Schotte und die
-  Freigabe im Vier-Augen-Ablauf stehen aus. Ein `[[ … ]]`-Hinweis im Abschnitt blockiert
+  Aktivierung über „Prüfen und aktivieren“ stehen aus. Ein `[[ … ]]`-Hinweis im Abschnitt blockiert
   die produktive Aktivierung, bis der Club ihn bewusst behält oder löscht.
 - Es gibt ein Impressum und eine Datenschutzerklärung je Installation, auf
   allen Hosts unter denselben Pfaden (Multi-Domain D4). Eigene Inhalte je Host
