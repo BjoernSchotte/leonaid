@@ -238,6 +238,36 @@ class SyntheticEnvironmentTests(unittest.TestCase):
             write_environment(ROOT, target, "28090", "28091")
             self.assertEqual(target.read_text(), local)
 
+    def test_hex_urlsafe_values_from_before_the_format_fix_are_rewritten(self):
+        # Until 2026-12 __GENERATE_URLSAFE_32__ became the 64-character hex
+        # digest; such a checkout keeps the shared fixture cache via bootstrap.
+        local = environment(ROOT, "28090", "28091", "leonaid-wt-42")
+        older = local
+        for name in ("LEONAID_SESSION_ENCRYPTION_KEY", "CMS_ENCRYPTION_KEY"):
+            digest = hashlib.sha256(f"leonaid-ci-synthetic-v1-{name}".encode())
+            line = next(x for x in local.splitlines() if x.startswith(name + "="))
+            prefix = "emdash_enc_v1_" if name == "CMS_ENCRYPTION_KEY" else ""
+            older = older.replace(line, f"{name}={prefix}{digest.hexdigest()}")
+        self.assertNotEqual(older, local)
+        self.assertFalse(is_synthetic(ROOT, older))
+        self.assertTrue(is_synthetic_subset(ROOT, older))
+        # Any other value for those keys is still a generated secret.
+        self.assertFalse(
+            is_synthetic_subset(
+                ROOT,
+                older.replace(
+                    "LEONAID_SESSION_ENCRYPTION_KEY=",
+                    "LEONAID_SESSION_ENCRYPTION_KEY=x",
+                ),
+            )
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / ".env.local"
+            target.write_text(older)
+            write_environment(ROOT, target, "28090", "28091", "leonaid-wt-42")
+            self.assertEqual(target.read_text(), local)
+            self.assertTrue(is_synthetic(ROOT, target.read_text()))
+
     def test_compose_project_is_per_checkout(self):
         local = environment(ROOT, "28090", "28091", "leonaid-wt-42")
         self.assertIn("LEONAID_COMPOSE_PROJECT=leonaid-wt-42\n", local)
