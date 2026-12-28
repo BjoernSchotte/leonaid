@@ -120,6 +120,14 @@
     {
       "file": "packages/ui/src/components/next-step.tsx",
       "contains": ["Nur lesen."]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/invoice-v2.typ",
+      "contains": ["girocode-transfer(giro, [Zahlung])", "Zahlungsreferenz"]
+    },
+    {
+      "file": "src/leonaid/domain/girocode.py",
+      "contains": ["remittance=payment_reference"]
     }
   ],
   "DOC-P015": [
@@ -1076,6 +1084,10 @@
     },
     {
       "file": "src/leonaid/adapters/typst/templates/donation-pledge-v2.typ",
+      "contains": ["girocode-transfer(data.giroCode, [Überweisung]"]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/leonaid-blocks.typ",
       "contains": [
         "GiroCode",
         "Ohne Banking-App überweisen Sie mit diesen Angaben:"
