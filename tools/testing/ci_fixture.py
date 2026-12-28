@@ -156,7 +156,15 @@ COMPOSE_PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]*")
 def environment(
     root, http_port="8080", https_port="8443", compose_project="leonaid-ci"
 ):
+    """The public synthetic environment, in the shapes generate_secrets.py uses."""
+    return _environment(root, http_port, https_port, compose_project)
+
+
+def _environment(root, http_port, https_port, compose_project, legacy=False):
     # Public, deliberately synthetic credentials. Never copy .env.local into a cache.
+    # `legacy` renders the values written before __GENERATE_URLSAFE_32__ took the
+    # token_urlsafe(32) shape (it was the 64-character hex digest); bootstrap
+    # still recognizes such a file as synthetic and rewrites it.
     ports = dict(zip(PORT_KEYS, (http_port, https_port)))
     if not all(str(port).isdigit() for port in ports.values()):
         raise ValueError("Synthetic environment ports must be numeric")
@@ -166,20 +174,19 @@ def environment(
     result = []
     for line in text.splitlines():
         name = line.split("=", 1)[0]
-        value = hashlib.sha256(f"leonaid-ci-synthetic-v1-{name}".encode()).hexdigest()
+        digest = hashlib.sha256(f"leonaid-ci-synthetic-v1-{name}".encode()).digest()
+        value = digest.hex()
+        # Same shape as secrets.token_urlsafe(32): unpadded base64url of 32 bytes.
+        urlsafe = base64.urlsafe_b64encode(digest).decode().rstrip("=")
         replacements = {
             "__GENERATE_HEX_32__": value,
-            "__GENERATE_URLSAFE_32__": value,
+            "__GENERATE_URLSAFE_32__": value if legacy else urlsafe,
             "__GENERATE_PASSWORD_24__": value[:24],
             "__GENERATE_PASSWORD_32__": value[:32],
             "__GENERATE_IDENTIFIER_20__": value[:20].upper(),
             "__GENERATE_EMAIL__": "ci-fixture@leonaid.invalid",
             # The digest as a P-256 scalar (a public test key, like the rest).
-            "__GENERATE_P256_PRIVATE_KEY__": base64.urlsafe_b64encode(
-                bytes.fromhex(value)
-            )
-            .decode()
-            .rstrip("="),
+            "__GENERATE_P256_PRIVATE_KEY__": urlsafe,
             # Left unreplaced (and rejected below) for any other key.
             "__HOST_PORT__": str(ports.get(name, "__HOST_PORT__")),
             "__COMPOSE_PROJECT__": compose_project,
@@ -232,15 +239,17 @@ def is_synthetic_subset(root, text):
     settings = local_settings(text)
     if settings is None:
         return False
-    expected = {
-        line.split("=", 1)[0]: line
-        for line in environment(root, *settings).splitlines()
-        if "=" in line and not line.startswith("#")
-    }
+    expected = {}
+    # A file from before the URL-safe secrets got their real shape still counts:
+    # bootstrap rewrites it instead of switching to generated secrets.
+    for legacy in (False, True):
+        for line in _environment(root, *settings, legacy=legacy).splitlines():
+            if "=" in line and not line.startswith("#"):
+                expected.setdefault(line.split("=", 1)[0], set()).add(line)
     lines = [
         line for line in text.splitlines() if "=" in line and not line.startswith("#")
     ]
-    return all(expected.get(line.split("=", 1)[0]) == line for line in lines)
+    return all(line in expected.get(line.split("=", 1)[0], ()) for line in lines)
 
 
 def validate(root, directory):

@@ -1,9 +1,12 @@
 """Exercise the fixture boundary with real files and archives; no Docker required."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -11,6 +14,21 @@ import unittest
 from ci_fixture import environment, key, validate
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools" / "dx"))
+from generate_secrets import TOKENS, p256_private_key  # noqa: E402
+from tools.backup.manifest import key_fingerprint  # noqa: E402
+
+# The shape of every value generate_secrets.py writes for a placeholder.
+TOKEN_SHAPES = {
+    "__GENERATE_HEX_32__": r"[0-9a-f]{64}",
+    "__GENERATE_URLSAFE_32__": r"[A-Za-z0-9_-]{43}",
+    "__GENERATE_PASSWORD_24__": r"[A-Za-z0-9]{24}",
+    "__GENERATE_PASSWORD_32__": r"[A-Za-z0-9]{32}",
+    "__GENERATE_IDENTIFIER_20__": r"[A-Z0-9]{20}",
+    "__GENERATE_EMAIL__": r"[a-z0-9._%+-]+@leonaid\.invalid",
+    "__GENERATE_P256_PRIVATE_KEY__": r"[A-Za-z0-9_-]{43}",
+}
 
 
 class FixtureBoundaryTests(unittest.TestCase):
@@ -119,6 +137,33 @@ class FixtureBoundaryTests(unittest.TestCase):
         self.assertIn("LEONAID_ENV=local\n", content)
         self.assertIn("ci-fixture@leonaid.invalid", content)
         self.assertNotIn("__GENERATE_", content)
+
+    def test_synthetic_values_have_the_generated_shapes(self):
+        # A synthetic value must pass every check a generated one passes
+        # (EmDash, backup manifest, VAPID), or test stacks fail where
+        # development stacks work.
+        self.assertEqual(set(TOKEN_SHAPES), set(TOKENS))
+        synthetic = dict(
+            line.split("=", 1) for line in environment(ROOT).splitlines() if "=" in line
+        )
+        checked = set()
+        for line in (ROOT / ".env.example").read_text().splitlines():
+            name, _, template = line.partition("=")
+            for token, shape in TOKEN_SHAPES.items():
+                if token not in template:
+                    continue
+                checked.add(token)
+                pattern = re.escape(template).replace(re.escape(token), shape)
+                self.assertRegex(TOKENS[token](), f"^{shape}$", token)
+                self.assertRegex(synthetic[name], f"^{pattern}$", name)
+        self.assertEqual(checked, set(TOKENS))
+        key_fingerprint(synthetic["CMS_ENCRYPTION_KEY"])
+        self.assertRegex(
+            synthetic["CMS_ENCRYPTION_KEY"], r"^emdash_enc_v1_[A-Za-z0-9_-]{43}$"
+        )
+        vapid = synthetic["LEONAID_VAPID_PRIVATE_KEY"]
+        scalar = base64.urlsafe_b64decode(vapid + "=")
+        self.assertEqual(p256_private_key(scalar), vapid)
 
 
 if __name__ == "__main__":
