@@ -264,8 +264,8 @@
       "rationale": "E-064: a new action's order form starts as a draft and no API or UI could open it; only the demo seed set it active, so the first production action could not take public orders. The action configuration now says whether the form is open (always present, from order_form_configuration.status), and PUT /order-form/status opens or closes it. Only the generated client and the apps in this repository read it, regenerated and handled in the same change."
     },
     {
-      "oldSha256": "7bc28c27bca38626f5177d8e3d2c2741e5d84dcb623a2a9776c9af210f415876",
-      "newSha256": "babab0747f6ef3bceb73a0fdd4d3be21de85bfea7c0ee21f2df79adc244f4005",
+      "oldSha256": "5e679afe441ce0727178399bc55834844db8f3db65286ed270284405f899eac4",
+      "newSha256": "4194d22cb03b678ba65a2ea8c17b91ac2b721bce002ff39d0af2086bd4cc4714",
       "changes": [
         "parameter-type-changed:PATCH /api/v1/admin/members/{user_id}/global-roles/{role} path:role",
         "property-type-changed:CurrentIdentityResponse.globalRoles",
