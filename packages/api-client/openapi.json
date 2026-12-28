@@ -2281,6 +2281,50 @@
             "description": "Confirmation and cancellation notice for orders that members and acquirers enter.",
             "title": "Internalordermails",
             "type": "boolean"
+          },
+          "teamOrderCc": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 254,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Cc addresses of that mail; needs at least one To address.",
+            "examples": [
+              [
+                "vorstand@example.org"
+              ]
+            ],
+            "title": "Teamordercc"
+          },
+          "teamOrderTo": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 254,
+                  "type": "string"
+                },
+                "maxItems": 10,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "To addresses of the club's mail on every new order. Omitted keeps both stored lists; an empty list sends no team mail.",
+            "examples": [
+              [
+                "hilfswerk@example.org"
+              ]
+            ],
+            "title": "Teamorderto"
           }
         },
         "required": [
@@ -2320,6 +2364,22 @@
             "minimum": 1.0,
             "title": "Revision",
             "type": "integer"
+          },
+          "teamOrderCc": {
+            "description": "Cc addresses of that mail.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Teamordercc",
+            "type": "array"
+          },
+          "teamOrderTo": {
+            "description": "To addresses of the club's mail on every new order.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Teamorderto",
+            "type": "array"
           }
         },
         "required": [
@@ -24543,7 +24603,7 @@
         ]
       },
       "put": {
-        "description": "Change the switches in any status of the action.\n\nAnswers 409 for a stale `expectedRevision` and when `deliveryDayMail` is\nset for an action without the `delivery` capability.",
+        "description": "Change the switches in any status of the action.\n\nAnswers 409 for a stale `expectedRevision` and when `deliveryDayMail` is\nset for an action without the `delivery` capability. Without\n`teamOrderTo` and `teamOrderCc` the stored lists stay (a page from before\nthe fields); the revision check covers the read.",
         "operationId": "saveBuyerMailConfiguration",
         "parameters": [
           {

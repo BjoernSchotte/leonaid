@@ -25,6 +25,7 @@ from leonaid.application.order_mails import (
     OrderMailKind,
     mailbox_key,
 )
+from leonaid.application.team_order_mails import TeamRecipients
 from leonaid.domain.calendar import INSTALLATION_TIME_ZONE
 from leonaid.domain.commitments import CommitmentStatus, Money
 
@@ -184,6 +185,19 @@ class AsyncpgOrderMailReader:
                 if row["delivery_zone"] is not None
                 else INSTALLATION_TIME_ZONE
             ),
+        )
+
+    async def team_recipients(self, action_id: UUID) -> TeamRecipients:
+        async with self._pool.acquire() as connection:
+            row = await connection.fetchrow(
+                "SELECT team_order_to, team_order_cc "
+                "FROM action_buyer_mail_configuration WHERE action_id = $1",
+                action_id,
+            )
+        if row is None:
+            return TeamRecipients(to=())
+        return TeamRecipients(
+            to=tuple(row["team_order_to"]), cc=tuple(row["team_order_cc"])
         )
 
     async def was_sent(self, idempotency_key: str) -> bool:

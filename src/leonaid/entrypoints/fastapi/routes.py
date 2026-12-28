@@ -6679,6 +6679,8 @@ def buyer_mail_configuration_response(
         internal_order_mails=configuration.internal_order_mails,
         delivery_day_mail=configuration.delivery_day_mail,
         delivery_day_send_time=f"{configuration.delivery_day_send_time:%H:%M}",
+        team_order_to=list(configuration.team_order_to),
+        team_order_cc=list(configuration.team_order_cc),
         revision=configuration.revision,
     )
 
@@ -6716,9 +6718,18 @@ async def save_buyer_mail_configuration(
     """Change the switches in any status of the action.
 
     Answers 409 for a stale `expectedRevision` and when `deliveryDayMail` is
-    set for an action without the `delivery` capability.
+    set for an action without the `delivery` capability. Without
+    `teamOrderTo` and `teamOrderCc` the stored lists stay (a page from before
+    the fields); the revision check covers the read.
     """
     actor = await identity_service(request).authenticate(session_token(request))
+    service = buyer_mail_service(request)
+    if body.team_order_to is None and body.team_order_cc is None:
+        stored = await service.configuration(actor, action_id)
+        team_order_to, team_order_cc = stored.team_order_to, stored.team_order_cc
+    else:
+        team_order_to = tuple(body.team_order_to or ())
+        team_order_cc = tuple(body.team_order_cc or ())
     try:
         send_time = time.fromisoformat(body.delivery_day_send_time)
     except ValueError:
@@ -6727,13 +6738,15 @@ async def save_buyer_mail_configuration(
             "Die Uhrzeit der Liefertags-E-Mail muss zwischen 05:00 und "
             "12:00 Uhr liegen.",
         ) from None
-    result = await buyer_mail_service(request).save_configuration(
+    result = await service.save_configuration(
         actor,
         BuyerMailConfiguration(
             action_id=action_id,
             internal_order_mails=body.internal_order_mails,
             delivery_day_mail=body.delivery_day_mail,
             delivery_day_send_time=send_time,
+            team_order_to=team_order_to,
+            team_order_cc=team_order_cc,
             revision=body.expected_revision,
         ),
         request_id=request_id(request),

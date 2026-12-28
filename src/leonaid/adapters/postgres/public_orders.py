@@ -24,6 +24,7 @@ from leonaid.adapters.postgres.donations import (
     pledge_order_donation,
 )
 from leonaid.adapters.postgres.order_mails import insert_order_mail_event
+from leonaid.adapters.postgres.order_mail_jobs import queue_team_order_mail
 from leonaid.domain.donations import DonationSource
 from leonaid.adapters.postgres.order_numbers import (
     ORDER_NUMBER_ATTEMPTS,
@@ -670,6 +671,10 @@ class AsyncpgPublicOrderRepository(PublicOrderRepository):
             occurred_at,
         )
         if mail_links is not None:
+            # The team's mail on the new order, committed with the order.
+            await queue_team_order_mail(
+                connection, commitment, mail_links=mail_links, occurred_at=occurred_at
+            )
             # The buyer's order confirmation, committed with the order.
             await insert_order_mail_event(
                 connection,

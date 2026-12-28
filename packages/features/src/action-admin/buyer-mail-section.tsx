@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 import {
   ApiError,
@@ -8,9 +8,11 @@ import {
 } from "@leonaid/api-client";
 import {
   Badge,
+  Button,
   ErrorState,
   Field,
   Select,
+  Textarea,
   SkeletonRows,
   StatusMessage,
   Switch,
@@ -34,9 +36,40 @@ interface BuyerMailSectionProps {
 type Change = Partial<
   Pick<
     BuyerMailConfigurationResponse,
-    "internalOrderMails" | "deliveryDayMail" | "deliveryDaySendTime"
+    | "internalOrderMails"
+    | "deliveryDayMail"
+    | "deliveryDaySendTime"
+    | "teamOrderTo"
+    | "teamOrderCc"
   >
 >;
+
+/** Addresses from a text field: comma, semicolon, space or line break. */
+export function parseAddresses(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\s,;]+/)
+        .map((address) => address.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+/** The server's check (domain ``team_order_recipient``), for a hint only. */
+export function isAddress(value: string): boolean {
+  const at = value.lastIndexOf("@");
+  if (at < 1 || value.indexOf("@") !== at) return false;
+  const domain = value.slice(at + 1);
+  return (
+    domain.includes(".") &&
+    !domain.startsWith(".") &&
+    !domain.endsWith(".") &&
+    value.length <= 254
+  );
+}
+
+export const MAX_TEAM_ADDRESSES = 10;
 
 /** 05:00 to 12:00 in half hours: the times the server accepts. */
 export const SEND_TIMES: readonly string[] = Array.from(
@@ -77,6 +110,14 @@ export function BuyerMailSection({
         deliveryDayMail: change.deliveryDayMail ?? current.deliveryDayMail,
         deliveryDaySendTime:
           change.deliveryDaySendTime ?? current.deliveryDaySendTime,
+        // Sent only when the team form saves; a switch leaves the lists as
+        // the server has them.
+        ...(change.teamOrderTo !== undefined
+          ? {
+              teamOrderTo: change.teamOrderTo,
+              teamOrderCc: change.teamOrderCc ?? [],
+            }
+          : {}),
       });
     },
     onMutate: () => setError(undefined),
@@ -97,6 +138,14 @@ export function BuyerMailSection({
           title: result.deliveryDayMail
             ? `Käufer erhalten am Liefertag ab ${result.deliveryDaySendTime} Uhr eine E-Mail mit ihrem Lieferfenster.`
             : "Am Liefertag geht keine E-Mail mehr an Käufer.",
+          tone: "success",
+        });
+      }
+      if (change.teamOrderTo !== undefined) {
+        toast?.show({
+          title: result.teamOrderTo?.length
+            ? "Neue Bestellungen werden an die eingetragenen Adressen gemeldet."
+            : "Neue Bestellungen werden nicht mehr per E-Mail gemeldet.",
           tone: "success",
         });
       }
@@ -266,7 +315,115 @@ export function BuyerMailSection({
           </Select>
         </Field>
       ) : null}
+      <TeamOrderMailForm
+        // A new server state (save, someone else's change) resets the form.
+        key={`${configuration.revision}`}
+        cc={configuration.teamOrderCc ?? []}
+        disabled={disabled}
+        onSave={(teamOrderTo, teamOrderCc) =>
+          save.mutate({ teamOrderTo, teamOrderCc })
+        }
+        pending={save.isPending}
+        to={configuration.teamOrderTo ?? []}
+      />
       {error ? <StatusMessage tone="error">{error}</StatusMessage> : null}
     </section>
+  );
+}
+
+/**
+ * "Neue Bestellungen melden an": the To and Cc lists of the club's mail on
+ * every new order (``application.team_order_mails``). One mail per order to
+ * all addresses, so the team sees who else knows.
+ */
+function TeamOrderMailForm({
+  cc,
+  disabled,
+  onSave,
+  pending,
+  to,
+}: {
+  readonly cc: readonly string[];
+  readonly disabled: boolean;
+  readonly onSave: (to: string[], cc: string[]) => void;
+  readonly pending: boolean;
+  readonly to: readonly string[];
+}) {
+  const [toText, setToText] = useState(to.join("\n"));
+  const [ccText, setCcText] = useState(cc.join("\n"));
+  const toList = parseAddresses(toText);
+  const ccList = parseAddresses(ccText);
+  const problem = (list: string[]) => {
+    const invalid = list.filter((address) => !isAddress(address));
+    if (invalid.length)
+      return `Keine gültige E-Mail-Adresse: ${invalid.slice(0, 3).join(", ")}`;
+    if (list.length > MAX_TEAM_ADDRESSES)
+      return `Höchstens ${MAX_TEAM_ADDRESSES} Adressen.`;
+    return undefined;
+  };
+  const toError = problem(toList);
+  const ccError =
+    problem(ccList) ??
+    (ccList.length && !toList.length
+      ? "Kopie (CC) braucht mindestens eine Adresse unter „Empfänger (An)“."
+      : undefined);
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (toError || ccError) return;
+    onSave(toList, ccList);
+  };
+  return (
+    <form
+      aria-labelledby="team-order-mail-heading"
+      className="buyer-mail-team"
+      data-testid="team-order-mail"
+      noValidate
+      onSubmit={submit}
+    >
+      <h3 className="buyer-mail-team-heading" id="team-order-mail-heading">
+        Neue Bestellungen melden an
+      </h3>
+      <p className="small muted">
+        Bei jeder neuen Bestellung geht eine kurze E-Mail an diese Adressen:
+        Bestellnummer, Besteller, Positionen, Lieferfenster und ein Link in
+        LeonAid. Anschrift, Telefon und Nachricht des Bestellers stehen nicht
+        darin. Alle Empfänger erhalten dieselbe E-Mail und sehen einander.
+        Bleibt „Empfänger (An)“ leer, geht keine E-Mail hinaus.
+      </p>
+      <Field
+        error={toError}
+        hint="Getrennt durch Komma oder Zeilenumbruch."
+        label="Empfänger (An)"
+        optional
+      >
+        <Textarea
+          data-testid="team-order-mail-to"
+          disabled={disabled || pending}
+          onChange={(event) => setToText(event.target.value)}
+          rows={2}
+          value={toText}
+        />
+      </Field>
+      <Field error={ccError} label="Kopie (CC)" optional>
+        <Textarea
+          data-testid="team-order-mail-cc"
+          disabled={disabled || pending}
+          onChange={(event) => setCcText(event.target.value)}
+          rows={2}
+          value={ccText}
+        />
+      </Field>
+      <div className="tab-head">
+        <Button
+          data-testid="team-order-mail-save"
+          disabled={disabled}
+          loading={pending}
+          type="submit"
+          variant="primary"
+        >
+          Empfänger speichern
+        </Button>
+      </div>
+    </form>
   );
 }

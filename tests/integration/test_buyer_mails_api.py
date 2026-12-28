@@ -75,6 +75,10 @@ from leonaid.application.delivery_day_mails import (
 from leonaid.application.errors import Conflict
 from leonaid.application.links import LinkBuilder
 from leonaid.application.privacy import PrivacyService
+from leonaid.application.team_order_mails import (
+    ORDER_TEAM_MAIL,
+    TeamOrderMailHandler,
+)
 from leonaid.application.order_mails import (
     EVENT_TYPES,
     OrderMailError,
@@ -638,10 +642,151 @@ class Proof:
         )
         return "completed"
 
+    async def team_jobs(self, order_id: str) -> list[asyncpg.Record]:
+        return list(
+            await self.db.fetch(
+                "SELECT id, idempotency_key, payload, status FROM outbox_event "
+                "WHERE aggregate_id = $1 AND event_type = $2",
+                UUID(order_id),
+                ORDER_TEAM_MAIL,
+            )
+        )
+
+    async def team_settings(
+        self, to: list[str] | None, cc: list[str] | None
+    ) -> httpx.Response:
+        current = (await self.get(self.settings)).json()
+        return await self.put(
+            self.settings,
+            {
+                "expectedRevision": current["revision"],
+                "internalOrderMails": current["internalOrderMails"],
+                "deliveryDayMail": current["deliveryDayMail"],
+                "deliveryDaySendTime": current["deliveryDaySendTime"],
+                **({"teamOrderTo": to} if to is not None else {}),
+                **({"teamOrderCc": cc} if cc is not None else {}),
+            },
+        )
+
+    async def team_mail(self) -> None:
+        """The club's mail on a new order: one mail, To and Cc lists."""
+
+        refused = await self.team_settings([], ["ralf@example.org"])
+        assert refused.status_code == 422, refused.text
+        assert self.error(refused) == "buyer_mail_team_to_required"
+        for address in ("kein-at", "a@b", "a b@example.org", "@example.org"):
+            invalid = await self.team_settings([address], None)
+            assert invalid.status_code == 422, (address, invalid.text)
+            assert self.error(invalid) == "buyer_mail_team_recipient_invalid"
+        too_many = await self.team_settings(
+            [f"m{index}@example.org" for index in range(11)], None
+        )
+        assert too_many.status_code == 422, too_many.text
+
+        saved = await self.team_settings(
+            [" Hilfswerk@Example.org", "hilfswerk@example.org"],
+            ["ralf@example.org", "HILFSWERK@example.org"],
+        )
+        assert saved.status_code == 200, saved.text
+        # Lowercase, once, and an address in both lists stays To only.
+        assert saved.json()["teamOrderTo"] == ["hilfswerk@example.org"]
+        assert saved.json()["teamOrderCc"] == ["ralf@example.org"]
+        # A page without the fields keeps the lists.
+        kept = await self.switch(False)
+        assert kept["teamOrderTo"] == ["hilfswerk@example.org"]
+        assert kept["teamOrderCc"] == ["ralf@example.org"]
+
+        # The buyer gets nothing (switch off), the team hears of the order.
+        order = await self.order("team")
+        assert await self.keys(order["id"], OrderMailKind.CONFIRMATION) == []
+        jobs = await self.team_jobs(order["id"])
+        assert [job["idempotency_key"] for job in jobs] == [
+            f"order-team-mail:{order['id']}"
+        ]
+        # No address waits in the queue.
+        assert json.loads(jobs[0]["payload"]) == {
+            "actionId": str(self.data.action),
+            "commitmentId": order["id"],
+            "ordersUrl": f"{BASE_URL}/admin/orders?action={self.data.action}",
+        }
+        replay = await self.post(
+            self.orders, self.body("team"), self.key("order-team"), "acquirer"
+        )
+        assert replay.status_code == 201 and replay.json()["replayed"] is True
+        assert len(await self.team_jobs(order["id"])) == 1
+
+        # Ralf joins as To before the worker runs: the current lists count.
+        await self.team_settings(
+            ["hilfswerk@example.org", "ralf@example.org"], ["christine@example.org"]
+        )
+        sent: list[ClaimedOutboxEvent] = []
+
+        class Sender:
+            async def handle(self, event: ClaimedOutboxEvent) -> None:
+                sent.append(event)
+
+        handler = TeamOrderMailHandler(
+            reader=AsyncpgOrderMailReader(self.pool), sender=Sender()
+        )
+        claimed = ClaimedOutboxEvent(
+            id=jobs[0]["id"],
+            aggregate_type="commitment",
+            aggregate_id=UUID(order["id"]),
+            event_type=ORDER_TEAM_MAIL,
+            idempotency_key=jobs[0]["idempotency_key"],
+            payload=json.loads(jobs[0]["payload"]),
+            attempts=1,
+            claim_token=uuid4(),
+            claimed_by="team-mail-proof",
+        )
+        await handler.handle(claimed)
+        assert len(sent) == 1
+        mail = sent[0]
+        assert mail.payload["to"] == "hilfswerk@example.org, ralf@example.org"
+        assert mail.payload["cc"] == "christine@example.org"
+        assert mail.idempotency_key == f"order-team-mail:{order['id']}"
+        assert str(mail.payload["subject"]).startswith(
+            f"Neue Bestellung {order['publicReference']} · "
+        )
+        text = str(mail.payload["text"])
+        for expected in (
+            f"Bestellnummer: {order['publicReference']}",
+            "Herkunft: Akquise",
+            "- Krapfenbox: 2 Boxen (48 Stück) × 36,00 € = 72,00 €",
+            f"In LeonAid ansehen: {BASE_URL}/admin/orders?action={self.data.action}",
+        ):
+            assert expected in text, expected
+        # Contact data stays in LeonAid.
+        for forbidden in (self.data.email("team"), DRIVER_NOTE, "Pforte", "999999"):
+            assert forbidden not in text, forbidden
+
+        # Cancelled before the worker ran: nothing goes out.
+        cancelled = await self.order("team-cancelled")
+        await self.cancel(cancelled["id"])
+        job = (await self.team_jobs(cancelled["id"]))[0]
+        await handler.handle(
+            replace(
+                claimed,
+                id=job["id"],
+                aggregate_id=UUID(cancelled["id"]),
+                idempotency_key=job["idempotency_key"],
+                payload=json.loads(job["payload"]),
+            )
+        )
+        assert len(sent) == 1
+
+        # Without a To address no job is written.
+        cleared = await self.team_settings([], [])
+        assert cleared.status_code == 200, cleared.text
+        quiet = await self.order("team-quiet")
+        assert await self.team_jobs(quiet["id"]) == []
+
     # -- the proof ---------------------------------------------------------
 
     async def run(self) -> None:
         await self.settings_row()
+        # Leaves the buyer-mail switch off and both lists empty.
+        await self.team_mail()
         before = await self.switched_off()
         await self.switch(True)
         ready = await self.confirmation_once_when_review_ready()
@@ -669,6 +814,8 @@ class Proof:
             "internalOrderMails": False,
             "deliveryDayMail": False,
             "deliveryDaySendTime": "07:00",
+            "teamOrderTo": [],
+            "teamOrderCc": [],
             "revision": 1,
         }
         assert initial.headers["cache-control"] == "private, no-store"
@@ -729,6 +876,8 @@ class Proof:
             "internalOrderMails": False,
             "deliveryDayMail": True,
             "deliveryDaySendTime": "06:30",
+            "teamOrderTo": [],
+            "teamOrderCc": [],
             "revision": 2,
         }
         again = await self.put(self.settings, body())
@@ -749,11 +898,15 @@ class Proof:
                 "internalOrderMails": False,
                 "deliveryDayMail": False,
                 "deliveryDaySendTime": "07:00",
+                "teamOrderTo": [],
+                "teamOrderCc": [],
             },
             "current": {
                 "internalOrderMails": False,
                 "deliveryDayMail": True,
                 "deliveryDaySendTime": "06:30",
+                "teamOrderTo": [],
+                "teamOrderCc": [],
             },
         }
 
