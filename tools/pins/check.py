@@ -277,7 +277,7 @@ def check_frontend(root: Path, problems: Problems) -> None:
     problems.require(
         isinstance(engines, dict)
         and engines.get("bun") == "1.4.4"
-        and engines.get("node") == "22.23.5",
+        and engines.get("node") == "26.15.1",
         f"{root / 'package.json'}: Bun and Node engines must be exact",
     )
 
