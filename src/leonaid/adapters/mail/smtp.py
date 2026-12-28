@@ -41,6 +41,8 @@ class SmtpMailHandler:
         message = EmailMessage()
         message["From"] = self._transport.sender
         message["To"] = recipient
+        if fields.get("cc"):
+            message["Cc"] = fields["cc"]
         message["Subject"] = subject
         message["Message-ID"] = message_id
         message.set_content(text)
@@ -99,10 +101,15 @@ class SmtpMailHandler:
     def _mail_fields(self, event: ClaimedOutboxEvent) -> dict[str, str]:
         encrypted = event.payload.get("secureMail")
         if encrypted is None:
-            return {
+            fields = {
                 key: self._required_text(event, key)
                 for key in ("to", "subject", "text")
             }
+            # Optional: the team mail on a new order goes to To and Cc lists;
+            # ``send_message`` delivers to every To and Cc address.
+            if "cc" in event.payload:
+                fields["cc"] = self._required_text(event, "cc")
+            return fields
         if not isinstance(encrypted, str) or self._secure_payload is None:
             raise ValueError("Sicherer Mail-Payload kann nicht gelesen werden.")
         return self._secure_payload.reveal(encrypted)

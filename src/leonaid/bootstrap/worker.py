@@ -75,6 +75,7 @@ from leonaid.application.feature_flags import FeatureFlagService
 from leonaid.application.links import LinkBuilder
 from leonaid.application.crm import CrmGateway
 from leonaid.application.object_storage import ObjectStorage
+from leonaid.application.team_order_mails import ORDER_TEAM_MAIL, TeamOrderMailHandler
 from leonaid.application.order_mails import (
     EVENT_TYPES,
     OrderMailHandler,
@@ -347,6 +348,8 @@ def _action_handlers(
             )
             for kind in OrderMailKind
         },
+        # The club's mail on every new order (To and Cc of the action).
+        ORDER_TEAM_MAIL: TeamOrderMailHandler(reader=reader, sender=sender),
     }
 
 

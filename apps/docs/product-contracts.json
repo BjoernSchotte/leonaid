@@ -1125,5 +1125,24 @@
       "file": "packages/features/src/delivery/driver-note.tsx",
       "contains": ["Fotos für Veröffentlichung erlaubt"]
     }
+  ],
+  "DOC-P063": [
+    {
+      "file": "packages/features/src/action-admin/buyer-mail-section.tsx",
+      "contains": [
+        "Neue Bestellungen melden an",
+        "Empfänger (An)",
+        "Kopie (CC)",
+        "Empfänger speichern"
+      ]
+    },
+    {
+      "file": "src/leonaid/application/team_order_mails.py",
+      "contains": ["Neue Bestellung ", "In LeonAid ansehen: "]
+    },
+    {
+      "file": "src/leonaid/domain/buyer_mails.py",
+      "contains": ["MAX_TEAM_ORDER_RECIPIENTS = 10"]
+    }
   ]
 }

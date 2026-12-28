@@ -1719,6 +1719,21 @@ class BuyerMailConfigurationRequest(TransportModel):
         description="Local time of the action, `HH:MM`, from 05:00 to 12:00.",
         examples=["07:00"],
     )
+    team_order_to: list[Annotated[str, Field(max_length=254)]] | None = Field(
+        default=None,
+        max_length=10,
+        description=(
+            "To addresses of the club's mail on every new order. Omitted "
+            "keeps both stored lists; an empty list sends no team mail."
+        ),
+        examples=[["hilfswerk@example.org"]],
+    )
+    team_order_cc: list[Annotated[str, Field(max_length=254)]] | None = Field(
+        default=None,
+        max_length=10,
+        description="Cc addresses of that mail; needs at least one To address.",
+        examples=[["vorstand@example.org"]],
+    )
 
 
 class BuyerMailConfigurationResponse(TransportModel):
@@ -1726,6 +1741,13 @@ class BuyerMailConfigurationResponse(TransportModel):
     internal_order_mails: bool
     delivery_day_mail: bool
     delivery_day_send_time: str = Field(pattern=r"^\d{2}:\d{2}$", examples=["07:00"])
+    team_order_to: list[str] = Field(
+        default_factory=list,
+        description="To addresses of the club's mail on every new order.",
+    )
+    team_order_cc: list[str] = Field(
+        default_factory=list, description="Cc addresses of that mail."
+    )
     revision: int = Field(ge=1)
 
 

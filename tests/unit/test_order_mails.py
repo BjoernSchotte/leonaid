@@ -566,6 +566,8 @@ async def test_link_resolver_puts_legal_pages_on_the_public_host() -> None:
         campaign_url="https://lionsopen.invalid/2026/",
         privacy_url="https://site.leonaid.invalid/datenschutz",
         imprint_url="https://site.leonaid.invalid/impressum",
+        # The team mail links the order list on the admin host.
+        orders_url=f"https://app.leonaid.invalid/admin/orders?action={ACTION_ID}",
     )
 
 
