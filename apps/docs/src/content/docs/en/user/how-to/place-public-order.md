@@ -32,8 +32,8 @@ form addresses customers formally ("Sie").
    The field is optional. The donation is not part of the order total: it
    stands in a line **Spende** of its own below it. The form names who
    receives the donation.
-7. Under **Datenschutz**, acknowledge the data-processing notice and **Ich bestelle die
-   gewählte Menge verbindlich.** Submit with the displayed order button.
+7. Under **Datenschutz**, acknowledge the data-processing notice. Submit with
+   the displayed order button; that click places the binding order.
 
 If something is missing, a list **Bitte prüfen Sie …** (please check) appears
 above the form with a link to each affected field. Your entries stay.

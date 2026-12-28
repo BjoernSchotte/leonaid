@@ -151,9 +151,7 @@ def test_public_hash_preserves_absent_contact_and_tracks_changed_delivery() -> N
         "Test", "Testweg 1", "12345", "Teststadt", email="test@example.invalid"
     )
     line = CommitmentLineDraft(uuid4(), 1, OfferingUnit.BOX, 100)
-    draft = PublicOrderDraft(
-        party, address, invoice, (line,), None, True, True, "test-v1"
-    )
+    draft = PublicOrderDraft(party, address, invoice, (line,), None, True, "test-v1")
     action = uuid4()
 
     def fingerprint(value: PublicOrderDraft) -> str:

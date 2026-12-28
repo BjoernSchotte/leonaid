@@ -755,7 +755,7 @@ const checkIcon = "M20 6 9 17l-5-5";
                         aria-describedby="deliveryDriverNote-help deliveryDriverNote-error"
                       />
                       <p id="deliveryDriverNote-help" class="field-hint">
-                        Zum Beispiel: Klingel defekt, Hintereingang im Hof.
+                        Zum Beispiel: Empfang im 2. Stock, Hintereingang im Hof.
                       </p>
                       <p
                         id="deliveryDriverNote-error"
@@ -777,7 +777,7 @@ const checkIcon = "M20 6 9 17l-5-5";
                       name="message"
                       rows="2"
                       maxlength="1000"
-                      placeholder="z. B. Empfang im 2. Stock"
+                      placeholder="z. B. Bestellzeichen für die Rechnung oder eine Frage an uns"
                       aria-describedby="message-help message-error"
                       set:text={redisplay?.fields.message ?? ""}
                     />
@@ -935,31 +935,6 @@ const checkIcon = "M20 6 9 17l-5-5";
                   data-error-for="privacyAcknowledged"
                 />
               </div>
-              <div class="field">
-                <label class="public-check" for="bindingOrderConfirmed">
-                  <input
-                    id="bindingOrderConfirmed"
-                    type="checkbox"
-                    name="bindingOrderConfirmed"
-                    data-missing="Bitte bestätigen Sie die verbindliche Bestellung."
-                    value="true"
-                    required
-                    data-label="Verbindliche Bestellung"
-                    aria-describedby="bindingOrderConfirmed-help bindingOrderConfirmed-error"
-                  />
-                  <span>
-                    Ich bestelle die gewählte Menge verbindlich.
-                    <small id="bindingOrderConfirmed-help">
-                      Der Bestellwert wird beim Absenden nochmals geprüft.
-                    </small>
-                  </span>
-                </label>
-                <p
-                  id="bindingOrderConfirmed-error"
-                  class="field-error"
-                  data-error-for="bindingOrderConfirmed"
-                />
-              </div>
               {orderForm.withdrawalNotice && (
                 <p
                   class="public-withdrawal small muted"
@@ -981,15 +956,6 @@ const checkIcon = "M20 6 9 17l-5-5";
             </div>
 
             <div class="public-submit">
-              <p class="small muted" data-order-submit-summary>
-                {`Mit „${orderForm.submitLabel}“ bestellen Sie `}
-                <span data-order-summary-quantity>{quantitySummary}</span>
-                {" für "}
-                <span data-order-summary-total>
-                  {money(totalMinor, currency)}
-                </span>
-                {". Kein Kundenkonto nötig; die Rechnung kommt per E-Mail."}
-              </p>
               <p
                 id="order-submit-blocked"
                 class="order-submit-blocked"

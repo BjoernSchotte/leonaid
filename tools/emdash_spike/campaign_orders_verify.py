@@ -124,7 +124,6 @@ async def main() -> None:
                 )
                 audit = json.loads(audit) if isinstance(audit, str) else audit
                 assert audit["privacyAcknowledged"] is True
-                assert audit["bindingOrderConfirmed"] is True
                 person_id = row["twenty_person_id"] or UUID(audit["contactTwentyId"])
                 person = people_by_id[str(person_id)]
                 assert person["name"]["firstName"] == "Synthetic"

@@ -5572,6 +5572,8 @@
             "type": "string"
           },
           "bindingOrderConfirmed": {
+            "default": true,
+            "deprecated": true,
             "title": "Bindingorderconfirmed",
             "type": "boolean"
           },
@@ -5693,7 +5695,6 @@
           "invoiceRecipient",
           "lines",
           "privacyAcknowledged",
-          "bindingOrderConfirmed",
           "privacyNoticeVersion"
         ],
         "title": "CreatePublicOrderRequest",

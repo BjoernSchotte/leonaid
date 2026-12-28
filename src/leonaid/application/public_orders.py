@@ -227,7 +227,6 @@ class PublicOrderDraft:
     lines: tuple[CommitmentLineDraft, ...]
     message: str | None
     privacy_acknowledged: bool
-    binding_order_confirmed: bool
     privacy_notice_version: str
     website: str | None = None
 
@@ -287,11 +286,6 @@ class PublicOrderDraft:
             raise DomainInvariantError(
                 "public_order_privacy_required",
                 "Bitte bestätigen Sie die Hinweise zur Verarbeitung Ihrer Bestelldaten.",
-            )
-        if not self.binding_order_confirmed:
-            raise DomainInvariantError(
-                "public_order_confirmation_required",
-                "Bitte bestätigen Sie, dass Sie die Bestellung verbindlich absenden möchten.",
             )
         if not re.fullmatch(
             r"^[a-z0-9][a-z0-9._-]{2,63}$",
@@ -372,7 +366,10 @@ class PublicOrderDraft:
             ],
             "message": self.message,
             "privacyAcknowledged": self.privacy_acknowledged,
-            "bindingOrderConfirmed": self.binding_order_confirmed,
+            # The submit button confirms the order since the checkbox went
+            # away; orders placed with the checkbox hashed it as true, so the
+            # constant keeps their replays (command receipts) matching.
+            "bindingOrderConfirmed": True,
             "privacyNoticeVersion": self.privacy_notice_version,
             "website": self.website,
         }
