@@ -615,6 +615,15 @@ export function ListView<T>(props: ListViewProps<T>) {
       });
   }, [visible, state.groupBy, propertyById]);
 
+  const shownRows = useMemo<readonly T[]>(
+    () => groups.flatMap((group) => group.rows),
+    [groups],
+  );
+  const headerExtra =
+    typeof props.headerExtra === "function"
+      ? props.headerExtra(shownRows)
+      : props.headerExtra;
+
   /* Collapsed state belongs to one grouping, not to equal option values. */
   const collapseKey = (key: string) => `${state.groupBy ?? ""}:${key}`;
   /*
@@ -1345,7 +1354,7 @@ export function ListView<T>(props: ListViewProps<T>) {
             </span>
           </div>
           <div className="page-actions">
-            {props.headerExtra}
+            {headerExtra}
             {props.onCreate ? (
               <Button
                 icon={Plus}

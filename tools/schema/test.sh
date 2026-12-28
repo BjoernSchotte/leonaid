@@ -106,6 +106,7 @@ compose run --rm --user "$(id -u):$(id -g)" --no-deps \
     /repo/tests/integration/test_order_donations_api.py \
     /repo/tests/integration/test_offline_capture_api.py \
     /repo/tests/integration/test_buyer_mails_api.py \
+    /repo/tests/integration/test_list_exports_api.py \
     /repo/tests/integration/test_public_origins_api.py \
     /repo/tests/integration/test_public_campaigns_api.py \
     /repo/tests/integration/test_preferred_surface_service.py \

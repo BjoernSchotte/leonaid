@@ -4,12 +4,8 @@ import csv
 import io
 import json
 import math
-import re
-import unicodedata
-import zipfile
 from datetime import datetime
 from typing import Any
-from xml.etree import ElementTree
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
@@ -18,6 +14,14 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.pagebreak import Break
 from openpyxl.worksheet.page import PageMargins
 
+from leonaid.adapters.tabular import (
+    XLSX_MEDIA,
+    CellTextUnrepresentable,
+    csv_value,
+    deterministic_xlsx,
+    formula_like,
+)
+from leonaid.adapters.tabular import excel_text as shared_excel_text
 from leonaid.modules.surveys.application.export_rendering import (
     ExportProduct,
     SurveyExportArtifact,
@@ -35,8 +39,6 @@ from leonaid.modules.surveys.application.disclosure import (
 # v8: report workbooks under the disclosure rules of review round 5 (Task
 # 5.6b). Bump with every change of disclose() (see DISCLOSED_SINCE).
 RENDER_VERSION = "survey-tabular-v8"
-XLSX_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-INVALID_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 BASE_COLUMNS = [
     "participation_id",
     "revision",
@@ -55,21 +57,6 @@ def json_value(value: Any) -> str:
         separators=(",", ":"),
         allow_nan=False,
     )
-
-
-def formula_like(value: str) -> bool:
-    rest = value
-    while rest and (rest[0].isspace() or unicodedata.category(rest[0]).startswith("C")):
-        rest = rest[1:]
-    return bool(rest and rest[0] in "=+-@") or value.startswith(("\t", "\r", "\n"))
-
-
-def csv_value(value: Any) -> Any:
-    if isinstance(value, str) and (formula_like(value) or value.startswith("'")):
-        return "'" + value
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    return value
 
 
 def cell_value(value: Any) -> Any:
@@ -113,10 +100,10 @@ def value_type(answers: dict[str, Any], key: str) -> str:
 
 
 def excel_text(value: str) -> str:
-    # openpyxl otherwise silently truncates long strings to Excel's cell limit.
-    if len(value) > 32767 or INVALID_XML.search(value):
-        raise SurveyExportRenderError("cell_text_unrepresentable")
-    return value
+    try:
+        return shared_excel_text(value)
+    except CellTextUnrepresentable as error:
+        raise SurveyExportRenderError("cell_text_unrepresentable") from error
 
 
 def append(sheet: Any, values: list[Any]) -> None:
@@ -496,35 +483,7 @@ def workbook_bytes(workbook: Any, timestamp: str) -> bytes:
                     ),
                 )
             sheet.row_dimensions[row[0].row].height = min(409, max(30, lines * 16 + 8))
-    raw = io.BytesIO()
-    workbook.save(raw)
-    # Normalize both ZIP timestamps and openpyxl's save-time modified property.
-    result = io.BytesIO()
-    with (
-        zipfile.ZipFile(raw) as source,
-        zipfile.ZipFile(
-            result, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
-        ) as target,
-    ):
-        for name in sorted(source.namelist()):
-            content = source.read(name)
-            if name == "docProps/core.xml":
-                for prefix, namespace in {
-                    "cp": "http://schemas.openxmlformats.org/package/2006/metadata/core-properties",
-                    "dc": "http://purl.org/dc/elements/1.1/",
-                    "dcterms": "http://purl.org/dc/terms/",
-                    "xsi": "http://www.w3.org/2001/XMLSchema-instance",
-                }.items():
-                    ElementTree.register_namespace(prefix, namespace)
-                root = ElementTree.fromstring(content)
-                for element in root:
-                    if element.tag.endswith(("}created", "}modified")):
-                        element.text = timestamp
-                content = ElementTree.tostring(root, encoding="utf-8")
-            entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
-            entry.compress_type = zipfile.ZIP_DEFLATED
-            target.writestr(entry, content)
-    return result.getvalue()
+    return deterministic_xlsx(workbook, timestamp)
 
 
 def render_tabular(
