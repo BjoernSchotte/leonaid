@@ -296,6 +296,8 @@ function fakeClient(state: ActionManagementResponse = management()) {
         deliveryDayMail: body.deliveryDayMail,
         deliveryDaySendTime: body.deliveryDaySendTime,
         internalOrderMails: body.internalOrderMails,
+        teamOrderTo: body.teamOrderTo ?? [],
+        teamOrderCc: body.teamOrderCc ?? [],
         revision: body.expectedRevision + 1,
       }),
     ),
@@ -775,6 +777,52 @@ describe("action detail", () => {
         (within(section).getByTestId("buyer-mail-internal") as HTMLInputElement)
           .checked,
       ).toBe(true),
+    );
+  });
+
+  it("saves the To and Cc lists of the team mail on a new order", async () => {
+    const client = await renderPage("#overview/edit");
+    const form = await screen.findByTestId("team-order-mail");
+    expect(form.textContent).toContain("Neue Bestellungen melden an");
+    expect(form.textContent).toContain(
+      "Anschrift, Telefon und Nachricht des Bestellers stehen nicht darin.",
+    );
+    const to = within(form).getByRole("textbox", { name: /Empfänger \(An\)/ });
+    const cc = within(form).getByRole("textbox", { name: /Kopie \(CC\)/ });
+    // Cc without To and a broken address are refused before sending.
+    fireEvent.change(cc, { target: { value: "ralf@example.org" } });
+    fireEvent.click(within(form).getByTestId("team-order-mail-save"));
+    expect(
+      within(form).getByText(
+        "Kopie (CC) braucht mindestens eine Adresse unter „Empfänger (An)“.",
+      ),
+    ).toBeTruthy();
+    fireEvent.change(to, { target: { value: "hilfswerk@example" } });
+    expect(
+      within(form).getByText("Keine gültige E-Mail-Adresse: hilfswerk@example"),
+    ).toBeTruthy();
+    fireEvent.click(within(form).getByTestId("team-order-mail-save"));
+    expect(client.saveBuyerMailConfiguration).not.toHaveBeenCalled();
+
+    fireEvent.change(to, {
+      target: { value: "Hilfswerk@Example.org,\nchristine@example.org; " },
+    });
+    fireEvent.click(within(form).getByTestId("team-order-mail-save"));
+    await waitFor(() =>
+      expect(client.saveBuyerMailConfiguration).toHaveBeenCalledWith(actionId, {
+        deliveryDayMail: false,
+        deliveryDaySendTime: "07:00",
+        expectedRevision: 3,
+        internalOrderMails: false,
+        teamOrderTo: ["hilfswerk@example.org", "christine@example.org"],
+        teamOrderCc: ["ralf@example.org"],
+      }),
+    );
+    // The saved state comes back from the server, one address per line.
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("team-order-mail-to") as HTMLTextAreaElement).value,
+      ).toBe("hilfswerk@example.org\nchristine@example.org"),
     );
   });
 

@@ -19,6 +19,7 @@ from leonaid.application.order_mails import (
     confirmation_not_due_reason,
     order_mail_event,
 )
+from leonaid.application.team_order_mails import team_order_mail_event
 from leonaid.domain.commitments import Commitment
 from leonaid.domain.outbox import PendingOutboxEvent
 
@@ -71,6 +72,41 @@ async def insert_order_mail_event(
     )
 
 
+async def queue_team_order_mail(
+    connection: asyncpg.Connection[Any],
+    commitment: Commitment,
+    *,
+    mail_links: OrderMailLinks | None,
+    occurred_at: datetime,
+) -> None:
+    """Queue the team mail of an order that became review-ready.
+
+    Called in the transaction that records a public order or makes an
+    internal one ``review_ready``, next to the buyer's confirmation. Queued
+    only while the action has a To address; the worker reads the lists again
+    when it sends (``application.team_order_mails``).
+    """
+
+    if mail_links is None or mail_links.orders_url is None:
+        return
+    has_to = await connection.fetchval(
+        "SELECT cardinality(team_order_to) > 0 "
+        "FROM action_buyer_mail_configuration WHERE action_id = $1",
+        commitment.action_id,
+    )
+    if not has_to:
+        return
+    await insert_order_mail_event(
+        connection,
+        team_order_mail_event(
+            action_id=commitment.action_id,
+            commitment_id=commitment.id,
+            orders_url=mail_links.orders_url,
+        ),
+        occurred_at,
+    )
+
+
 async def queue_confirmation(
     connection: asyncpg.Connection[Any],
     commitment: Commitment,
@@ -90,6 +126,10 @@ async def queue_confirmation(
 
     if mail_links is None:
         return
+    # The team hears of every review-ready order, whatever the buyer gets.
+    await queue_team_order_mail(
+        connection, commitment, mail_links=mail_links, occurred_at=occurred_at
+    )
     row = await connection.fetchrow(
         """
         SELECT action.status,

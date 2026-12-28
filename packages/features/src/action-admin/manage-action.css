@@ -226,6 +226,20 @@
   max-width: 24rem;
   margin-top: var(--s-4);
 }
+/* "Neue Bestellungen melden an": To and Cc of the team mail. */
+.campaign .buyer-mail-team {
+  display: grid;
+  gap: var(--s-3);
+  max-width: 36rem;
+  margin-top: var(--s-6);
+  padding-top: var(--s-5);
+  border-top: 1px solid var(--border);
+}
+.campaign .buyer-mail-team-heading {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+}
 .campaign .buyer-mail-switch-text {
   display: grid;
   flex: 1;

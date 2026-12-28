@@ -79,7 +79,7 @@ class AsyncpgBuyerMailRepository(BuyerMailRepository):
         row = await connection.fetchrow(
             """
             SELECT internal_order_mails, delivery_day_mail,
-                delivery_day_send_time, revision
+                delivery_day_send_time, team_order_to, team_order_cc, revision
             FROM action_buyer_mail_configuration
             WHERE action_id = $1
             """,
@@ -92,6 +92,8 @@ class AsyncpgBuyerMailRepository(BuyerMailRepository):
             internal_order_mails=bool(row["internal_order_mails"]),
             delivery_day_mail=bool(row["delivery_day_mail"]),
             delivery_day_send_time=row["delivery_day_send_time"],
+            team_order_to=tuple(row["team_order_to"]),
+            team_order_cc=tuple(row["team_order_cc"]),
             revision=int(row["revision"]),
         )
 
@@ -124,19 +126,23 @@ class AsyncpgBuyerMailRepository(BuyerMailRepository):
                 """
                 INSERT INTO action_buyer_mail_configuration (
                     action_id, internal_order_mails, delivery_day_mail,
-                    delivery_day_send_time, revision
+                    delivery_day_send_time, team_order_to, team_order_cc, revision
                 )
-                VALUES ($1, $2, $3, $4, $5)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
                 ON CONFLICT (action_id) DO UPDATE SET
                     internal_order_mails = EXCLUDED.internal_order_mails,
                     delivery_day_mail = EXCLUDED.delivery_day_mail,
                     delivery_day_send_time = EXCLUDED.delivery_day_send_time,
+                    team_order_to = EXCLUDED.team_order_to,
+                    team_order_cc = EXCLUDED.team_order_cc,
                     revision = EXCLUDED.revision
                 """,
                 action_id,
                 configuration.internal_order_mails,
                 configuration.delivery_day_mail,
                 configuration.delivery_day_send_time,
+                list(configuration.team_order_to),
+                list(configuration.team_order_cc),
                 current.revision + 1,
             )
 
@@ -145,6 +151,8 @@ class AsyncpgBuyerMailRepository(BuyerMailRepository):
                     "internalOrderMails": value.internal_order_mails,
                     "deliveryDayMail": value.delivery_day_mail,
                     "deliveryDaySendTime": f"{value.delivery_day_send_time:%H:%M}",
+                    "teamOrderTo": list(value.team_order_to),
+                    "teamOrderCc": list(value.team_order_cc),
                 }
 
             await connection.execute(

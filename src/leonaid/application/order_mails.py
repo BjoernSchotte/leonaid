@@ -77,6 +77,7 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from leonaid.application.links import LinkBuilder
+from leonaid.platform.base_paths import ADMIN_BASE
 from leonaid.domain.action_templates import OfferingUnit
 from leonaid.domain.calendar import INSTALLATION_TIME_ZONE
 from leonaid.domain.commitments import (
@@ -154,6 +155,9 @@ class OrderMailLinks:
     campaign_url: str | None
     privacy_url: str
     imprint_url: str
+    # The action's order list in the admin web, for the team mail
+    # (``application.team_order_mails``); not part of the buyer's job.
+    orders_url: str | None = None
 
     def payload(self) -> dict[str, JsonValue]:
         return {
@@ -198,6 +202,7 @@ class OrderMailLinkResolver:
             campaign_url=await self._campaign_link(action_id),
             privacy_url=self._links.site_url("/datenschutz"),
             imprint_url=self._links.site_url("/impressum"),
+            orders_url=self._links.admin_url(f"{ADMIN_BASE}orders?action={action_id}"),
         )
 
 
