@@ -212,8 +212,8 @@ class LocalStack:
         text = env_file.read_text() if env_file.is_file() else ""
         if not is_synthetic(self.root, text) and is_synthetic_subset(self.root, text):
             raise RuntimeError(
-                "The synthetic .env.local lacks settings that .env.example gained; "
-                "run ./leonaid bootstrap"
+                "The synthetic .env.local is out of date (missing settings or "
+                "old value formats); run ./leonaid bootstrap"
             )
         if not is_synthetic(self.root, text):
             print(
