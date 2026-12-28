@@ -12,12 +12,20 @@ from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 
-from leonaid.adapters.typst.document_assets import DocumentAssetError, place_logo
+from leonaid.adapters.typst.document_assets import (
+    GIROCODE_ASSET,
+    DocumentAssetError,
+    girocode_presentation,
+    girocode_svg,
+    place_logo,
+)
 from leonaid.application.invoice_documents import InvoiceDocumentSnapshot
 from leonaid.application.rendered_documents import RenderedDocument
 
 TYPST_VERSION = "0.13.1"
 TEMPLATE_VERSION = "invoice-v2"
+# Typst modules the templates import, copied next to every template.
+SHARED_TEMPLATE_FILES = ("leonaid-blocks.typ",)
 RENDER_VERSION = f"{TEMPLATE_VERSION}+typst-{TYPST_VERSION}"
 DEFAULT_TEMPLATE = Path(__file__).with_name("templates") / "invoice-v2.typ"
 # Files next to the template: lower case, no directories.
@@ -67,9 +75,12 @@ def render_payload(
 ) -> dict[str, object]:
     """Create renderer-only presentation data from the immutable snapshot.
 
-    ``issuer_logo`` is the placement from ``place_logo``; without a logo the
-    data stays exactly what it was before logos existed.
+    ``issuer_logo`` is the placement from ``place_logo``. Without a logo and
+    without a GiroCode (invoices issued before both existed) the data stays
+    exactly what it was, so such an invoice renders unchanged.
     """
+
+    details = snapshot.payment_details
 
     payload: dict[str, object] = {
         "renderVersion": RENDER_VERSION,
@@ -80,8 +91,9 @@ def render_payload(
         "dueOn": date_label(snapshot.due_on),
         "issuer": snapshot.issuer.payload(),
         "paymentDetails": {
-            **snapshot.payment_details.payload(),
-            "iban": _iban_label(snapshot.payment_details.iban),
+            "accountHolder": details.account_holder,
+            "iban": _iban_label(details.iban),
+            "bic": details.bic,
         },
         "recipient": snapshot.recipient.payload(),
         "lines": [
@@ -107,6 +119,10 @@ def render_payload(
     }
     if issuer_logo is not None:
         payload["issuerLogo"] = issuer_logo
+    if details.giro_code is not None:
+        payload["giroCode"] = girocode_presentation(
+            details.giro_code, amount_label=str(payload["gross"])
+        )
     return payload
 
 
@@ -174,7 +190,10 @@ class TypstCompiler:
             )
         files = dict(assets or {})
         if any(
-            ASSET_NAME.fullmatch(name) is None or name == data_name for name in files
+            ASSET_NAME.fullmatch(name) is None
+            or name == data_name
+            or name in SHARED_TEMPLATE_FILES
+            for name in files
         ):
             raise TypstRenderError(f"{label} nennt eine ungültige Zusatzdatei.")
         creation_timestamp = int(created_at.timestamp())
@@ -183,6 +202,12 @@ class TypstCompiler:
             source = work / "document.typ"
             output = work / "document.pdf"
             shutil.copyfile(template, source)
+            # The shared building blocks (address lines, the GiroCode box)
+            # live next to the versioned templates.
+            for name in SHARED_TEMPLATE_FILES:
+                shared = template.parent / name
+                if shared.is_file():
+                    shutil.copyfile(shared, work / name)
             (work / data_name).write_text(
                 json.dumps(
                     payload,
@@ -262,6 +287,10 @@ class TypstInvoiceRenderer:
                 max_width_mm=ISSUER_LOGO_MAX_WIDTH_MM,
                 max_height_mm=ISSUER_LOGO_HEIGHT_MM,
             )
+            if snapshot.payment_details.giro_code is not None:
+                assets[GIROCODE_ASSET] = girocode_svg(
+                    snapshot.payment_details.giro_code
+                )
         except DocumentAssetError as error:
             raise TypstRenderError(str(error)) from error
         content = self._compiler.compile(

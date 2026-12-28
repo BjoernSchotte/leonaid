@@ -177,6 +177,28 @@ def _logo_invoice(base: dict[str, object]) -> InvoiceDocumentSnapshot:
     )
 
 
+def _giro_invoice(
+    base: dict[str, object], *, number: str, bic: bool
+) -> InvoiceDocumentSnapshot:
+    """An invoice issued with its GiroCode: with the club's logo and a BIC,
+    or without both."""
+
+    snapshot = InvoiceDocumentSnapshot.from_payload(json.loads(json.dumps(base)))
+    details = replace(
+        snapshot.payment_details,
+        bic=snapshot.payment_details.bic if bic else None,
+    ).with_giro_code(amount=snapshot.gross, payment_reference=number)
+    if details.giro_code is None:
+        raise RenderContractError(f"{number} got no GiroCode.")
+    return replace(
+        snapshot,
+        number=number,
+        payment_reference=number,
+        payment_details=details,
+        issuer=replace(snapshot.issuer, logo=CLUB_LOGO.logo if bic else None),
+    )
+
+
 def _logo_cancellation(base: dict[str, object]) -> InvoiceCancellationDocument:
     document = InvoiceCancellationDocument.from_payload(json.loads(json.dumps(base)))
     return replace(
@@ -318,6 +340,16 @@ def run_contract(
             logos=LOGOS,
         )
     )
+    # Invoices issued with the GiroCode, with and without a BIC.
+    for number, bic in (("KT26-GIRO-0001", True), ("KT26-GIRO-0002", False)):
+        manifest.append(
+            _render_twice(
+                renderer=renderer,
+                snapshot=_giro_invoice(fixture_payloads[0], number=number, bic=bic),
+                output=output,
+                logos=LOGOS,
+            )
+        )
     # Cancellation invoices: the versioned snapshots and a multi-page one.
     cancellation_payloads = [
         _load_payload(path)

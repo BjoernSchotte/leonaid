@@ -162,6 +162,7 @@ verify_pdfs() {
     --template src/leonaid/adapters/typst/templates/donation-pledge-v2.typ \
     --template src/leonaid/adapters/typst/templates/donation-receipt-v1.typ \
     --template src/leonaid/adapters/typst/templates/donation-receipt-v2.typ \
+    --template src/leonaid/adapters/typst/templates/leonaid-blocks.typ \
     "$@"
 }
 

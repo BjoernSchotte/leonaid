@@ -100,6 +100,28 @@ class Subject:
     giro_fields: tuple[tuple[str, str], ...] = ()
 
 
+def _giro_fields(
+    *, bic: str, beneficiary: str, iban: str, amount: str, remittance: str
+) -> tuple[tuple[str, str], ...]:
+    """Every element of an EPC069-12 credit transfer as the document names
+    it, written here independently of the payload builder."""
+
+    return (
+        ("service_tag", "BCD"),
+        ("version", "002"),
+        ("character_set", "1"),
+        ("identification", "SCT"),
+        ("bic", bic),
+        ("beneficiary_name", beneficiary[:70]),
+        ("iban", iban),
+        ("amount", amount),
+        ("purpose", ""),
+        ("structured_reference", ""),
+        ("remittance", remittance),
+        ("information", ""),
+    )
+
+
 def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
     presentation = render_payload(snapshot)
     payment_details = cast(dict[str, object], presentation["paymentDetails"])
@@ -124,6 +146,20 @@ def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
     if snapshot.payment_details.bic is not None:
         expected.append(snapshot.payment_details.bic)
     expected.extend(line.description for line in snapshot.lines)
+    giro_code = snapshot.payment_details.giro_code
+    giro_fields: tuple[tuple[str, str], ...] = ()
+    if giro_code is not None:
+        # The transfer the invoice asks for: its gross total under exactly
+        # the payment reference it names.
+        expected += ["GiroCode", "Verwendungszweck"]
+        gross = snapshot.gross.amount_minor
+        giro_fields = _giro_fields(
+            bic=snapshot.payment_details.bic or "",
+            beneficiary=snapshot.payment_details.account_holder,
+            iban=snapshot.payment_details.iban,
+            amount=f"EUR{gross // 100}.{gross % 100:02d}",
+            remittance=snapshot.payment_reference,
+        )
     rendered_lines = cast(list[dict[str, object]], presentation["lines"])
     expected.extend(str(line["gross"]) for line in rendered_lines)
     return Subject(
@@ -135,6 +171,10 @@ def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
         expected_text=tuple(str(value) for value in expected),
         needs_page_break=snapshot.number == "KT26-LAYOUT-0001",
         logos=1 if snapshot.issuer.logo is not None else 0,
+        giro_code=giro_code,
+        giro_fields=giro_fields,
+        # The GiroCode box must not push a usual invoice onto a second page.
+        single_page=giro_code is not None,
     )
 
 
@@ -208,19 +248,12 @@ def _pledge_subject(document: DonationPledgeDocument) -> Subject:
             iban_label(document.body.iban),
         ]
         amount_minor = document.amount.amount_minor
-        giro_fields = (
-            ("service_tag", "BCD"),
-            ("version", "002"),
-            ("character_set", "1"),
-            ("identification", "SCT"),
-            ("bic", document.body.bic or ""),
-            ("beneficiary_name", document.body.bank_account_holder[:70]),
-            ("iban", document.body.iban),
-            ("amount", f"EUR{amount_minor // 100}.{amount_minor % 100:02d}"),
-            ("purpose", ""),
-            ("structured_reference", ""),
-            ("remittance", f"Spende {document.number}"),
-            ("information", ""),
+        giro_fields = _giro_fields(
+            bic=document.body.bic or "",
+            beneficiary=document.body.bank_account_holder,
+            iban=document.body.iban,
+            amount=f"EUR{amount_minor // 100}.{amount_minor % 100:02d}",
+            remittance=f"Spende {document.number}",
         )
     logos = sum(
         logo is not None

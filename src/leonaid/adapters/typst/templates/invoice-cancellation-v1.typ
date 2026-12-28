@@ -1,4 +1,5 @@
 #let data = json("document.json")
+#import "leonaid-blocks.typ": address-lines
 #let blue = rgb("#00338d")
 #let navy = rgb("#0d2240")
 #let gold = rgb("#f2c94c")
@@ -83,11 +84,12 @@
 #block(width: 92mm, inset: (x: 0pt, y: 1.5mm))[
   #text(size: 11pt, weight: "bold")[#data.recipient.recipientName]
   #linebreak()
-  #data.recipient.streetLine1
-  #linebreak()
-  #data.recipient.postalCode #data.recipient.city
-  #linebreak()
-  #data.recipient.countryCode
+  #address-lines(
+    data.recipient.streetLine1,
+    data.recipient.postalCode,
+    data.recipient.city,
+    country: data.recipient.countryCode,
+  )
 ]
 
 #v(9mm)
@@ -202,11 +204,12 @@
     #linebreak()
     #data.issuer.legalName
     #linebreak()
-    #data.issuer.streetLine1
-    #linebreak()
-    #data.issuer.postalCode #data.issuer.city
-    #linebreak()
-    #data.issuer.countryCode
+    #address-lines(
+      data.issuer.streetLine1,
+      data.issuer.postalCode,
+      data.issuer.city,
+      country: data.issuer.countryCode,
+    )
   ],
   [
     #text(size: 8pt, weight: "bold", fill: navy)[Steuer- und Kontaktdaten]

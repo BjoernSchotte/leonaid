@@ -56,6 +56,12 @@ def test_small_business_invoice_keeps_exact_amount_and_due_date() -> None:
         "accountHolder": "Lions Hilfswerk LeonAid Golden e.V.",
         "iban": "DE89370400440532013000",
         "bic": "COBADEFFXXX",
+        # The GiroCode (EPC069-12): gross total, payment reference.
+        "giroCode": (
+            "BCD\n002\n1\nSCT\nCOBADEFFXXX\n"
+            "Lions Hilfswerk LeonAid Golden e.V.\n"
+            "DE89370400440532013000\nEUR108.00\n\n\nKT26-0004"
+        ),
     }
     assert invoice.lines[0].payload() == {
         "description": "Krapfenbox",

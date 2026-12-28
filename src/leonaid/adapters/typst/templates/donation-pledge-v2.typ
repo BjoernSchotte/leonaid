@@ -1,4 +1,5 @@
 #let data = json("document.json")
+#import "leonaid-blocks.typ": address-lines, girocode-transfer
 #let blue = rgb("#00338d")
 #let navy = rgb("#0d2240")
 #let gold = rgb("#f2c94c")
@@ -90,11 +91,12 @@
 #block(width: 92mm, inset: (x: 0pt, y: 1.5mm))[
   #text(size: 11pt, weight: "bold")[#data.donor.name]
   #linebreak()
-  #data.donor.streetLine1
-  #linebreak()
-  #data.donor.postalCode #data.donor.city
-  #linebreak()
-  #data.donor.countryCode
+  #address-lines(
+    data.donor.streetLine1,
+    data.donor.postalCode,
+    data.donor.city,
+    country: data.donor.countryCode,
+  )
 ]
 
 #v(9mm)
@@ -129,51 +131,7 @@
 
 #v(7mm)
 
-#let giro = data.giroCode
-#block(
-  breakable: false,
-  fill: surface,
-  radius: 2mm,
-  inset: 4mm,
-  width: 100%,
-)[
-  #text(weight: "bold", fill: navy)[Überweisung]
-  #linebreak()
-  #data.request
-  #v(3mm)
-  #grid(
-    columns: (giro.size * 1mm, 1fr),
-    column-gutter: 6mm,
-    align: (center + top, left + top),
-    [
-      #image(giro.file, width: giro.size * 1mm, height: giro.size * 1mm)
-      #v(-1mm)
-      #text(size: 8pt, weight: "bold", fill: navy)[GiroCode]
-    ],
-    [
-      #text(size: 8pt, fill: muted)[Ohne Banking-App überweisen Sie mit diesen Angaben:]
-      #v(1.5mm)
-      #grid(
-        columns: (30mm, 1fr),
-        column-gutter: 3mm,
-        row-gutter: 2.2mm,
-        [Empfänger], [#giro.beneficiary],
-        [IBAN], [#text(weight: "bold")[#giro.iban]],
-        ..if giro.bic != none {
-          ([BIC], [#giro.bic])
-        } else {
-          ()
-        },
-        ..if giro.amount != none {
-          ([Betrag], [#text(weight: "bold")[#giro.amount]])
-        } else {
-          ()
-        },
-        [Verwendungszweck], [#text(weight: "bold")[#giro.reference]],
-      )
-    ],
-  )
-]
+#girocode-transfer(data.giroCode, [Überweisung], data.request)
 
 #v(7mm)
 
@@ -195,11 +153,12 @@
     #linebreak()
     #data.body.legalName
     #linebreak()
-    #data.body.streetLine1
-    #linebreak()
-    #data.body.postalCode #data.body.city
-    #linebreak()
-    #data.body.countryCode
+    #address-lines(
+      data.body.streetLine1,
+      data.body.postalCode,
+      data.body.city,
+      country: data.body.countryCode,
+    )
   ],
   [
     #text(size: 8pt, weight: "bold", fill: navy)[Steuerdaten]

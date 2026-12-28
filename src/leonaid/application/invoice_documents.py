@@ -23,6 +23,7 @@ from leonaid.domain.invoices import (
     InvoiceLineSnapshot,
     InvoicePaymentDetailsSnapshot,
     TaxTreatment,
+    require_matching_giro_code,
 )
 
 INVOICE_DOCUMENT_SCHEMA_VERSION = 2
@@ -107,6 +108,9 @@ class InvoiceDocumentSnapshot:
                 "invoice_document_totals_invalid",
                 "Die Dokumentbeträge stimmen nicht mit den Rechnungspositionen überein.",
             )
+        require_matching_giro_code(
+            self.payment_details, self.gross, self.payment_reference
+        )
 
     @classmethod
     def from_invoice(cls, invoice: Invoice) -> InvoiceDocumentSnapshot:

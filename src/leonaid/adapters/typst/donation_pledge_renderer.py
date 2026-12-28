@@ -12,8 +12,8 @@ from pathlib import Path
 
 from leonaid.adapters.typst.document_assets import (
     GIROCODE_ASSET,
-    GIROCODE_SIZE_MM,
     DocumentAssetError,
+    girocode_presentation,
     girocode_svg,
     place_logo,
 )
@@ -26,7 +26,6 @@ from leonaid.adapters.typst.invoice_renderer import (
 )
 from leonaid.application.rendered_documents import RenderedDocument
 from leonaid.domain.donations import DonationPledgeDocument
-from leonaid.domain.girocode import iban_label, parse_payload
 
 TEMPLATES = Path(__file__).with_name("templates")
 PLEDGE_V1_TEMPLATE_VERSION = "donation-pledge-v1"
@@ -115,23 +114,12 @@ def pledge_render_payload(
         return payload
     if document.giro_code is None:
         raise TypstRenderError("Der Spendenzusage fehlt der GiroCode.")
-    # The text next to the code shows what the code holds, read back from
-    # the stored payload: whoever types it in transfers the same.
-    fields = parse_payload(document.giro_code)
     payload["request"] = (
         "Bitte überweisen Sie den Betrag auf das folgende Konto. Mit einer "
         "Banking-App scannen Sie einfach den GiroCode; alle Angaben sind "
         "darin enthalten."
     )
-    payload["giroCode"] = {
-        "file": GIROCODE_ASSET,
-        "size": GIROCODE_SIZE_MM,
-        "beneficiary": fields.beneficiary_name,
-        "iban": iban_label(fields.iban),
-        "bic": fields.bic or None,
-        "amount": amount if fields.amount else None,
-        "reference": fields.remittance,
-    }
+    payload["giroCode"] = girocode_presentation(document.giro_code, amount_label=amount)
     payload["issuerLogo"] = issuer_logo
     payload["bodyLogo"] = body_logo
     return payload

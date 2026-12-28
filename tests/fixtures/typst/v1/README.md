@@ -5,6 +5,11 @@ These PNG files are approved renders of the pinned templates `invoice-v2`,
 `donation-receipt-v1` and `donation-receipt-v2` with Typst 0.13.1 and
 PyMuPDF 1.26.3 at 144 dpi.
 
+All templates import the shared blocks in `leonaid-blocks.typ`: every
+postal address prints the street and "postal code city" on separate lines
+(the compact sender and footer lines stay on one line), and pledge and
+invoice share the GiroCode transfer box.
+
 Logos in these renders are synthetic pictures drawn in
 `tools/typst/synthetic_logos.py`: no club's real logo is part of the
 repository.
@@ -17,6 +22,12 @@ Invoices (`invoice-v2`):
   items, repeated table headers, page breaks and the closing totals section.
 - `KT26-LOGO-0001-page-1.png` carries the club's logo instead of the LeonAid
   mark; the wide logo is limited by its width and keeps its aspect ratio.
+- `KT26-GIRO-0001-page-1.png`: an invoice issued with its GiroCode
+  (EPC069-12): gross total, the payment reference as remittance, the BIC;
+  the tax note moves beside the totals so the invoice stays one page.
+  `verify_pdfs.py` decodes the code with ZXing and compares every field.
+- `KT26-GIRO-0002-page-1.png`: the same without logo and without BIC.
+  Invoices issued before the GiroCode (the three above) render unchanged.
 
 Cancellation invoices (`invoice-cancellation-v1`), from the snapshots in
 `tests/fixtures/golden/v1/cancellations`:
@@ -27,6 +38,7 @@ Cancellation invoices (`invoice-cancellation-v1`), from the snapshots in
   received and "Die Erstattung erfolgt gesondert.".
 - `KT26-LAYOUT-0002-page-{1,2,3}.png` is the multi-page case.
 - `KT26-LOGO-0002-page-1.png` carries the logo of the original invoice.
+  Cancellations never carry a GiroCode; there is nothing to transfer.
 
 Donation pledges (`donation-pledge-v1`), from the snapshots in
 `tests/fixtures/golden/v1/donations`:
@@ -64,7 +76,8 @@ paper form after the official sample:
   words, the waiver checkboxes "Ja ☐ Nein ☒" and the footer with address,
   donation account and tax office.
 - `ZB26-0004-page-1.png`: no logos, signed by hand, an amount whose words
-  wrap in their cell.
+  wrap in their cell. Issuer and donor addresses print street and
+  "postal code city" on separate lines.
 
 `./leonaid test-typst` always renders new candidates (invoices from real Core
 PostgreSQL snapshots, cancellation invoices and donation pledges from the

@@ -14,6 +14,7 @@ from collections.abc import Mapping
 import segno
 
 from leonaid.domain.document_logos import DocumentLogo
+from leonaid.domain.girocode import iban_label, parse_payload
 
 # EPC069-12: QR code version 13 at most, error correction level M.
 GIROCODE_MAX_VERSION = 13
@@ -62,6 +63,24 @@ def place_logo(
         width = max_width_mm
         height = width / ratio
     return {"file": name, "width": round(width, 3), "height": round(height, 3)}
+
+
+def girocode_presentation(payload: str, *, amount_label: str) -> dict[str, object]:
+    """What the template prints next to the GiroCode, read back from the
+    stored payload: whoever types it in transfers the same. ``amount_label``
+    is the document's formatted amount; it is shown only when the code
+    carries an amount."""
+
+    fields = parse_payload(payload)
+    return {
+        "file": GIROCODE_ASSET,
+        "size": GIROCODE_SIZE_MM,
+        "beneficiary": fields.beneficiary_name,
+        "iban": iban_label(fields.iban),
+        "bic": fields.bic or None,
+        "amount": amount_label if fields.amount else None,
+        "reference": fields.remittance,
+    }
 
 
 def girocode_svg(payload: str) -> bytes:

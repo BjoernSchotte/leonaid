@@ -149,6 +149,28 @@ class GiroCode:
             remittance=f"Spende {pledge_number}",
         )
 
+    @classmethod
+    def for_invoice(
+        cls,
+        *,
+        account_holder: str,
+        iban: str,
+        bic: str | None,
+        amount: Money,
+        payment_reference: str,
+    ) -> GiroCode:
+        """The transfer the invoice asks for: its gross total, and as the
+        remittance exactly the payment reference the invoice tells the payer
+        to quote."""
+
+        return cls(
+            beneficiary_name=account_holder,
+            iban=iban,
+            bic=bic,
+            amount=amount,
+            remittance=payment_reference,
+        )
+
     def payload(self) -> str:
         elements = [
             SERVICE_TAG,

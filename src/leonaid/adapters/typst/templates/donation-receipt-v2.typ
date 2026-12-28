@@ -1,4 +1,5 @@
 #let data = json("document.json")
+#import "leonaid-blocks.typ": address-lines
 #let navy = rgb("#0d2240")
 #let ink = rgb("#172033")
 #let muted = rgb("#667085")
@@ -78,7 +79,7 @@
 #linebreak()
 #text(size: 11pt, weight: "bold")[#data.body.legalName]
 #linebreak()
-#data.body.streetLine1, #data.body.postalCode #data.body.city
+#address-lines(data.body.streetLine1, data.body.postalCode, data.body.city)
 
 #v(7mm)
 
@@ -99,8 +100,12 @@
 )[
   #text(weight: "bold")[#data.donor.name]
   #linebreak()
-  #data.donor.streetLine1, #data.donor.postalCode #data.donor.city
-  #if data.donor.countryCode != "DE" [, #data.donor.countryCode]
+  #address-lines(
+    data.donor.streetLine1,
+    data.donor.postalCode,
+    data.donor.city,
+    country: if data.donor.countryCode != "DE" { data.donor.countryCode },
+  )
 ]
 
 #v(4mm)
