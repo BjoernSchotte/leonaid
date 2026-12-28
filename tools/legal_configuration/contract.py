@@ -10,6 +10,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5
+from zoneinfo import ZoneInfo
 
 import asyncpg
 import httpx
@@ -26,6 +27,7 @@ SIMONE_ID = UUID("10000000-0000-4000-8000-000000000001")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
 ANNA_ID = UUID("10000000-0000-4000-8000-000000000004")
 PROFILELESS_ACTION_ID = UUID("97530000-0000-4000-8000-000000000001")
+BERLIN = ZoneInfo("Europe/Berlin")
 SESSION_NAMESPACE = UUID("35cd44c4-6106-4f7f-84c9-ced1d57cb044")
 
 
@@ -363,23 +365,11 @@ async def prepare(connection: asyncpg.Connection[Any]) -> None:
         ):
             raise ContractFailure("A draft without approval was activated")
 
-        own_approval = await api.post(
-            f"/api/v1/admin/legal/configuration/draft/{version_id}/approval",
-            headers=session_headers(tokens["simone"]),
-            json={
-                "evidenceId": "FREIGABE-PILOT-044",
-                "expectedRevision": 2,
-            },
-        )
-        if (
-            own_approval.status_code != 409
-            or error_code(own_approval) != "legal_configuration_four_eyes_required"
-        ):
-            raise ContractFailure("Four-eyes rule allowed self-approval")
-
+        # ADR-0018: the author approves her own draft; an explicit evidence
+        # id is still accepted.
         approved = await api.post(
             f"/api/v1/admin/legal/configuration/draft/{version_id}/approval",
-            headers=session_headers(tokens["klara"]),
+            headers=session_headers(tokens["simone"]),
             json={
                 "evidenceId": "FREIGABE-PILOT-044",
                 "expectedRevision": 2,
@@ -484,12 +474,12 @@ async def upload_logos(api: httpx.AsyncClient, klara: dict[str, str]) -> dict[st
 async def act() -> None:
     """The admins' UI steps through the API (the UI is proven in vitest).
 
-    Klara records the e-invoice decision as a new draft and may not approve
-    it herself; Simone approves and activates. Only then does the public
-    Impressum name a provider.
+    Klara records the e-invoice decision as a new draft, then approves and
+    activates it alone, like the UI's "Prüfen und aktivieren": the approval
+    sends no evidence id (ADR-0018). Only then does the public Impressum name
+    a provider.
     """
     klara = session_headers(token_for("klara", KLARA_ID))
-    simone = session_headers(token_for("simone", SIMONE_ID))
     async with httpx.AsyncClient(
         base_url=require_env("API_BASE_URL").rstrip("/"),
         timeout=60,
@@ -556,26 +546,15 @@ async def act() -> None:
             raise ContractFailure("The draft lost the club's logo")
         version_id = str(state["draft"]["id"])
 
-        own_approval = await api.post(
-            f"/api/v1/admin/legal/configuration/draft/{version_id}/approval",
-            headers=klara,
-            json={"evidenceId": "UI-FREIGABE-PILOT-044", "expectedRevision": 4},
-        )
-        if (
-            own_approval.status_code != 409
-            or error_code(own_approval) != "legal_configuration_four_eyes_required"
-        ):
-            raise ContractFailure("The draft author approved her own draft")
-
         approved = await api.post(
             f"/api/v1/admin/legal/configuration/draft/{version_id}/approval",
-            headers=simone,
-            json={"evidenceId": "UI-FREIGABE-PILOT-044", "expectedRevision": 4},
+            headers=klara,
+            json={"expectedRevision": 4},
         )
         approved.raise_for_status()
         activated = await api.post(
             f"/api/v1/admin/legal/configuration/draft/{version_id}/activation",
-            headers=simone,
+            headers=klara,
             json={"expectedRevision": approved.json()["revision"]},
         )
         activated.raise_for_status()
@@ -694,12 +673,13 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
         "legal_configuration_activated",
     ]:
         raise ContractFailure("Audit sequence is incomplete")
+    # Each author approved her own draft; Klara activated hers alone.
     if [row["actor_user_id"] for row in rows] != [
         SIMONE_ID,
+        SIMONE_ID,
         KLARA_ID,
         KLARA_ID,
-        SIMONE_ID,
-        SIMONE_ID,
+        KLARA_ID,
     ]:
         raise ContractFailure("Audit names the wrong actor")
     forbidden_fragments = (
@@ -768,18 +748,20 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
         )
     approval = await connection.fetchrow(
         """
-        SELECT approved_by_user_id, evidence_id
+        SELECT approved_by_user_id, evidence_id, approved_at
         FROM legal_configuration_approval
         WHERE version_id = $1
         """,
         active_version_id,
     )
+    # Without an evidence id the server records EVID-LEG-<version>-<date>.
     if (
         approval is None
-        or approval["approved_by_user_id"] != SIMONE_ID
-        or approval["evidence_id"] != "UI-FREIGABE-PILOT-044"
+        or approval["approved_by_user_id"] != KLARA_ID
+        or approval["evidence_id"]
+        != f"EVID-LEG-002-{approval['approved_at'].astimezone(BERLIN):%Y%m%d}"
     ):
-        raise ContractFailure("Active version has no independent UI approval")
+        raise ContractFailure(f"Active version has no generated approval: {approval}")
 
     imprint = await connection.fetchrow(
         """
@@ -844,7 +826,7 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
             raise ContractFailure("Public legal pages leak internal data")
 
     print(
-        "legal-configuration-contract: OK: versioning, four-eyes rule, "
+        "legal-configuration-contract: OK: versioning, single-admin approval, "
         "activation block, Impressum and privacy texts, public pages and "
         "PII-free audit proven"
     )

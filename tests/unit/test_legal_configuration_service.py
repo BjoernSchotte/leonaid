@@ -1,4 +1,8 @@
-"""An admin app from before the Impressum fields must not clear them."""
+"""Legal configuration service rules.
+
+An admin app from before the Impressum fields must not clear them, and one
+system admin may approve and activate her own draft (ADR-0018).
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from leonaid.application.legal_configuration import LegalConfigurationService
+from leonaid.application.legal_configuration import (
+    LegalConfigurationService,
+    generated_evidence_id,
+)
 from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import (
@@ -19,12 +26,16 @@ from leonaid.domain.identity import (
     UserAccount,
 )
 from leonaid.domain.legal_configuration import (
+    LegalConfigurationApproval,
     LegalConfigurationDraft,
     LegalConfigurationState,
     LegalConfigurationVersion,
 )
 
-from leonaid.entrypoints.fastapi.schemas import SaveLegalConfigurationDraftRequest
+from leonaid.entrypoints.fastapi.schemas import (
+    ApproveLegalConfigurationRequest,
+    SaveLegalConfigurationDraftRequest,
+)
 
 from .test_donations import body as receiving_body
 from .test_legal_configuration import valid_draft
@@ -291,3 +302,99 @@ def test_the_route_reports_omitted_logos() -> None:
 
     assert "logo" in LegalIssuerRequest.model_fields
     assert "logo" in ReceivingBodyRequest.model_fields
+
+
+class DraftRepository:
+    """One open draft by `author`; approve and activate record their actor."""
+
+    def __init__(self, author: IdentityPrincipal) -> None:
+        self.draft = LegalConfigurationVersion(
+            id=uuid4(),
+            version=7,
+            configuration=valid_draft(),
+            created_by_user_id=author.account.id,
+            created_by_display_name=author.account.display_name,
+            created_at=NOW,
+        )
+        self.approval: LegalConfigurationApproval | None = None
+        self.approve_calls: list[dict[str, object]] = []
+        self.activated_by: UUID | None = None
+
+    async def state(self) -> LegalConfigurationState:
+        return LegalConfigurationState(
+            revision=3, draft=self.draft, active=None, draft_approval=self.approval
+        )
+
+    async def approve(self, **call: object) -> LegalConfigurationState:
+        self.approve_calls.append(call)
+        self.approval = LegalConfigurationApproval(
+            version_id=self.draft.id,
+            approved_by_user_id=call["actor_user_id"],  # type: ignore[arg-type]
+            approved_by_display_name="Klara",
+            evidence_id=call["evidence_id"],  # type: ignore[arg-type]
+            approved_at=call["occurred_at"],  # type: ignore[arg-type]
+        )
+        return await self.state()
+
+    async def activate(
+        self, *, actor_user_id: UUID, **_: object
+    ) -> LegalConfigurationState:
+        self.activated_by = actor_user_id
+        return await self.state()
+
+
+@pytest.mark.asyncio
+async def test_the_author_approves_and_activates_alone() -> None:
+    author = admin()
+    repository = DraftRepository(author)
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+
+    await service.approve(
+        author,
+        version_id=repository.draft.id,
+        evidence_id=None,
+        expected_revision=3,
+        request_id="req-legal-self",
+    )
+    await service.activate(
+        author,
+        version_id=repository.draft.id,
+        expected_revision=4,
+        request_id="req-legal-self",
+    )
+
+    (call,) = repository.approve_calls
+    assert call["actor_user_id"] == author.account.id
+    occurred_at = call["occurred_at"]
+    assert isinstance(occurred_at, datetime)
+    assert call["evidence_id"] == generated_evidence_id(7, occurred_at)
+    assert repository.activated_by == author.account.id
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_evidence_id_is_kept() -> None:
+    author = admin()
+    repository = DraftRepository(author)
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+
+    await service.approve(
+        author,
+        version_id=repository.draft.id,
+        evidence_id="FREIGABE-2026-01",
+        expected_revision=3,
+        request_id="req-legal-explicit",
+    )
+
+    assert repository.approve_calls[0]["evidence_id"] == "FREIGABE-2026-01"
+
+
+def test_the_generated_evidence_id_uses_the_berlin_date() -> None:
+    # 23:30 UTC on 31 December is already 1 January in Berlin.
+    late = datetime(2026, 12, 31, 23, 30, tzinfo=timezone.utc)
+    assert generated_evidence_id(2, late) == "EVID-LEG-002-20270101"
+    assert generated_evidence_id(12, NOW) == "EVID-LEG-012-20261107"
+
+
+def test_the_approval_request_may_omit_the_evidence_id() -> None:
+    request = ApproveLegalConfigurationRequest.model_validate({"expectedRevision": 3})
+    assert request.evidence_id is None

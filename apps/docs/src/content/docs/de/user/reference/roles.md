@@ -4,8 +4,8 @@ description: Referenz der implementierten globalen und aktionsbezogenen LeonAid-
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 5
-reviewedRevision: 5
+contentRevision: 6
+reviewedRevision: 6
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -15,6 +15,7 @@ reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 | `system_admin`    | global                     | Benutzer, globale Rollen, Integrationen, Datenschutz- und Betriebsfunktionen verwalten; dazu jede Aktion wie ein Charity-Admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
 | `finance_reader`  | global oder Aktion         | Rechnungen, PDFs, Versand, Zahlungen und offene Posten lesen                            |
 | `finance_manager` | global                     | Zahlungen buchen und zurückbuchen, Rechnungen kontrolliert stornieren                   |
+| `privacy_officer` (UI: **Datenschutz**) | global | auf der Seite **Datenschutz** Nachweise suchen, die Datenauskunft exportieren, Einwilligungen widerrufen und operative Daten anonymisieren; sonst keine Verwaltungsrechte |
 | `charity_admin`   | eine Aktion                | Aktion, Mitglieder, Bestellungen, Rechnungen und Finanzaktionen dieser Aktion verwalten. Mit Flag `delivery.tours`: **Touren planen** |
 | `acquirer`        | eine Aktion                | zugeordnete Sponsoren, Aktivitäten und Bestellungen bearbeiten                          |
 | `driver` (UI: **Ausfahrer**) | Aktion mit Lieferfähigkeit | in der App **Auslieferung** nur die eigenen zugewiesenen Lieferungen mit Adresse und Kontakt, ohne Beträge, sehen und abhaken, solange das Fenster offen ist. Mit Flag `delivery.tours`: **Meine Tour** (Tab **Tour**) |
@@ -24,6 +25,10 @@ angegebene Charity-Aktion. Ein Charity-Admin erhält dadurch keine Rechte auf
 andere Aktionen und keine globale Rolle. Ein Akquisiteur sieht keine
 Rechnungen. Die Oberfläche blendet unzulässige Aktionen aus; der Server prüft
 dieselben Grenzen bei jedem Request.
+
+Ein Konto kann globale und Aktionsrollen zugleich halten, zum Beispiel
+`finance_manager` und `privacy_officer` clubweit sowie `charity_admin` und
+`acquirer` in einer Aktion. Jede Rolle wird einzeln vergeben und entzogen.
 
 Globale Rollen vergibt nur ein System-Admin. Ein Charity-Admin darf
 Aktionsrollen nur in selbst verwalteten Aktionen ändern. Änderungen wirken ab
@@ -42,6 +47,7 @@ Adresse eingibst:
 | `system_admin`                           | Verwaltung, Seite **System**     |
 | `charity_admin`                          | Verwaltung, Übersicht. Mit Flag `delivery.tours`: **Touren planen** |
 | Finanzrollen                             | Verwaltung, **Rechnungen**       |
+| `privacy_officer`                        | Verwaltung, **Datenschutz**      |
 | nur Ausfahrer oder keine Verwaltungsrolle | Akquise-App                     |
 
 Hast du Rollen für beide Bereiche, wechselst du mit **Akquise-App** in der

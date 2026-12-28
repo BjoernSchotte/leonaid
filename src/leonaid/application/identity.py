@@ -243,6 +243,7 @@ ROLE_LABELS: dict[GlobalRole | ActionRole, str] = {
     GlobalRole.SYSTEM_ADMIN: "System-Admin",
     GlobalRole.FINANCE_READER: "Finanzen (Lesen)",
     GlobalRole.FINANCE_MANAGER: "Finanzen",
+    GlobalRole.PRIVACY_OFFICER: "Datenschutz",
     ActionRole.CHARITY_ADMIN: "Charity-Admin",
     ActionRole.ACQUIRER: "Akquisiteur",
     ActionRole.FINANCE_READER: "Finanzen",
@@ -362,6 +363,7 @@ def has_back_office(principal: IdentityPrincipal) -> bool:
         principal.is_system_admin
         or GlobalRole.FINANCE_READER in principal.global_roles
         or GlobalRole.FINANCE_MANAGER in principal.global_roles
+        or principal.may_use_privacy
         or ActionRole.CHARITY_ADMIN in action_roles
         or ActionRole.FINANCE_READER in action_roles
     )
@@ -394,6 +396,8 @@ def web_landing_path(principal: IdentityPrincipal) -> str:
         or ActionRole.FINANCE_READER in action_roles
     ):
         return ADMIN_BASE + "invoices"
+    if principal.may_use_privacy:
+        return ADMIN_BASE + "privacy"
     return ADMIN_BASE
 
 
@@ -475,6 +479,12 @@ def navigation_for(
                 NavigationItem("privacy", "Datenschutz", ADMIN_BASE + "privacy", "web"),
                 NavigationItem("system", "System", ADMIN_BASE + "system", "web"),
             )
+        )
+    elif principal.may_use_privacy:
+        # The data protection officer gets the privacy area and nothing else
+        # of the administration.
+        items.append(
+            NavigationItem("privacy", "Datenschutz", ADMIN_BASE + "privacy", "web")
         )
     # Core lets a system admin manage every action (may_manage_action), so
     # the action work areas are listed for both roles.

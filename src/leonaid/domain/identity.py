@@ -23,6 +23,7 @@ class GlobalRole(StrEnum):
     SYSTEM_ADMIN = "system_admin"
     FINANCE_READER = "finance_reader"
     FINANCE_MANAGER = "finance_manager"
+    PRIVACY_OFFICER = "privacy_officer"
 
 
 class ActionRole(StrEnum):
@@ -153,6 +154,11 @@ class IdentityPrincipal:
     @property
     def is_system_admin(self) -> bool:
         return GlobalRole.SYSTEM_ADMIN in self.global_roles
+
+    @property
+    def may_use_privacy(self) -> bool:
+        """Data-subject requests: system admins and the privacy officer."""
+        return self.is_system_admin or GlobalRole.PRIVACY_OFFICER in self.global_roles
 
     def roles_for(self, action_id: UUID) -> frozenset[ActionRole]:
         return frozenset(

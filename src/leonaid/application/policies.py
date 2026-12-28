@@ -21,6 +21,21 @@ def require_system_admin(
     )
 
 
+def require_privacy_access(principal: IdentityPrincipal) -> None:
+    """Data-subject requests (lookup, export, revocation, erasure).
+
+    System admins keep them; the club's data protection officer
+    (``privacy_officer``) gets exactly these without system administration.
+    """
+    if principal.account.can_authenticate and principal.may_use_privacy:
+        return
+    raise PermissionDenied(
+        "privacy_access_required",
+        "Diese Datenschutz-Aktion ist System-Admins und der Rolle "
+        "Datenschutz vorbehalten.",
+    )
+
+
 def require_action_manager(
     principal: IdentityPrincipal,
     action_id: UUID,

@@ -636,7 +636,7 @@ async def prove_role_administration(
         if (
             denied_export.status_code != 403
             or denied_export.json().get("error", {}).get("code")
-            != "system_admin_required"
+            != "privacy_access_required"
         ):
             raise ContractFailure(
                 "revoked system admin role stayed effective on export"

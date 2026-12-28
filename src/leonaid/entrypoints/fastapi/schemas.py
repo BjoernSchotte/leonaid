@@ -16,12 +16,20 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from leonaid.platform.http import (
     ApiErrorDetail as ApiErrorDetail,
     ApiErrorResponse as ApiErrorResponse,
     TransportModel as TransportModel,
 )
+
+GlobalRoleValue = Literal[
+    "system_admin",
+    "finance_reader",
+    "finance_manager",
+    "privacy_officer",
+]
 
 
 class PlatformStatusResponse(TransportModel):
@@ -189,7 +197,7 @@ class CurrentIdentityResponse(TransportModel):
     user_id: UUID
     display_name: str
     email: str
-    global_roles: list[Literal["system_admin", "finance_reader", "finance_manager"]]
+    global_roles: list[GlobalRoleValue]
     action_memberships: list[IdentityMembershipResponse]
     role_labels: list[str]
     navigation: list[NavigationItemResponse]
@@ -232,7 +240,7 @@ class MemberDirectoryMemberResponse(TransportModel):
     status: Literal["invited", "active", "suspended", "archived"]
     status_label: str
     revision: int = Field(ge=1)
-    global_roles: list[Literal["system_admin", "finance_reader", "finance_manager"]]
+    global_roles: list[GlobalRoleValue]
     global_role_labels: list[str]
     action_memberships: list[MemberDirectoryMembershipResponse]
     last_login_at: datetime | None
@@ -269,6 +277,7 @@ class MemberRoleChangeResponse(TransportModel):
         "system_admin",
         "finance_reader",
         "finance_manager",
+        "privacy_officer",
         "charity_admin",
         "acquirer",
         "driver",
@@ -651,7 +660,17 @@ class SaveLegalConfigurationDraftRequest(TransportModel):
 
 
 class ApproveLegalConfigurationRequest(TransportModel):
-    evidence_id: str = Field(min_length=3, max_length=120)
+    # Optional since ADR-0018. The schema keeps type string (no null) so the
+    # change stays non-breaking for generated clients.
+    evidence_id: str | SkipJsonSchema[None] = Field(
+        default=None,
+        min_length=3,
+        max_length=120,
+        description=(
+            "Reference to the approval evidence. Omitted: the server records "
+            "EVID-LEG-<version, 3 digits>-<YYYYMMDD> (date in Europe/Berlin)."
+        ),
+    )
     expected_revision: int = Field(ge=1)
 
 

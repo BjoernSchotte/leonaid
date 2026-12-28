@@ -262,6 +262,17 @@
         "property-newly-required:OrderFormConfigurationResponse.active"
       ],
       "rationale": "E-064: a new action's order form starts as a draft and no API or UI could open it; only the demo seed set it active, so the first production action could not take public orders. The action configuration now says whether the form is open (always present, from order_form_configuration.status), and PUT /order-form/status opens or closes it. Only the generated client and the apps in this repository read it, regenerated and handled in the same change."
+    },
+    {
+      "oldSha256": "5e679afe441ce0727178399bc55834844db8f3db65286ed270284405f899eac4",
+      "newSha256": "4194d22cb03b678ba65a2ea8c17b91ac2b721bce002ff39d0af2086bd4cc4714",
+      "changes": [
+        "parameter-type-changed:PATCH /api/v1/admin/members/{user_id}/global-roles/{role} path:role",
+        "property-type-changed:CurrentIdentityResponse.globalRoles",
+        "property-type-changed:MemberDirectoryMemberResponse.globalRoles",
+        "property-type-changed:MemberRoleChangeResponse.role"
+      ],
+      "rationale": "Global role privacy_officer (\"Datenschutz\"), approved by Björn on 2026-12-28: the club names a privacy officer who runs lookups, exports, revocations and erasures without system administration. The global role enum gains one value in the role path parameter and in three responses. Only the generated client and the apps in this repository (web, PWA, campaign site) read it, regenerated and handled in the same change."
     }
   ]
 }

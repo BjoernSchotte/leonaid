@@ -226,11 +226,6 @@ class AsyncpgLegalConfigurationRepository:
                         "legal_configuration_draft_not_found",
                         "Der freizugebende Entwurf ist nicht mehr aktuell.",
                     )
-                if state.draft.created_by_user_id == actor_user_id:
-                    raise Conflict(
-                        "legal_configuration_four_eyes_required",
-                        "Der Ersteller kann den eigenen Entwurf nicht freigeben.",
-                    )
                 await connection.execute(
                     """
                     INSERT INTO legal_configuration_approval (
@@ -286,7 +281,7 @@ class AsyncpgLegalConfigurationRepository:
                 ):
                     raise Conflict(
                         "legal_configuration_activation_conflict",
-                        "Entwurf oder Vier-Augen-Freigabe ist nicht mehr aktuell.",
+                        "Entwurf oder Freigabe ist nicht mehr aktuell.",
                     )
                 revision = await self._update_state(
                     connection,

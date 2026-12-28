@@ -194,7 +194,14 @@ const identity = {
 
 let queryClient: QueryClient;
 
-function renderPage(url: string) {
+const privacyOfficer = {
+  ...identity,
+  displayName: "Dora Datenschutz",
+  globalRoles: ["privacy_officer"],
+  userId: "10000000-0000-4000-8000-000000000099",
+} as unknown as CurrentIdentityResponse;
+
+function renderPage(url: string, account = identity) {
   window.history.replaceState(null, "", url);
   const client = fakeClient();
   queryClient = new QueryClient({
@@ -206,12 +213,12 @@ function renderPage(url: string) {
         <HotkeyProvider>
           <FeatureFlagProvider
             client={client as unknown as LeonAidApiClient}
-            identity={identity}
+            identity={account}
             surface="web"
           >
             <SystemPage
               client={client as unknown as LeonAidApiClient}
-              identity={identity}
+              identity={account}
             />
           </FeatureFlagProvider>
         </HotkeyProvider>
@@ -388,6 +395,44 @@ describe("SystemPage", () => {
     expect(
       await screen.findByText("Anonymisierung abgeschlossen"),
     ).toBeTruthy();
+  });
+
+  it("gives the privacy officer the privacy area without the system tabs", async () => {
+    const client = renderPage("/admin/privacy", privacyOfficer);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Datenschutz",
+    );
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByText("UI-Basis")).toBeNull();
+    // No system-admin endpoint is asked: they would only answer 403.
+    expect(client.getPlatformInformation).not.toHaveBeenCalled();
+    expect(client.getOperationsOverview).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("privacy-email"), {
+      target: { value: subject },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Nachweise suchen" }));
+    await screen.findByTestId("privacy-summary");
+    fireEvent.click(screen.getByRole("button", { name: /Anonymisieren/ }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Operative Daten anonymisieren?",
+    });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Verbindlich anonymisieren",
+    }) as HTMLButtonElement;
+    // The same typed confirmation as for the system admin.
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(
+      within(dialog).getByTestId("privacy-erasure-confirmation"),
+      { target: { value: subject } },
+    );
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(client.erasePrivacySubject).toHaveBeenCalledWith({
+        confirmation: subject,
+        email: subject,
+      }),
+    );
   });
 
   it("rejects an incomplete address without asking the server", async () => {

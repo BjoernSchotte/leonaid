@@ -1,17 +1,17 @@
 ---
 title: Maintain the Impressum and the privacy policy
-description: Create, approve and activate the § 5 DDG details and the texts of the /datenschutz page as a draft.
+description: Create, review and activate the § 5 DDG details and the texts of the /datenschutz page as a draft.
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 6
-reviewedRevision: 6
-verifiedAgainst: 8fe6057e8a6c717cdcd73671a2706289d748fb7c
+contentRevision: 7
+reviewedRevision: 7
+verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Role:** system admin. You need a second person with system administration:
-whoever creates the draft cannot approve it (four-eyes principle).
+**Role:** system admin. You can create, review and activate a draft on your
+own. LeonAid records who saved, approved and activated the draft.
 
 The Impressum and the privacy policy apply to the whole installation: all
 action pages, campaign pages, surveys and sign-in pages. The pages are always
@@ -71,7 +71,8 @@ app and in the acquisition app, the links are below your name or in the
    reports as an open placeholder until you remove it. The system administration switches on the
    feature flag **Offline-Erfassung in der Akquise-App** only once a notice
    with this section is active. Claude Code proposed the text; like every
-   version it needs the four-eyes approval (review by Björn Schotte open).
+   version it applies only after **Prüfen und aktivieren** (review by Björn
+   Schotte open).
    The notice also contains the section "Benachrichtigungen auf deinem
    Gerät": that LeonAid stores, per device, the address at the notification
    service of the browser or operating system (Google, Apple, Mozilla or
@@ -142,21 +143,21 @@ Two logos are possible, both optional:
    upright and upload it again. CMYK JPEGs are refused as well; save the logo
    as RGB or PNG.
 4. **Logo entfernen** removes the logo from the draft.
-5. Save the draft. Like every other change, a new logo applies only after a
-   second person approved and activated the version.
+5. Save the draft. Like every other change, a new logo applies only after
+   **Prüfen und aktivieren** (review and activate).
 
 On paper a logo is about 2 cm high and keeps its aspect ratio; a very wide
 logo is limited by its width. Every document remembers the logo that applied
 when it was issued. A logo changed later changes no invoice and no donation
 document already issued.
 
-## Approve and activate
+## Review and activate
 
-1. A second person with system administration opens **Rechtliches**, reviews
-   the changes, enters a **Nachweis-ID der Freigabe** and chooses **Entwurf
-   freigeben**.
-2. Then one of the two chooses **Version … aktivieren** and confirms with
-   **Jetzt aktivieren**.
+1. Open **Rechtliches** and review the draft's changes in each changed part.
+   **Geänderte Bereiche** names them.
+2. Choose **Prüfen und aktivieren** and confirm in the dialog with **Prüfen
+   und aktivieren**. LeonAid approves the draft, records the evidence ID
+   `EVID-LEG-<version>-<date>` and activates the version.
 3. Within a minute, `/impressum` and `/datenschutz` show the new version.
 
 ## Open the order form
@@ -209,6 +210,6 @@ LeonAid cannot provide that.
 
 When new mandatory details are added, or a version was activated with
 warnings, **Rechtliches** shows **Die aktive Version … ist unvollständig** at
-the top with the missing points. To complete it, create a new draft, have it
-approved and activate it. Fields that an older open admin page does not
+the top with the missing points. To complete it, create a new draft, review
+it and activate it. Fields that an older open admin page does not
 know are taken over from the previous version when you save.

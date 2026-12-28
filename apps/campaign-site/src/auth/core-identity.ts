@@ -18,7 +18,12 @@ const identity = z.object({
   displayName: z.string().trim().min(1).max(400),
   email: z.email().max(320),
   globalRoles: z.array(
-    z.enum(["system_admin", "finance_reader", "finance_manager"]),
+    z.enum([
+      "system_admin",
+      "finance_reader",
+      "finance_manager",
+      "privacy_officer",
+    ]),
   ),
   actionMemberships: z.array(membership).max(1000),
   sessionExpiresAt: z.iso.datetime({ offset: true }),

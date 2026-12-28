@@ -173,11 +173,19 @@ export function hasPwaWork(
   );
 }
 
-/** Back-office roles: Core lists the admin overview only for them. */
+/**
+ * Back-office roles, same rule as Core `has_back_office`: an admin area
+ * beyond the module pages, which every member has in both apps. Core lists
+ * the admin overview for most of them; the data protection officer alone
+ * has only "Datenschutz".
+ */
 export function hasBackOffice(
   navigation: readonly NavigationItemResponse[],
 ): boolean {
+  const pwaKeys = new Set(
+    navigation.filter((item) => item.surface === "pwa").map((item) => item.key),
+  );
   return navigation.some(
-    (item) => item.surface === "web" && item.key === "overview-web",
+    (item) => item.surface === "web" && !pwaKeys.has(item.key),
   );
 }

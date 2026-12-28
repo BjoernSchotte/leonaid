@@ -479,6 +479,7 @@ from leonaid.entrypoints.fastapi.schemas import (
     PilotDailyReportResponse,
     PlatformInformationResponse,
     PlatformStatusResponse,
+    GlobalRoleValue,
     PrivacyConsentResponse,
     PrivacyErasureRequest,
     PrivacyErasureResponse,
@@ -2928,6 +2929,7 @@ def member_role_change_response(
                 "system_admin",
                 "finance_reader",
                 "finance_manager",
+                "privacy_officer",
                 "charity_admin",
                 "acquirer",
                 "driver",
@@ -2951,7 +2953,7 @@ def member_role_change_response(
 )
 async def change_member_global_role(
     user_id: UUID,
-    role: Literal["system_admin", "finance_reader", "finance_manager"],
+    role: GlobalRoleValue,
     body: ChangeMemberRoleRequest,
     request: Request,
     response: Response,

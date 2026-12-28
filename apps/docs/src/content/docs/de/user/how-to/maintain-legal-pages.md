@@ -1,17 +1,18 @@
 ---
 title: Impressum und Datenschutzerklärung pflegen
-description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz als Entwurf anlegen, freigeben und aktivieren.
+description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz als Entwurf anlegen, prüfen und aktivieren.
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 6
-reviewedRevision: 6
-verifiedAgainst: 8fe6057e8a6c717cdcd73671a2706289d748fb7c
+contentRevision: 7
+reviewedRevision: 7
+verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Rolle:** System-Admin. Du brauchst eine zweite Person mit Systemverwaltung:
-Wer den Entwurf anlegt, darf ihn nicht selbst freigeben (Vier-Augen-Prinzip).
+**Rolle:** System-Admin. Du kannst einen Entwurf allein anlegen, prüfen und
+aktivieren. LeonAid protokolliert, wer den Entwurf gespeichert, freigegeben und
+aktiviert hat.
 
 Impressum und Datenschutzerklärung gelten für die ganze Installation, also für
 alle Aktionsseiten, Kampagnenseiten, Umfragen und Anmeldeseiten. Die Seiten
@@ -75,8 +76,8 @@ deinem Namen beziehungsweise im Menü **Mehr**.
    Entfernen als offenen Platzhalter meldet. Die System-Administration schaltet das
    Feature-Flag **Offline-Erfassung in der Akquise-App** erst ein, wenn ein
    Hinweis mit diesem Abschnitt aktiv ist. Den Text hat Claude Code
-   vorgeschlagen; er braucht wie jede Fassung die Freigabe im
-   Vier-Augen-Ablauf (Prüfung durch Björn Schotte offen).
+   vorgeschlagen; wie jede Fassung gilt er erst nach **Prüfen und
+   aktivieren** (Prüfung durch Björn Schotte offen).
    Der Hinweis enthält außerdem den Abschnitt „Benachrichtigungen auf deinem
    Gerät“: dass LeonAid je Gerät die Adresse beim Benachrichtigungsdienst
    des Browsers oder Betriebssystems (Google, Apple, Mozilla oder Microsoft)
@@ -153,20 +154,20 @@ Zwei Logos sind möglich, beide freiwillig:
    abgelehnt; speichere das Logo als RGB oder PNG.
 4. **Logo entfernen** nimmt das Logo aus dem Entwurf.
 5. Speichere den Entwurf. Ein neues Logo gilt wie jede andere Änderung erst
-   nach Freigabe durch eine zweite Person und Aktivierung.
+   nach **Prüfen und aktivieren**.
 
 Auf dem Papier ist ein Logo etwa 2 cm hoch und behält sein Seitenverhältnis;
 ein sehr breites Logo wird durch die Breite begrenzt. Jedes Dokument merkt sich beim
 Ausstellen, welches Logo galt. Ein später geändertes Logo ändert keine
 bereits ausgestellte Rechnung und keinen bereits ausgestellten Spendenbeleg.
 
-## Freigeben und aktivieren
+## Prüfen und aktivieren
 
-1. Eine zweite Person mit Systemverwaltung öffnet **Rechtliches**, prüft die
-   Änderungen, trägt eine **Nachweis-ID der Freigabe** ein und wählt
-   **Entwurf freigeben**.
-2. Danach wählt eine der beiden Personen **Version … aktivieren** und
-   bestätigt mit **Jetzt aktivieren**.
+1. Öffne **Rechtliches** und prüfe in jedem geänderten Bereich die
+   Änderungen des Entwurfs. **Geänderte Bereiche** nennt sie.
+2. Wähle **Prüfen und aktivieren** und bestätige im Dialog mit **Prüfen und
+   aktivieren**. LeonAid gibt den Entwurf frei, vergibt die Nachweis-ID
+   `EVID-LEG-<Version>-<Datum>` und aktiviert die Version.
 3. Nach spätestens einer Minute zeigen `/impressum` und `/datenschutz` die neue
    Version.
 
@@ -223,6 +224,6 @@ Das kann LeonAid nicht leisten.
 Kommen neue Pflichtangaben hinzu, oder wurde eine Version mit Hinweisen
 aktiviert, zeigt **Rechtliches** oben **Die aktive Version … ist
 unvollständig** mit den fehlenden Punkten. Zum Ergänzen legst du einen neuen
-Entwurf an, lässt ihn freigeben und aktivierst ihn. Felder, die eine ältere geöffnete
+Entwurf an, prüfst ihn und aktivierst ihn. Felder, die eine ältere geöffnete
 Verwaltungsseite nicht kennt, übernimmt LeonAid beim Speichern aus der
 vorigen Version.

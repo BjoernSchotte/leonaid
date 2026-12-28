@@ -153,9 +153,16 @@
         "`system_admin`",
         "`finance_reader`",
         "`finance_manager`",
+        "`privacy_officer`",
         "`charity_admin`",
         "`acquirer`",
         "`driver`"
+      ]
+    },
+    {
+      "file": "src/leonaid/domain/identity.py",
+      "contains": [
+        "PRIVACY_OFFICER = \"privacy_officer\""
       ]
     }
   ],
@@ -767,8 +774,8 @@
         "Datenschutzhinweis für Mitglieder",
         "Neuen Entwurf beginnen",
         "Als Entwurf speichern",
-        "Entwurf freigeben",
-        "Jetzt aktivieren",
+        "Prüfen und aktivieren",
+        "Geänderte Bereiche",
         "Der Club nimmt Spenden entgegen",
         "Empfangende Körperschaft",
         "Finanzamt und Bescheid",

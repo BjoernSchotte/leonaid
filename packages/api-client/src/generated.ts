@@ -43,7 +43,7 @@ export type AnalysisVersions = { readonly items: Array<AnalysisVersion>; };
 export type AnswerSave = { readonly answers: Record<string, unknown>; readonly currentPage?: string | null; readonly expectedRevision: number; readonly operationId: string; };
 export type ApiErrorDetail = { readonly code: string; readonly details?: Record<string, unknown> | null; readonly message: string; readonly requestId: string; };
 export type ApiErrorResponse = { readonly error: ApiErrorDetail; };
-export type ApproveLegalConfigurationRequest = { readonly evidenceId: string; readonly expectedRevision: number; };
+export type ApproveLegalConfigurationRequest = { readonly evidenceId?: string; readonly expectedRevision: number; };
 export type AssignedAcquirerResponse = { readonly displayName: string; readonly userId: string; };
 export type Assignee = { readonly displayName: string; readonly userId: string; };
 export type Assignees = { readonly items: Array<Assignee>; readonly nextOffset: number | null; };
@@ -126,7 +126,7 @@ export type CreateTask = { readonly assigneeUserId?: string | null; readonly def
 export type CreateTaskFromPage = { readonly assigneeUserId?: string | null; readonly deferredUntil?: string | null; readonly description?: string; readonly dueAt?: string | null; readonly epicId?: string | null; readonly expectedRevision: number; readonly idempotencyKey: string; readonly listId: string; readonly title: string; };
 export type CreateTaskTag = { readonly idempotencyKey: string; readonly title: string; };
 export type CrmPartyKind = "company" | "person";
-export type CurrentIdentityResponse = { readonly actionMemberships: Array<IdentityMembershipResponse>; readonly displayName: string; readonly donationActions: Array<IdentityDonationActionResponse>; readonly email: string; readonly freshLoginAt: string; readonly freshUntil: string; readonly globalRoles: Array<"system_admin" | "finance_reader" | "finance_manager">; readonly installation: InstallationResponse; readonly landingPath: string; readonly managedActions?: Array<IdentityManagedActionResponse>; readonly navigation: Array<NavigationItemResponse>; readonly preferredSurface?: "web" | "pwa" | null; readonly roleLabels: Array<string>; readonly sessionExpiresAt: string; readonly sessionLastSeenAt: string; readonly userId: string; };
+export type CurrentIdentityResponse = { readonly actionMemberships: Array<IdentityMembershipResponse>; readonly displayName: string; readonly donationActions: Array<IdentityDonationActionResponse>; readonly email: string; readonly freshLoginAt: string; readonly freshUntil: string; readonly globalRoles: Array<"system_admin" | "finance_reader" | "finance_manager" | "privacy_officer">; readonly installation: InstallationResponse; readonly landingPath: string; readonly managedActions?: Array<IdentityManagedActionResponse>; readonly navigation: Array<NavigationItemResponse>; readonly preferredSurface?: "web" | "pwa" | null; readonly roleLabels: Array<string>; readonly sessionExpiresAt: string; readonly sessionLastSeenAt: string; readonly userId: string; };
 export type DashboardCommitmentResponse = { readonly activeTotal: number; readonly activeTotalMinor: number; readonly cancelled: number; readonly confirmed: number; readonly currency: string; readonly draft: number; readonly invoiced: number; readonly quantities: Array<UnitQuantityResponse>; readonly reviewReady: number; readonly total: number; readonly totalBoxes: number; readonly totalPieces: number; };
 export type DashboardDeliveryResponse = { readonly enabled: boolean; readonly windows: Array<DashboardDeliveryWindowResponse>; };
 export type DashboardDeliveryWindowResponse = { readonly commitments: number; readonly endsAt: string; readonly fullyBooked: boolean; readonly id: string; readonly quantities: Array<UnitQuantityResponse>; readonly startsAt: string; };
@@ -253,10 +253,10 @@ export type MaterialVersion = { readonly filename: string; readonly materialId: 
 export type Materials = { readonly items: Array<Material>; readonly nextOffset: number | null; };
 export type MatrixRowAggregate = { readonly answered: number | null; readonly counts: Array<AggregateCount>; readonly invalid: number | null; readonly label: string; readonly rowId: string; readonly suppressed?: boolean; readonly unanswered: number | null; };
 export type MemberDirectoryActionResponse = { readonly actionId: string; readonly actionName: string; readonly availableRoles: Array<"charity_admin" | "acquirer" | "finance_reader" | "driver">; readonly leadRequired: boolean; };
-export type MemberDirectoryMemberResponse = { readonly actionMemberships: Array<MemberDirectoryMembershipResponse>; readonly activeSessionCount: number; readonly displayName: string; readonly email: string; readonly globalRoleLabels: Array<string>; readonly globalRoles: Array<"system_admin" | "finance_reader" | "finance_manager">; readonly lastLoginAt: string | null; readonly revision: number; readonly status: "invited" | "active" | "suspended" | "archived"; readonly statusLabel: string; readonly userId: string; };
+export type MemberDirectoryMemberResponse = { readonly actionMemberships: Array<MemberDirectoryMembershipResponse>; readonly activeSessionCount: number; readonly displayName: string; readonly email: string; readonly globalRoleLabels: Array<string>; readonly globalRoles: Array<"system_admin" | "finance_reader" | "finance_manager" | "privacy_officer">; readonly lastLoginAt: string | null; readonly revision: number; readonly status: "invited" | "active" | "suspended" | "archived"; readonly statusLabel: string; readonly userId: string; };
 export type MemberDirectoryMembershipResponse = { readonly actionId: string; readonly actionName: string; readonly role: "charity_admin" | "acquirer" | "finance_reader" | "driver"; readonly roleLabel: string; };
 export type MemberDirectoryResponse = { readonly actions: Array<MemberDirectoryActionResponse>; readonly items: Array<MemberDirectoryMemberResponse>; readonly nextCursor: string | null; readonly partial: boolean; readonly total: number; };
-export type MemberRoleChangeResponse = { readonly actionId: string | null; readonly actionName: string | null; readonly enabled: boolean; readonly replayed: boolean; readonly revision: number; readonly role: "system_admin" | "finance_reader" | "finance_manager" | "charity_admin" | "acquirer" | "driver"; readonly roleLabel: string; readonly scope: "global" | "action"; readonly userId: string; };
+export type MemberRoleChangeResponse = { readonly actionId: string | null; readonly actionName: string | null; readonly enabled: boolean; readonly replayed: boolean; readonly revision: number; readonly role: "system_admin" | "finance_reader" | "finance_manager" | "privacy_officer" | "charity_admin" | "acquirer" | "driver"; readonly roleLabel: string; readonly scope: "global" | "action"; readonly userId: string; };
 export type MemberStatusChangeResponse = { readonly displayName: string; readonly previousStatus: "active" | "suspended"; readonly previousStatusLabel: string; readonly replayed: boolean; readonly revision: number; readonly revokedSessionCount: number; readonly status: "active" | "suspended" | "archived"; readonly statusLabel: string; readonly userId: string; };
 export type MovePlacement = { readonly after?: string | null; readonly before?: string | null; readonly edge?: "start" | "end" | null; };
 export type MoveSiteRootRequest = { readonly actionId: string; readonly commandId: string; readonly revision: number; readonly segment?: string | null; };
@@ -2162,7 +2162,7 @@ export class LeonAidApiClient {
   ): Promise<Blob> {
     return this.requestBlob(
       `/api/v1/admin/legal/logos/${encodeURIComponent(String(sha256))}`,
-      { method: "GET" },
+      { method: "GET", headers: { Accept: "image/png, image/jpeg" } },
       options,
     );
   }
@@ -2227,7 +2227,7 @@ export class LeonAidApiClient {
 
   async changeMemberGlobalRole(
     userId: string,
-    role: "system_admin" | "finance_reader" | "finance_manager",
+    role: "system_admin" | "finance_reader" | "finance_manager" | "privacy_officer",
     body: ChangeMemberRoleRequest,
     options: RequestOptions = {},
   ): Promise<MemberRoleChangeResponse> {

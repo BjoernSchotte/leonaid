@@ -56,8 +56,33 @@ export interface SystemPageProps {
  * System (prototype pages/System.tsx): one page with the tabs Betrieb,
  * Hintergrundaufgaben, Funktionen, Domains and Datenschutz. Every command still
  * goes to its server endpoint with the fresh sign-in step-up.
+ *
+ * The data protection officer (`privacy_officer`) without system admin gets
+ * only the privacy area, without the system tabs and their queries.
  */
 export function SystemPage({ client, identity }: SystemPageProps) {
+  if (!identity.globalRoles.includes("system_admin")) {
+    return <PrivacyOnlyPage client={client} />;
+  }
+  return <SystemAdminPage client={client} identity={identity} />;
+}
+
+function PrivacyOnlyPage({ client }: { readonly client: LeonAidApiClient }) {
+  return (
+    <div className="system" data-testid="privacy-page">
+      <header className="page-header">
+        <div>
+          <div className="page-heading">
+            <h1>Datenschutz</h1>
+          </div>
+        </div>
+      </header>
+      <PrivacyTab client={client} />
+    </div>
+  );
+}
+
+function SystemAdminPage({ client, identity }: SystemPageProps) {
   const href = useLocationHref();
   const section = systemSection(href.split("?")[0] ?? "");
   const platform = useQuery({
