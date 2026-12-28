@@ -4,8 +4,8 @@ description: Reference for the implemented global and campaign-scoped LeonAid ro
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 5
-reviewedRevision: 5
+contentRevision: 6
+reviewedRevision: 6
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -15,6 +15,7 @@ reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 | `system_admin`    | global                            | manage users, global roles, integrations, privacy, and operations functions; and every campaign like a charity admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
 | `finance_reader`  | global or campaign                | read invoices, PDFs, delivery, payments, and open amounts                   |
 | `finance_manager` | global                            | record and reverse payments, cancel invoices in a controlled way            |
+| `privacy_officer` (UI: **Datenschutz**) | global | on the **Datenschutz** page, look up evidence, export the data report, revoke consents, and anonymize operational data; no other administration rights |
 | `charity_admin`   | one campaign                      | manage that campaign, members, orders, invoices, and finance actions. With flag `delivery.tours`: **Touren planen** (plan tours) |
 | `acquirer`        | one campaign                      | work with assigned sponsors, activities, and orders                         |
 | `driver` (UI: **Ausfahrer**) | campaign with delivery capability | in the app's **Auslieferung**, see only their own assigned deliveries with address and contact, without amounts, and tick them off while the window is open. With flag `delivery.tours`: **Meine Tour** (tab **Tour**) |
@@ -24,6 +25,11 @@ charity campaign. A charity administrator gains neither access to other
 campaigns nor a global role. An acquirer cannot see invoices. The interface
 hides unavailable actions and the server enforces the same boundaries on every
 request.
+
+One account can hold global and campaign roles at the same time, for
+example `finance_manager` and `privacy_officer` club-wide plus
+`charity_admin` and `acquirer` in one campaign. Each role is granted and
+revoked on its own.
 
 Only a system administrator grants global roles. A charity administrator may
 change campaign roles only in campaigns they manage. Changes apply from the
@@ -41,6 +47,7 @@ host (`app.<domain>`) this also applies when you only type the address:
 | `system_admin`                            | administration, page **System**    |
 | `charity_admin`                           | administration, overview. With flag `delivery.tours`: **Touren planen** (plan tours) |
 | finance roles                             | administration, **Rechnungen**     |
+| `privacy_officer`                         | administration, **Datenschutz**    |
 | driver only, or no administration role    | acquisition app                    |
 
 With roles for both areas, switch with **Akquise-App** in the administration

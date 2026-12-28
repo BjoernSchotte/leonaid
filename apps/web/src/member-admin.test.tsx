@@ -883,3 +883,131 @@ describe("member pane", () => {
     await act(async () => {});
   });
 });
+
+describe("several roles on one account", () => {
+  const doraId = "10000000-0000-4000-8000-000000000099";
+  const dora = member(doraId, "Dora Datenschutz", {
+    globalRoles: ["finance_manager", "privacy_officer"],
+    globalRoleLabels: ["Finanzen", "Datenschutz"],
+    actionMemberships: [
+      {
+        actionId: ownAction,
+        actionName: "Krapfentaxi 2026",
+        role: "charity_admin",
+        roleLabel: "Charity-Admin",
+      },
+      {
+        actionId: ownAction,
+        actionName: "Krapfentaxi 2026",
+        role: "acquirer",
+        roleLabel: "Akquisiteur",
+      },
+    ],
+  });
+
+  it("lists global and action roles side by side and toggles each alone", async () => {
+    const client = fakeClient({ pages: [[...members, dora]] });
+    await renderPage({ client });
+    const pane = await openMember("Dora Datenschutz");
+
+    expect(
+      pane.getAllByTestId("member-global-role").map((item) => item.textContent),
+    ).toEqual([
+      expect.stringContaining("Finanzen verwalten"),
+      expect.stringContaining("Datenschutz"),
+    ]);
+    expect(
+      pane.getByText("Auskunft, Export, Werbesperre und Löschung nach DSGVO."),
+    ).toBeTruthy();
+    expect(pane.getAllByTestId("member-membership")).toHaveLength(2);
+    expect(
+      pane.getByTestId(`member-revoke-action-${ownAction}-charity_admin`),
+    ).toBeTruthy();
+    expect(
+      pane.getByTestId(`member-revoke-action-${ownAction}-acquirer`),
+    ).toBeTruthy();
+    // Only the roles the account does not hold yet are offered.
+    expect(
+      [
+        ...(pane.getByTestId("member-global-role-add") as HTMLSelectElement)
+          .options,
+      ].map((option) => option.value),
+    ).toEqual(["system_admin", "finance_reader"]);
+
+    client.changeMemberGlobalRole.mockResolvedValue({
+      actionId: null,
+      actionName: null,
+      enabled: false,
+      replayed: false,
+      revision: 4,
+      role: "privacy_officer",
+      roleLabel: "Datenschutz",
+      scope: "global",
+      userId: doraId,
+    });
+    fireEvent.click(pane.getByTestId("member-revoke-global-privacy_officer"));
+    fireEvent.click(
+      confirmDialog().getByRole("button", { name: "Rolle entziehen" }),
+    );
+    await waitFor(() =>
+      expect(client.changeMemberGlobalRole).toHaveBeenCalledWith(
+        doraId,
+        "privacy_officer",
+        { enabled: false, expectedRevision: 3 },
+        {
+          headers: {
+            "Idempotency-Key": expect.stringMatching(/^pilot012:member-role:/),
+          },
+        },
+      ),
+    );
+    expect(client.changeMemberGlobalRole).toHaveBeenCalledTimes(1);
+    expect(client.changeMemberActionRole).not.toHaveBeenCalled();
+  });
+
+  it("grants the privacy role next to the finance role", async () => {
+    const financeOnly = member(doraId, "Dora Datenschutz", {
+      globalRoles: ["finance_manager"],
+      globalRoleLabels: ["Finanzen"],
+    });
+    const client = fakeClient({ pages: [[...members, financeOnly]] });
+    client.changeMemberGlobalRole.mockResolvedValue({
+      actionId: null,
+      actionName: null,
+      enabled: true,
+      replayed: false,
+      revision: 4,
+      role: "privacy_officer",
+      roleLabel: "Datenschutz",
+      scope: "global",
+      userId: doraId,
+    });
+    await renderPage({ client });
+    const pane = await openMember("Dora Datenschutz");
+    fireEvent.change(pane.getByTestId("member-global-role-add"), {
+      target: { value: "privacy_officer" },
+    });
+    fireEvent.click(pane.getByTestId("member-global-role-add-submit"));
+    expect(client.changeMemberGlobalRole).not.toHaveBeenCalled();
+    fireEvent.click(
+      confirmDialog().getByRole("button", { name: "Rolle zuweisen" }),
+    );
+    await waitFor(() =>
+      expect(client.changeMemberGlobalRole).toHaveBeenCalledWith(
+        doraId,
+        "privacy_officer",
+        { enabled: true, expectedRevision: 3 },
+        expect.anything(),
+      ),
+    );
+  });
+
+  it("filters by the club-wide privacy role", () => {
+    expect(roleFilterValues(dora)).toEqual([
+      "global:finance_manager",
+      "global:privacy_officer",
+      "action:charity_admin",
+      "action:acquirer",
+    ]);
+  });
+});

@@ -1,5 +1,6 @@
 import type { NavigationItemResponse } from "@leonaid/api-client";
 import {
+  hasBackOffice,
   railCampaigns,
   railNavigation,
   withCrossSurfaceLinks,
@@ -181,5 +182,42 @@ describe("rail navigation", () => {
       ["donations", "Spenden", "Arbeit", "n"],
       ["tasks", "Aufgaben", "Module", "t"],
     ]);
+  });
+
+  it("gives the privacy officer only Datenschutz in Verwaltung", () => {
+    const officer = [
+      item("overview-pwa", "Übersicht", "/app/", "pwa"),
+      item("tasks", "Aufgaben", "/app/tasks", "pwa"),
+      item("tasks", "Aufgaben", "/admin/tasks"),
+      item("privacy", "Datenschutz", "/admin/privacy"),
+    ];
+    expect(
+      railNavigation(officer, ["tasks"]).map((entry) => [
+        entry.group,
+        entry.key,
+      ]),
+    ).toEqual([
+      ["Module", "tasks"],
+      ["Verwaltung", "privacy"],
+    ]);
+    // The PWA offers the way to the admin app for this role too.
+    expect(hasBackOffice(officer)).toBe(true);
+  });
+
+  it("finds no back office in module pages and PWA work alone", () => {
+    expect(
+      hasBackOffice([
+        item("overview-pwa", "Übersicht", "/app/", "pwa"),
+        item("delivery", "Auslieferung", "/app/delivery", "pwa"),
+        item("tasks", "Aufgaben", "/app/tasks", "pwa"),
+        item("tasks", "Aufgaben", "/admin/tasks"),
+      ]),
+    ).toBe(false);
+    expect(
+      hasBackOffice([
+        item("overview-web", "Übersicht", "/admin/"),
+        item("overview-pwa", "Übersicht", "/app/", "pwa"),
+      ]),
+    ).toBe(true);
   });
 });

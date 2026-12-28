@@ -2,7 +2,8 @@
 
 Björn, 2026-11-03: any acquirer role → acquisition app, even next to other
 roles; otherwise system admin → /admin/system, charity admin → /admin/,
-finance roles → /admin/invoices. A chosen start area wins while the member
+finance roles → /admin/invoices, the data protection officer →
+/admin/privacy. A chosen start area wins while the member
 has a role for it. Members without back-office roles start in the PWA.
 """
 
@@ -101,6 +102,19 @@ def land(
             principal(global_roles=frozenset({GlobalRole.FINANCE_READER})),
             ADMIN_BASE + "invoices",
         ),
+        (
+            principal(global_roles=frozenset({GlobalRole.PRIVACY_OFFICER})),
+            ADMIN_BASE + "privacy",
+        ),
+        # Finance work comes first; the privacy area stays in the rail.
+        (
+            principal(
+                global_roles=frozenset(
+                    {GlobalRole.FINANCE_MANAGER, GlobalRole.PRIVACY_OFFICER}
+                )
+            ),
+            ADMIN_BASE + "invoices",
+        ),
         # Module pages alone open no back office: the PWA holds them too.
         (principal(), PWA_BASE),
     ],
@@ -133,3 +147,37 @@ def test_landing_is_always_below_a_base_path() -> None:
     ):
         for preferred in (None, PreferredSurface.WEB, PreferredSurface.PWA):
             assert land(member, preferred).startswith((ADMIN_BASE, PWA_BASE))
+
+
+def web_keys(member: IdentityPrincipal) -> set[str]:
+    return {
+        item.key
+        for item in navigation_for(member, MODULES)
+        if item.surface == "web" and item.key != "tasks"
+    }
+
+
+def test_privacy_officer_sees_the_privacy_area_and_nothing_else_new() -> None:
+    officer = principal(global_roles=frozenset({GlobalRole.PRIVACY_OFFICER}))
+    assert web_keys(officer) == {"privacy"}
+    # The same account as a finance manager gets the finance areas beside it.
+    both = principal(
+        global_roles=frozenset({GlobalRole.FINANCE_MANAGER, GlobalRole.PRIVACY_OFFICER})
+    )
+    assert web_keys(both) == {"overview-web", "invoices", "privacy"}
+    admin = principal(global_roles=frozenset({GlobalRole.SYSTEM_ADMIN}))
+    assert "privacy" in web_keys(admin)
+    for other in (
+        principal(global_roles=frozenset({GlobalRole.FINANCE_MANAGER})),
+        principal(global_roles=frozenset({GlobalRole.FINANCE_READER})),
+        principal(ActionRole.CHARITY_ADMIN, ActionRole.ACQUIRER),
+    ):
+        assert "privacy" not in web_keys(other)
+
+
+def test_privacy_officer_may_choose_the_admin_app_beside_acquisition() -> None:
+    officer = principal(
+        ActionRole.ACQUIRER, global_roles=frozenset({GlobalRole.PRIVACY_OFFICER})
+    )
+    assert land(officer) == PWA_BASE
+    assert land(officer, PreferredSurface.WEB) == ADMIN_BASE + "privacy"

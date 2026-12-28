@@ -7,7 +7,7 @@ from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.errors import Conflict, ResourceNotFound
-from leonaid.application.policies import require_system_admin
+from leonaid.application.policies import require_privacy_access
 from leonaid.domain.identity import IdentityPrincipal
 from leonaid.domain.privacy import (
     PrivacyReference,
@@ -84,7 +84,7 @@ class PrivacyService:
         *,
         email: str,
     ) -> PrivacySubjectReport:
-        require_system_admin(actor)
+        require_privacy_access(actor)
         normalized = normalize_recipient(email, ContactChannel.EMAIL)
         return await self._repository.subject_report(normalized)
 
@@ -94,7 +94,7 @@ class PrivacyService:
         *,
         email: str,
     ) -> PrivacySubjectReport:
-        require_system_admin(actor)
+        require_privacy_access(actor)
         normalized = normalize_recipient(email, ContactChannel.EMAIL)
         report = await self._repository.subject_report(normalized)
         if not report.found:
@@ -112,7 +112,7 @@ class PrivacyService:
         reason: str,
         request_id: str,
     ) -> ConsentRecord:
-        require_system_admin(actor)
+        require_privacy_access(actor)
         normalized_reason = " ".join(reason.split())
         if not normalized_reason or len(normalized_reason) > 500:
             raise Conflict(
@@ -141,7 +141,7 @@ class PrivacyService:
         confirmation: str,
         request_id: str,
     ) -> PrivacyErasureResult:
-        require_system_admin(actor)
+        require_privacy_access(actor)
         normalized = normalize_recipient(email, ContactChannel.EMAIL)
         if confirmation != normalized:
             raise Conflict(
