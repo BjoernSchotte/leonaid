@@ -22,6 +22,7 @@ export type ActionContexts = { readonly items: Array<ActionContext>; readonly ne
 export type ActionEditionResponse = { readonly atRoot: boolean; readonly campaignPage: boolean; readonly editionUrl: string; readonly hostStatus: "pending" | "verified" | "active" | "disabled"; readonly hostname: string; readonly isPrimary: boolean; readonly segment: string; };
 export type ActionGoalRequest = { readonly actualValue?: string; readonly currency?: string | null; readonly goalValue?: string | null; readonly unit?: string | null; };
 export type ActionGoalResponse = { readonly actualValue: string; readonly currency: string | null; readonly goalValue: string | null; readonly unit: string | null; };
+export type ActionListExportRequest = { readonly format: "csv" | "xlsx"; readonly ids: Array<string>; readonly list: "orders" | "invoices" | "donations"; };
 export type ActionManagementResponse = { readonly action: CharityActionResponse; readonly administratorOptions: Array<AdministratorOptionResponse>; readonly allowedTransitions: Array<"draft" | "scheduled" | "active" | "completed" | "archived">; readonly publicAlias: string | null; };
 export type ActionPublicUrlsResponse = { readonly canonicalUrl: string | null; readonly editions: Array<ActionEditionResponse>; };
 export type ActionTemplateListResponse = { readonly items: Array<ActionTemplateSummaryResponse>; };
@@ -533,7 +534,14 @@ export class LeonAidApiClient {
     if (!response.ok) {
       throw responseError(response, await readJsonBody(response));
     }
-    return response.blob();
+    const blob = await response.blob();
+    // A File (still a Blob) when the server names the download.
+    const filename = dispositionFilename(
+      response.headers.get("content-disposition"),
+    );
+    return filename
+      ? new File([blob], filename, { type: blob.type })
+      : blob;
   }
 
   /** An operation that answers without a body (204). */
@@ -1515,6 +1523,22 @@ export class LeonAidApiClient {
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      options,
+    );
+  }
+
+  async exportActionList(
+    actionId: string,
+    body: ActionListExportRequest,
+    options: RequestOptions = {},
+  ): Promise<Blob> {
+    return this.requestBlob(
+      `/api/v1/actions/${encodeURIComponent(String(actionId))}/exports`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
         body: JSON.stringify(body),
       },
       options,
@@ -3277,7 +3301,7 @@ export class LeonAidApiClient {
   ): Promise<Blob> {
     return this.requestBlob(
       `/api/v1/materials/${encodeURIComponent(String(materialId))}/versions/${encodeURIComponent(String(version))}/download`,
-      { method: "GET" },
+      { method: "GET", headers: { Accept: "application/octet-stream" } },
       options,
     );
   }
@@ -3857,7 +3881,7 @@ export class LeonAidApiClient {
   ): Promise<Blob> {
     return this.requestBlob(
       `/api/v1/surveys/${encodeURIComponent(String(surveyId))}/exports/${encodeURIComponent(String(jobId))}/download`,
-      { method: "GET" },
+      { method: "GET", headers: { Accept: "text/csv, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/pdf" } },
       options,
     );
   }
@@ -4548,6 +4572,24 @@ export class LeonAidApiClient {
       options,
     );
   }
+}
+
+/** The file name of a Content-Disposition header (RFC 6266), if any. */
+function dispositionFilename(value: string | null): string | null {
+  if (!value) return null;
+  const extended = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(value);
+  if (extended?.[1]) {
+    try {
+      return decodeURIComponent(extended[1].trim());
+    } catch {
+      // Fall back to the plain parameter.
+    }
+  }
+  const plain = /filename\s*=\s*"([^"]*)"|filename\s*=\s*([^;]+)/i.exec(
+    value,
+  );
+  const name = (plain?.[1] ?? plain?.[2] ?? "").trim();
+  return name || null;
 }
 
 /** Parses a JSON body; returns undefined for non-JSON or malformed bodies. */

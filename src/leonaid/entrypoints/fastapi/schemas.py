@@ -3580,3 +3580,33 @@ class DeliveryWindowClosureResultResponse(TransportModel):
 
 class DeliveryWindowReopenResponse(TransportModel):
     reopened_count: int
+
+
+class ActionListExportRequest(TransportModel):
+    # "list" in JSON; a field named list would shadow the builtin here.
+    export_list: Literal["orders", "invoices", "donations"] = Field(
+        alias="list",
+        description=(
+            "The admin list: orders (Bestellungen), invoices (Rechnungen) or "
+            "donations (Spenden)."
+        ),
+    )
+    export_format: Literal["csv", "xlsx"] = Field(alias="format")
+    ids: Annotated[
+        list[UUID],
+        Field(
+            min_length=1,
+            max_length=5000,
+            description=(
+                "The rows the list shows, in display order. Every id must be a "
+                "row of the list of this action (else 422 export_rows_unknown)."
+            ),
+        ),
+    ]
+
+    @field_validator("ids")
+    @classmethod
+    def unique_ids(cls, value: list[UUID]) -> list[UUID]:
+        if len(set(value)) != len(value):
+            raise ValueError("ids must be unique")
+        return value

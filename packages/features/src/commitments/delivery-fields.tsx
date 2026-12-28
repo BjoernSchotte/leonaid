@@ -462,7 +462,9 @@ export function DeliveryFields({
               onChange({ ...value, driverNote: event.target.value })
             }
           />
-          <small>Zum Beispiel: Klingel defekt, Hintereingang im Hof.</small>
+          <small>
+            Zum Beispiel: Zimmer 214, Empfang im 2. Stock, Klingel defekt.
+          </small>
         </div>
       </div>
       {hasPartialDeliveryAddress(value) ? (

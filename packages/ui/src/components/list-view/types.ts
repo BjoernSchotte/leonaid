@@ -135,8 +135,12 @@ export interface ListViewBaseProps<T> {
   readonly createLabel?: string;
   /** Icon of the "Noch keine …" empty state. */
   readonly emptyIcon: LucideIcon;
-  /** Header actions before the create button. */
-  readonly headerExtra?: ReactNode;
+  /**
+   * Header actions before the create button. A function receives every
+   * row the list currently shows (view, filters, search), in display
+   * order including grouping, regardless of `renderLimit`.
+   */
+  readonly headerExtra?: ReactNode | ((rows: readonly T[]) => ReactNode);
   /** Content between toolbar and rows (quick add, callouts). */
   readonly beforeList?: ReactNode;
   readonly className?: string;

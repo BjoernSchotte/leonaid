@@ -1029,6 +1029,47 @@
         "title": "ActionGoalResponse",
         "type": "object"
       },
+      "ActionListExportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "enum": [
+              "csv",
+              "xlsx"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "ids": {
+            "description": "The rows the list shows, in display order. Every id must be a row of the list of this action (else 422 export_rows_unknown).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "title": "Ids",
+            "type": "array"
+          },
+          "list": {
+            "description": "The admin list: orders (Bestellungen), invoices (Rechnungen) or donations (Spenden).",
+            "enum": [
+              "orders",
+              "invoices",
+              "donations"
+            ],
+            "title": "List",
+            "type": "string"
+          }
+        },
+        "required": [
+          "list",
+          "format",
+          "ids"
+        ],
+        "title": "ActionListExportRequest",
+        "type": "object"
+      },
       "ActionManagementResponse": {
         "additionalProperties": false,
         "properties": {
@@ -29433,6 +29474,127 @@
         "summary": "Void Donation Receipt",
         "tags": [
           "donations"
+        ]
+      }
+    },
+    "/api/v1/actions/{action_id}/exports": {
+      "post": {
+        "description": "Orders, invoices or donations of an action as CSV or XLSX.\n\nThe client sends the ids of the rows its list shows, in display order;\nthe file holds exactly these rows in that order. Same permission as the\nlist: orders need the action's manager, invoices and donations the\ninvoice read right. Audited without ids or personal data.",
+        "operationId": "exportActionList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Action Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActionListExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Die exportierten Zeilen als CSV (Semikolon, UTF-8 mit BOM) oder Excel-Datei, als Download."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Änderung kollidiert mit dem aktuellen Zustand."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Export Action List",
+        "tags": [
+          "exports"
         ]
       }
     },

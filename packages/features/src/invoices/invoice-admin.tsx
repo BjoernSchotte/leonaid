@@ -36,6 +36,7 @@ import {
   useActionInUrl,
 } from "../action-admin/action-location";
 import { useContextCommands } from "../command-palette/store";
+import { ExportMenu } from "../shared/export-menu";
 import {
   CancellationDialog,
   PaymentDialog,
@@ -369,6 +370,7 @@ export function InvoiceAdminPage({ client, identity }: InvoiceAdminPageProps) {
     <div className="inv-page" data-zone="invoices" {...fullBleedPage}>
       <div className="inv-top">{top}</div>
       <InvoiceList
+        actionId={actionId}
         canManageDelivery={Boolean(context.data?.mayIssue)}
         canManageSettlement={Boolean(context.data?.mayManageSettlements)}
         client={client}
@@ -388,6 +390,7 @@ export function InvoiceAdminPage({ client, identity }: InvoiceAdminPageProps) {
 }
 
 function InvoiceList({
+  actionId,
   canManageDelivery,
   canManageSettlement,
   client,
@@ -399,6 +402,7 @@ function InvoiceList({
   status,
   today,
 }: {
+  readonly actionId: string;
   readonly canManageDelivery: boolean;
   readonly canManageSettlement: boolean;
   readonly client: LeonAidApiClient;
@@ -622,13 +626,24 @@ function InvoiceList({
         emptyIcon={ReceiptEuro}
         entityLabel={{ one: "Rechnung", many: "Rechnungen" }}
         getId={getId}
-        headerExtra={
-          openTotal ? (
-            <span className="inv-open num" data-testid="invoice-open-total">
-              Offen: {openTotal}
-            </span>
-          ) : undefined
-        }
+        headerExtra={(shown) => (
+          <>
+            {openTotal ? (
+              <span className="inv-open num" data-testid="invoice-open-total">
+                Offen: {openTotal}
+              </span>
+            ) : null}
+            {status === "ready" ? (
+              <ExportMenu<InvoiceRow>
+                actionId={actionId}
+                client={client}
+                getId={getId}
+                list="invoices"
+                rows={shown}
+              />
+            ) : null}
+          </>
+        )}
         id="invoices"
         onRetry={onRetry}
         properties={properties}
