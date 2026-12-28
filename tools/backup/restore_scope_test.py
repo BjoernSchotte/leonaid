@@ -40,8 +40,12 @@ def main() -> None:
             "CMS-only restore requires EmDash topology", LEONAID_RESTORE_SCOPE="cms"
         )
         refused(
-            "CMS-only restore requires an explicit verified CMS image",
+            "EmDash restore requires an explicit verified CMS image",
             LEONAID_RESTORE_SCOPE="cms",
+            LEONAID_RESTORE_TOPOLOGY="emdash",
+        )
+        refused(
+            "EmDash restore requires an explicit verified CMS image",
             LEONAID_RESTORE_TOPOLOGY="emdash",
         )
         refused(
