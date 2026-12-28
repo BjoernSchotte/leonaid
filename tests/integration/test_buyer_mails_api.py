@@ -785,6 +785,8 @@ class Proof:
 
     async def run(self) -> None:
         await self.settings_row()
+        # Leaves the buyer-mail switch off and both lists empty.
+        await self.team_mail()
         before = await self.switched_off()
         await self.switch(True)
         ready = await self.confirmation_once_when_review_ready()
@@ -797,7 +799,6 @@ class Proof:
         await self.too_late()
         await self.closed_action()
         await self.delivery_day()
-        await self.team_mail()
         # Later proofs share this database: leave no waiting or failed job.
         await self.db.execute(
             "DELETE FROM outbox_event WHERE aggregate_type = 'commitment' "
