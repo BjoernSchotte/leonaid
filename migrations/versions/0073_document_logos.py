@@ -1,7 +1,7 @@
 """Logos on generated documents.
 
-Revision ID: 0072_document_logos
-Revises: 0071_team_order_mail
+Revision ID: 0073_document_logos
+Revises: 0072_privacy_officer_role
 
 - `document_logo`: every uploaded logo once, named by the SHA-256 of its
   cleaned bytes (PNG or JPEG, metadata removed, at most 2 MiB and
@@ -25,8 +25,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0072_document_logos"
-down_revision: str | None = "0071_team_order_mail"
+revision: str = "0073_document_logos"
+down_revision: str | None = "0072_privacy_officer_role"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -85,7 +85,7 @@ def downgrade() -> None:
         DO $$
         BEGIN
             IF EXISTS (SELECT 1 FROM document_logo) THEN
-                RAISE EXCEPTION '0072 downgrade refused: a document logo exists';
+                RAISE EXCEPTION '0073 downgrade refused: a document logo exists';
             END IF;
         END;
         $$;

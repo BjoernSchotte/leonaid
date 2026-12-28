@@ -668,10 +668,10 @@ if [ "$template" != "true/acquisition,delivery,donations,invoicing,offerings,ord
   exit 1
 fi
 
-echo "poc021-test: 0072 keeps logos immutable and goes back only without one"
+echo "poc021-test: 0073 keeps logos immutable and goes back only without one"
 logo_sha=$(printf 'a%.0s' $(seq 1 64))
 printf '%s\n' \
-  "INSERT INTO user_account (id, email, display_name, status) VALUES ('95720000-0000-4000-8000-000000000001', 'logo-0072@leonaid.invalid', 'Logo 0072', 'active');" \
+  "INSERT INTO user_account (id, email, display_name, status) VALUES ('95720000-0000-4000-8000-000000000001', 'logo-0073@leonaid.invalid', 'Logo 0073', 'active');" \
   "INSERT INTO document_logo (sha256, media_type, width, height, size_bytes, storage_bucket, object_key, storage_version_id, uploaded_by_user_id, uploaded_at) VALUES ('$logo_sha', 'image/png', 10, 5, 100, 'leonaid', 'legal/logos/$logo_sha.png', 'v1', '95720000-0000-4000-8000-000000000001', now());" |
   series_sql
 for statement in \
@@ -684,15 +684,15 @@ for statement in \
     exit 1
   fi
 done
-if output=$(compose run --rm --no-deps --entrypoint alembic api downgrade 0071_team_order_mail 2>&1); then
-  echo "poc021-test: ERROR: 0072 went back although a logo exists" >&2
+if output=$(compose run --rm --no-deps --entrypoint alembic api downgrade 0072_privacy_officer_role 2>&1); then
+  echo "poc021-test: ERROR: 0073 went back although a logo exists" >&2
   exit 1
 fi
 case "$output" in
-  *"0072 downgrade refused"*) ;;
+  *"0073 downgrade refused"*) ;;
   *)
     printf '%s\n' "$output" >&2
-    echo "poc021-test: ERROR: 0072 downgrade failed for another reason" >&2
+    echo "poc021-test: ERROR: 0073 downgrade failed for another reason" >&2
     exit 1
     ;;
 esac
@@ -702,9 +702,9 @@ printf '%s\n' \
   "ALTER TABLE document_logo ENABLE TRIGGER document_logo_immutable;" \
   "DELETE FROM user_account WHERE id = '95720000-0000-4000-8000-000000000001';" |
   series_sql
-compose run --rm --no-deps --entrypoint alembic api downgrade 0071_team_order_mail
+compose run --rm --no-deps --entrypoint alembic api downgrade 0072_privacy_officer_role
 if printf '%s\n' "SELECT issuer_logo_sha256 FROM legal_configuration_version LIMIT 1;" | series_sql >/dev/null 2>&1; then
-  echo "poc021-test: ERROR: 0072 downgrade kept issuer_logo_sha256" >&2
+  echo "poc021-test: ERROR: 0073 downgrade kept issuer_logo_sha256" >&2
   exit 1
 fi
 compose run --rm --no-deps --entrypoint alembic api upgrade head
