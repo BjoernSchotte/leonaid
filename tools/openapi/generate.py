@@ -129,6 +129,25 @@ def response_type(operation: dict[str, Any]) -> str:
     raise GenerationError("Operation without 2xx response.")
 
 
+def binary_media_types(operation: dict[str, Any]) -> list[str]:
+    """The media types of a binary success response, as declared."""
+
+    for status_code, response in sorted(operation.get("responses", {}).items()):
+        if not str(status_code).startswith("2") or not isinstance(response, dict):
+            continue
+        content = response.get("content")
+        if not isinstance(content, dict):
+            return []
+        return [
+            media_type
+            for media_type, contract in content.items()
+            if isinstance(contract, dict)
+            and isinstance(contract.get("schema"), dict)
+            and contract["schema"].get("format") == "binary"
+        ]
+    return []
+
+
 def camel_identifier(value: str) -> str:
     parts = value.split("_")
     candidate = parts[0] + "".join(part.capitalize() for part in parts[1:])
@@ -322,11 +341,26 @@ def operation_lines(document: dict[str, Any]) -> list[str]:
                 )
             arguments.append("    options: RequestOptions = {},")
             init_lines = [f"      {{ method: {json.dumps(method.upper())} }},"]
+            # requestBlob asks for a PDF unless the operation declares others.
+            accept = binary_media_types(operation) if result_type == "Blob" else []
+            accept_header = (
+                f"Accept: {json.dumps(', '.join(accept))}"
+                if accept and accept != ["application/pdf"]
+                else None
+            )
+            if accept_header is not None:
+                init_lines = [
+                    f"      {{ method: {json.dumps(method.upper())}, "
+                    f"headers: {{ {accept_header} }} }},"
+                ]
             if body_type is not None:
+                headers = '"Content-Type": "application/json"'
+                if accept_header is not None:
+                    headers += f", {accept_header}"
                 init_lines = [
                     "      {",
                     f"        method: {json.dumps(method.upper())},",
-                    '        headers: { "Content-Type": "application/json" },',
+                    f"        headers: {{ {headers} }},",
                     "        body: JSON.stringify(body),",
                     "      },",
                 ]
@@ -490,7 +524,14 @@ def generate_typescript(document: dict[str, Any]) -> str:
         "    if (!response.ok) {",
         "      throw responseError(response, await readJsonBody(response));",
         "    }",
-        "    return response.blob();",
+        "    const blob = await response.blob();",
+        "    // A File (still a Blob) when the server names the download.",
+        "    const filename = dispositionFilename(",
+        '      response.headers.get("content-disposition"),',
+        "    );",
+        "    return filename",
+        "      ? new File([blob], filename, { type: blob.type })",
+        "      : blob;",
         "  }",
         "",
         "  /** An operation that answers without a body (204). */",
@@ -522,6 +563,24 @@ def generate_typescript(document: dict[str, Any]) -> str:
         "    }",
         "  }",
         *operation_lines(document),
+        "}",
+        "",
+        "/** The file name of a Content-Disposition header (RFC 6266), if any. */",
+        "function dispositionFilename(value: string | null): string | null {",
+        "  if (!value) return null;",
+        "  const extended = /filename\\*\\s*=\\s*UTF-8''([^;]+)/i.exec(value);",
+        "  if (extended?.[1]) {",
+        "    try {",
+        "      return decodeURIComponent(extended[1].trim());",
+        "    } catch {",
+        "      // Fall back to the plain parameter.",
+        "    }",
+        "  }",
+        '  const plain = /filename\\s*=\\s*"([^"]*)"|filename\\s*=\\s*([^;]+)/i.exec(',
+        "    value,",
+        "  );",
+        '  const name = (plain?.[1] ?? plain?.[2] ?? "").trim();',
+        "  return name || null;",
         "}",
         "",
         "/** Parses a JSON body; returns undefined for non-JSON or malformed bodies. */",
