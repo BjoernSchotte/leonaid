@@ -1276,7 +1276,10 @@ class CreatePublicOrderRequest(TransportModel):
     lines: list[PublicOrderLineRequest] = Field(min_length=1, max_length=100)
     message: str | None = Field(default=None, max_length=1_000)
     privacy_acknowledged: bool
-    binding_order_confirmed: bool
+    # Sent by order forms before the confirmation checkbox was removed (the
+    # submit button confirms the order now); accepted and ignored so pages a
+    # browser still shows and replays of earlier orders keep working.
+    binding_order_confirmed: bool = Field(default=True, deprecated=True)
     privacy_notice_version: str = Field(
         min_length=3,
         max_length=64,

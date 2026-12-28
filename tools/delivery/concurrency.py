@@ -231,7 +231,6 @@ async def prove_booking_races(
             draft.lines,
             None,
             True,
-            True,
             "race-v1",
             delivery_window_id=window.id,
             delivery_contact=draft.delivery_contact,

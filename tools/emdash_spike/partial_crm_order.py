@@ -167,10 +167,7 @@ async def main() -> None:
                     )
                 )
                 assert audit["contactTwentyId"] == matched_people[0]["id"]
-                assert (
-                    audit["privacyAcknowledged"] is True
-                    and audit["bindingOrderConfirmed"] is True
-                )
+                assert audit["privacyAcknowledged"] is True
                 signal(f"{label}-replay-ready")
                 await wait_file(f"{label}-replayed")
                 assert await snapshot(core, twenty) == after, (

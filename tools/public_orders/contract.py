@@ -190,7 +190,6 @@ def order_body(
         ],
         "message": "Bitte am Empfang abgeben.",
         "privacyAcknowledged": True,
-        "bindingOrderConfirmed": True,
         "privacyNoticeVersion": PRIVACY_NOTICE_VERSION,
         "website": website,
     }
@@ -357,7 +356,6 @@ async def assert_commitment(
         or json_object(audit["payload"]).get("privacyNoticeVersion")
         != PRIVACY_NOTICE_VERSION
         or json_object(audit["payload"]).get("privacyAcknowledged") is not True
-        or json_object(audit["payload"]).get("bindingOrderConfirmed") is not True
     ):
         raise ContractFailure("Consent and form version are not audited")
     evidence = await connection.fetchrow(

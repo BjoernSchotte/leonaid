@@ -178,7 +178,7 @@ try {
         await form
           .locator(`[name="deliveryWindowId"][value="${chosen.id}"]`)
           .check();
-        for (const name of ["privacyAcknowledged", "bindingOrderConfirmed"]) {
+        for (const name of ["privacyAcknowledged"]) {
           const control = form.locator(`[name="${name}"]`);
           await control.evaluate((element) =>
             element.scrollIntoView({ behavior: "instant", block: "center" }),
@@ -247,7 +247,7 @@ try {
             .locator(`[name="deliveryWindowId"][value="${chosen.id}"]`)
             .check();
           // Native error redisplay deliberately requires renewed consent.
-          for (const name of ["privacyAcknowledged", "bindingOrderConfirmed"]) {
+          for (const name of ["privacyAcknowledged"]) {
             const control = form.locator(`[name="${name}"]`);
             await control.evaluate((element) =>
               element.scrollIntoView({ behavior: "instant", block: "center" }),

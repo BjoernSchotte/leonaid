@@ -94,7 +94,6 @@ async function fillOrder(
     form.locator('input[name="billingSameAsDelivery"]'),
   ).toBeChecked();
   await form.locator('input[name="privacyAcknowledged"]').check();
-  await form.locator('input[name="bindingOrderConfirmed"]').check();
 }
 
 async function submitOrder(form) {
@@ -315,7 +314,6 @@ test("without JavaScript the confirmation is the focused target of the post @web
     await form.locator('input[name="deliveryPostalCode"]').fill("86150");
     await form.locator('input[name="deliveryCity"]').fill("Augsburg");
     await form.locator('input[name="privacyAcknowledged"]').check();
-    await form.locator('input[name="bindingOrderConfirmed"]').check();
     await form.locator('button[type="submit"]').click();
     await page.waitForLoadState("domcontentloaded");
     const success = page.locator("[data-order-success]");
@@ -369,7 +367,6 @@ test("without JavaScript a refused order comes back focused with the entries kep
     await form.locator('input[name="deliveryPostalCode"]').fill("86150");
     await form.locator('input[name="deliveryCity"]').fill("Augsburg");
     await form.locator('input[name="privacyAcknowledged"]').check();
-    await form.locator('input[name="bindingOrderConfirmed"]').check();
     await form.locator('button[type="submit"]').click();
     await page.waitForLoadState("domcontentloaded");
     const summary = page.locator("[data-form-message]");
@@ -560,7 +557,6 @@ test("an unselected delivery window is listed and linked in the error summary", 
     await form.locator('input[name="deliveryPostalCode"]').fill("86150");
     await form.locator('input[name="deliveryCity"]').fill("Augsburg");
     await form.locator('input[name="privacyAcknowledged"]').check();
-    await form.locator('input[name="bindingOrderConfirmed"]').check();
     await form.locator('button[type="submit"]').click();
     const summary = form.locator("[data-form-message]");
     await expect(summary).toBeFocused();
@@ -703,7 +699,6 @@ test("a window marked ausgebucht is shown but cannot be chosen, also when it fil
     await form.locator('input[name="deliveryCity"]').fill("Augsburg");
     await radio(first).check();
     await form.locator('input[name="privacyAcknowledged"]').check();
-    await form.locator('input[name="bindingOrderConfirmed"]').check();
     await markFull(first, true);
     await form.locator('button[type="submit"]').click();
     const summary = form.locator("[data-form-message]");
@@ -729,7 +724,6 @@ test("a window marked ausgebucht is shown but cannot be chosen, also when it fil
     await radio(second).check();
     await form.locator('input[name="quantity"]').first().fill("1");
     await form.locator('input[name="privacyAcknowledged"]').check();
-    await form.locator('input[name="bindingOrderConfirmed"]').check();
     await form.locator('button[type="submit"]').click();
     await submitOrderResult(form);
   } finally {

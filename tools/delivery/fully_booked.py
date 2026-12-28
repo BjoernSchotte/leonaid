@@ -164,7 +164,6 @@ async def prove_fully_booked(
             draft.lines,
             None,
             True,
-            True,
             "test-v1",
             delivery_window_id=window_id,
             delivery_contact=draft.delivery_contact,
