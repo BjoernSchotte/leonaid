@@ -1144,5 +1144,30 @@
       "file": "src/leonaid/domain/buyer_mails.py",
       "contains": ["MAX_TEAM_ORDER_RECIPIENTS = 10"]
     }
+  ],
+  "DOC-P062": [
+    {
+      "file": "packages/features/src/acquisition/acquisition-admin.tsx",
+      "contains": [
+        "label=\"Sponsor\"",
+        "label=\"Akquisiteure\"",
+        "label=\"Status\"",
+        "label=\"Nächster Schritt\""
+      ]
+    },
+    {
+      "file": "packages/features/src/acquisition/sponsor-workspace.tsx",
+      "contains": [
+        "Sortieren nach",
+        "Fälligkeit",
+        "Name A–Z",
+        "Name Z–A",
+        "Ort (PLZ)"
+      ]
+    },
+    {
+      "file": "packages/features/src/acquisition/sponsor-sort.ts",
+      "contains": ["numeric: true", "\"de-DE\""]
+    }
   ]
 }
