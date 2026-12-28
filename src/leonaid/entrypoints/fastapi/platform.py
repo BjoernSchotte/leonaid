@@ -121,6 +121,9 @@ from leonaid.adapters.postgres.donation_receipts import (
     AsyncpgDonationReceiptRepository,
 )
 from leonaid.adapters.postgres.donations import AsyncpgDonationRepository
+from leonaid.adapters.postgres.list_exports import AsyncpgListExportRepository
+from leonaid.adapters.list_exports import render_table
+from leonaid.application.list_exports import ListExportService
 from leonaid.application.donation_receipts import DonationReceiptService
 from leonaid.application.donations import DonationService
 from leonaid.application.invoice_settlements import InvoiceSettlementService
@@ -452,6 +455,13 @@ def create_app(configured_settings: Settings | None = None) -> FastAPI:
         )
         donation_repository = AsyncpgDonationRepository(pool)
         application.state.donation_service = DonationService(donation_repository)
+        application.state.list_export_service = ListExportService(
+            AsyncpgListExportRepository(pool),
+            commitments=application.state.commitment_service,
+            invoices=application.state.invoice_service,
+            donations=application.state.donation_service,
+            renderer=render_table,
+        )
         application.state.donation_receipt_service = DonationReceiptService(
             AsyncpgDonationReceiptRepository(pool, donation_repository)
         )

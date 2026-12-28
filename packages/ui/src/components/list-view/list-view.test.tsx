@@ -135,7 +135,11 @@ function Harness({
   hooks,
   status,
   renderLimit,
+  headerExtra,
+  viewList = views,
 }: {
+  headerExtra?: ListViewBaseProps<Order>["headerExtra"];
+  viewList?: ListViewDefinition[];
   createCommandId?: string;
   onCreate?: () => void;
   address?: ListAddress;
@@ -200,6 +204,7 @@ function Harness({
           entityLabel={{ one: "Bestellung", many: "Bestellungen" }}
           getId={(row) => row.id}
           createCommandId={createCommandId}
+          headerExtra={headerExtra}
           id="orders"
           onCreate={onCreate}
           onOpen={onOpen}
@@ -212,7 +217,7 @@ function Harness({
           status={status}
           title="Bestellungen"
           useCommands={useCaptureCommands}
-          views={views}
+          views={viewList}
           {...hooks}
         />
       </HotkeyProvider>
@@ -255,6 +260,55 @@ afterEach(() => {
   Reflect.deleteProperty(window, "matchMedia");
   vi.restoreAllMocks();
   document.body.focus();
+});
+
+describe("ListView headerExtra", () => {
+  function shownIds() {
+    return screen.getByTestId("shown").textContent;
+  }
+  const extra = (rows: readonly Order[]) => (
+    <span data-testid="shown">{rows.map((row) => row.id).join(",")}</span>
+  );
+
+  it("hands every shown row in display order, past the render limit", () => {
+    render(<Harness headerExtra={extra} renderLimit={1} />);
+    expect(rowLinks()).toHaveLength(1);
+    expect(shownIds()).toBe("o1,o2,o3,o4");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "Café" },
+    });
+    expect(shownIds()).toBe("o3");
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "niemand" },
+    });
+    expect(shownIds()).toBe("");
+  });
+
+  it("follows the groups before the sort", () => {
+    setUrl("?view=grouped");
+    render(
+      <Harness
+        headerExtra={extra}
+        viewList={[
+          ...views,
+          {
+            id: "grouped",
+            label: "Nach Status",
+            filters: [],
+            groupBy: "status",
+            sort: "amount",
+          },
+        ]}
+      />,
+    );
+    // Eingegangen (o1 42 €, o3 15 €), Bestätigt (o2), Geliefert (o4).
+    expect(shownIds()).toBe("o1,o3,o2,o4");
+  });
+
+  it("still takes a plain node", () => {
+    render(<Harness headerExtra={<span data-testid="shown">fest</span>} />);
+    expect(shownIds()).toBe("fest");
+  });
 });
 
 describe("ListView renderLimit", () => {

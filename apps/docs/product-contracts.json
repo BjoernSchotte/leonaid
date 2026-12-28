@@ -1149,5 +1149,29 @@
       "file": "packages/features/src/acquisition/sponsor-sort.ts",
       "contains": ["numeric: true", "\"de-DE\""]
     }
+  ],
+  "DOC-P064": [
+    {
+      "file": "packages/features/src/shared/export-menu.tsx",
+      "contains": [
+        "Exportieren",
+        "label: \"CSV\"",
+        "label: \"Excel (XLSX)\"",
+        "Keine Zeilen zum Exportieren"
+      ]
+    },
+    {
+      "file": "src/leonaid/application/list_exports.py",
+      "contains": [
+        "MAX_EXPORT_ROWS = 5000",
+        "\"Rechnungsempfänger\"",
+        "\"Zuwendungsbestätigung\"",
+        "\"Zahlungsreferenz\""
+      ]
+    },
+    {
+      "file": "src/leonaid/adapters/list_exports.py",
+      "contains": ["delimiter=\";\"", "utf-8-sig", "MONEY_FORMAT"]
+    }
   ]
 }
