@@ -11,7 +11,6 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import {
   ApiError,
-  type CurrentIdentityResponse,
   type LegalConfigurationStateResponse,
   type LegalConfigurationValuesResponse,
   type LegalConfigurationVersionResponse,
@@ -141,17 +140,6 @@ const approval = {
   evidenceId: "FREIGABE-1",
 };
 
-function identity(userId: string, displayName: string) {
-  return {
-    actionMemberships: [],
-    displayName,
-    globalRoles: ["system_admin"],
-    navigation: [],
-    roleLabels: [],
-    userId,
-  } as unknown as CurrentIdentityResponse;
-}
-
 function fakeClient(initial: LegalConfigurationStateResponse) {
   return {
     getLegalConfiguration: vi.fn(async () => initial),
@@ -172,7 +160,6 @@ function fakeClient(initial: LegalConfigurationStateResponse) {
 
 function renderPage(
   client: ReturnType<typeof fakeClient>,
-  viewer = identity(simoneId, "Simone System"),
   url = "/admin/legal/e-invoice",
 ) {
   window.history.replaceState(null, "", url);
@@ -186,7 +173,6 @@ function renderPage(
         <HotkeyProvider>
           <LegalConfigurationPage
             client={client as unknown as LeonAidApiClient}
-            identity={viewer}
           />
         </HotkeyProvider>
       </ToastProvider>
@@ -204,48 +190,50 @@ describe("legalPart", () => {
   });
 });
 
-describe("LegalConfigurationPage four-eyes flow", () => {
-  it("never offers the author the approval", async () => {
-    const client = fakeClient(stateWith());
-    renderPage(client, identity(klaraId, "Klara Kern"));
-
-    expect(
-      (await screen.findByTestId("legal-author-lock")).textContent,
-    ).toContain(
-      "Klara Kern, Sie haben diesen Entwurf erstellt. Freigeben muss eine andere Person",
-    );
-    expect(
-      screen.queryByRole("button", { name: "Entwurf freigeben" }),
-    ).toBeNull();
-    expect(screen.queryByLabelText(/Nachweis-ID der Freigabe/)).toBeNull();
-    expect(screen.queryByTestId("legal-next-step")).toBeNull();
-    // Nor the activation: the draft is not approved yet.
-    expect(screen.queryByRole("button", { name: /aktivieren/ })).toBeNull();
-  });
-
-  it("lets a second admin approve and then activate after confirming", async () => {
+describe("LegalConfigurationPage review and activation", () => {
+  it("lets the author review and activate her own draft in one step", async () => {
+    // Klara wrote the draft; no second person is needed (ADR-0018).
     const client = fakeClient(stateWith());
     renderPage(client);
 
     const draft = await screen.findByTestId("legal-draft");
-    expect(within(draft).getByText(/Wartet auf zweite Freigabe/)).toBeTruthy();
+    expect(within(draft).getByText(/Wartet auf Prüfung/)).toBeTruthy();
+    expect(within(draft).getByText(/Geändert von/)).toBeTruthy();
     // The diff shows the e-invoice change against the active version.
     expect(within(draft).getByText(/Noch zu prüfen/)).toBeTruthy();
     expect(within(draft).getByText(/Nicht erforderlich/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /aktivieren/ })).toBeNull();
+    expect(screen.queryByText(/zweite/)).toBeNull();
+    expect(screen.queryByLabelText(/Nachweis-ID der Freigabe/)).toBeNull();
 
-    const approve = screen.getByRole("button", { name: "Entwurf freigeben" });
-    expect((approve as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText(/Nachweis-ID der Freigabe/), {
-      target: { value: "freigabe-1" },
+    fireEvent.click(
+      screen.getByRole("button", { name: "Prüfen und aktivieren" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Version 2 aktivieren?",
     });
-    fireEvent.click(approve);
+    expect(client.approveLegalConfigurationDraft).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Prüfen und aktivieren" }),
+    );
+    // Approval without an evidence id (the server records one), then the
+    // activation with the revision the approval returned.
     await waitFor(() =>
-      expect(client.approveLegalConfigurationDraft).toHaveBeenCalledWith(
+      expect(client.activateLegalConfigurationDraft).toHaveBeenCalledWith(
         pendingDraft.id,
-        { evidenceId: "FREIGABE-1", expectedRevision: 4 },
+        { expectedRevision: 5 },
       ),
     );
+    expect(client.approveLegalConfigurationDraft).toHaveBeenCalledWith(
+      pendingDraft.id,
+      { expectedRevision: 4 },
+    );
+    expect(await screen.findByText("Version 2 aktiv")).toBeTruthy();
+    expect(screen.getByText("Kein offener Entwurf")).toBeTruthy();
+  });
+
+  it("activates an already approved draft without a second approval", async () => {
+    const client = fakeClient(stateWith({ draftApproval: approval }));
+    renderPage(client);
 
     expect(
       await screen.findByText(
@@ -253,48 +241,51 @@ describe("LegalConfigurationPage four-eyes flow", () => {
       ),
     ).toBeTruthy();
     fireEvent.click(
-      await screen.findByRole("button", { name: "Version 2 aktivieren" }),
+      screen.getByRole("button", { name: "Prüfen und aktivieren" }),
     );
     const dialog = await screen.findByRole("alertdialog", {
       name: "Version 2 aktivieren?",
     });
-    expect(client.activateLegalConfigurationDraft).not.toHaveBeenCalled();
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Jetzt aktivieren" }),
+      within(dialog).getByRole("button", { name: "Prüfen und aktivieren" }),
     );
     await waitFor(() =>
       expect(client.activateLegalConfigurationDraft).toHaveBeenCalledWith(
         pendingDraft.id,
-        { expectedRevision: 5 },
+        { expectedRevision: 4 },
       ),
     );
-    expect(await screen.findByText("Version 2 aktiv")).toBeTruthy();
-    expect(screen.getByText("Kein offener Entwurf")).toBeTruthy();
+    expect(client.approveLegalConfigurationDraft).not.toHaveBeenCalled();
   });
 
-  it("shows the server's four-eyes refusal", async () => {
+  it("shows a refused approval and keeps the draft open", async () => {
     const client = fakeClient(stateWith());
     client.approveLegalConfigurationDraft.mockRejectedValueOnce(
       new ApiError(409, {
-        code: "legal_configuration_four_eyes_required",
-        message: "Der Ersteller kann den eigenen Entwurf nicht freigeben.",
+        code: "legal_configuration_revision_conflict",
+        message: "Die Konfiguration wurde inzwischen geändert.",
         requestId: "req-legal-1",
       }),
     );
     renderPage(client);
 
-    fireEvent.change(await screen.findByLabelText(/Nachweis-ID der Freigabe/), {
-      target: { value: "FREIGABE-1" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Entwurf freigeben" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Prüfen und aktivieren" }),
+    );
+    fireEvent.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Version 2 aktivieren?",
+        }),
+      ).getByRole("button", { name: "Prüfen und aktivieren" }),
+    );
     expect(
       await screen.findByText(
-        /Der Ersteller kann den eigenen Entwurf nicht freigeben\..*req-legal-1/,
+        /Die Konfiguration wurde inzwischen geändert\..*req-legal-1/,
       ),
     ).toBeTruthy();
-    // Still waiting for the second approval.
-    expect(screen.getByText(/Wartet auf zweite Freigabe/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /aktivieren/ })).toBeNull();
+    expect(client.activateLegalConfigurationDraft).not.toHaveBeenCalled();
+    expect(screen.getByText(/Wartet auf Prüfung/)).toBeTruthy();
   });
 
   it("blocks the activation when e-invoices are required", async () => {
@@ -340,7 +331,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
     expect(warnings).toContain("Im Impressum fehlt die Telefonnummer.");
     expect(screen.queryByTestId("legal-blockers")).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Version 2 aktivieren" }),
+      screen.getByRole("button", { name: "Prüfen und aktivieren" }),
     ).toBeTruthy();
   });
 
@@ -381,11 +372,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
 
   it("opens the part with the first empty required field instead of saving", async () => {
     const client = fakeClient(stateWith({ active: null, draft: null }));
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/e-invoice",
-    );
+    renderPage(client, "/admin/legal/e-invoice");
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
@@ -414,7 +401,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
     );
     renderPage(client);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Version 2 aktivieren" }),
+      await screen.findByRole("button", { name: "Prüfen und aktivieren" }),
     );
     // Meanwhile someone else recorded that e-invoices are required.
     client.getLegalConfiguration.mockResolvedValue(
@@ -427,7 +414,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
     );
     const dialog = await screen.findByRole("alertdialog");
     fireEvent.click(
-      within(dialog).getByRole("button", { name: "Jetzt aktivieren" }),
+      within(dialog).getByRole("button", { name: "Prüfen und aktivieren" }),
     );
     expect(
       await screen.findByText(
@@ -473,11 +460,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
   it("saves the Impressum fields; empty optional ones go out as null", async () => {
     const client = fakeClient(stateWith({ draft: null }));
     client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/imprint",
-    );
+    renderPage(client, "/admin/legal/imprint");
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
@@ -539,11 +522,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
   it("starts the privacy texts from the template, incl. device storage", async () => {
     const client = fakeClient(stateWith({ draft: null }));
     client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/privacy-page",
-    );
+    renderPage(client, "/admin/legal/privacy-page");
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
     );
@@ -612,11 +591,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
         draft: null,
       }),
     );
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/privacy-page",
-    );
+    renderPage(client, "/admin/legal/privacy-page");
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
     );
@@ -672,11 +647,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
         draft: version(2, klara, { privacyPolicyText: policy }),
       }),
     );
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/privacy-page",
-    );
+    renderPage(client, "/admin/legal/privacy-page");
 
     const parts = await screen.findByRole("navigation", {
       name: "Bereiche der rechtlichen Angaben",
@@ -698,11 +669,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
     const client = fakeClient(
       stateWith({ active: version(1, simone), draft: null }),
     );
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/privacy-page",
-    );
+    renderPage(client, "/admin/legal/privacy-page");
     const heading = await screen.findByText("Geltende Angaben · Version 1");
     const current = heading.closest("section")!;
     expect(current.textContent).not.toContain("Hosting-Anbieter");
@@ -749,11 +716,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
         draft: version(2, klara, { legalForm: "unregistered_association" }),
       }),
     );
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/carrier",
-    );
+    renderPage(client, "/admin/legal/carrier");
     const diff = within(await screen.findByTestId("legal-draft")).getByRole(
       "group",
       { name: "Änderungen" },
@@ -787,11 +750,7 @@ describe("LegalConfigurationPage four-eyes flow", () => {
   it("sends the chosen legal form", async () => {
     const client = fakeClient(stateWith({ draft: null }));
     client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
-    renderPage(
-      client,
-      identity(simoneId, "Simone System"),
-      "/admin/legal/carrier",
-    );
+    renderPage(client, "/admin/legal/carrier");
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
     );
@@ -862,7 +821,7 @@ describe("LegalConfigurationPage part Spenden", () => {
       }),
     );
     client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
-    renderPage(client, undefined, "/admin/legal/donations");
+    renderPage(client, "/admin/legal/donations");
     fireEvent.click(
       await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
     );
@@ -974,7 +933,7 @@ describe("LegalConfigurationPage part Spenden", () => {
       }),
     );
     client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
-    renderPage(client, undefined, "/admin/legal/donations");
+    renderPage(client, "/admin/legal/donations");
     const current = within(await screen.findByTestId("legal-current"));
     expect(current.getByText("Empfangende Körperschaft")).toBeTruthy();
     expect(current.getByText("Freistellungsbescheid")).toBeTruthy();
@@ -1002,7 +961,6 @@ describe("LegalConfigurationPage part Spenden", () => {
   it("shows a club without donations as such", async () => {
     renderPage(
       fakeClient(stateWith({ draft: null })),
-      undefined,
       "/admin/legal/donations",
     );
     const current = within(await screen.findByTestId("legal-current"));
@@ -1036,7 +994,6 @@ describe("LegalConfigurationPage part Spenden", () => {
       fakeClient(
         stateWith({ draft: version(2, klara, { donations: receivingBody }) }),
       ),
-      undefined,
       "/admin/legal/donations",
     );
     const draft = within(await screen.findByTestId("legal-draft"));

@@ -510,10 +510,7 @@ export function App({ client }: AppProps) {
             ) : currentRoute.kind === "system" ? (
               <SystemPage client={client} identity={identity.data} />
             ) : currentRoute.kind === "legal" ? (
-              <LegalConfigurationPage
-                client={client}
-                identity={identity.data}
-              />
+              <LegalConfigurationPage client={client} />
             ) : currentRoute.kind === "system-ui" ? (
               <UiSystemCatalogPage identity={identity.data} />
             ) : currentRoute.kind === "dashboard" ? (

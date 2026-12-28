@@ -46,8 +46,9 @@ Veranlagungszeitraum, die begünstigten Zwecke, das Spendenkonto, die
 unterzeichnende Person, die Art der Unterschrift, die Präfixe und die
 Stellenbreite der beiden Nummernkreise und die Textbausteine.
 
-Der Teil gilt für die ganze Installation und durchläuft denselben
-Vier-Augen-Ablauf wie der Rest. Er ist freiwillig: Ein Club ohne Spenden
+Der Teil gilt für die ganze Installation und durchläuft denselben Ablauf
+aus Entwurf, Freigabe und Aktivierung wie der Rest (seit ADR-0018 ohne
+zweite Person). Er ist freiwillig: Ein Club ohne Spenden
 aktiviert seine Rechtskonfiguration ohne ihn.
 
 Die Körperschaft ist als ein JSON-Objekt an der Version gespeichert

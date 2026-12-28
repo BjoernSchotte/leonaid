@@ -44,9 +44,11 @@ personal data.
 
 - Only global system admins may read or change the configuration.
 - Every change creates a new immutable version.
-- The author cannot approve their own version.
-- A second system admin records a neutral approval evidence ID.
-- Only then can the version be activated as binding.
+- One system admin may save, approve and activate a version alone
+  (ADR-0018, 2026-12-28). The audit events name the actor of each step.
+- The approval records a neutral evidence ID. Without one the server records
+  `EVID-LEG-<version, 3 digits>-<YYYYMMDD>`.
+- Only an approved version can be activated as binding.
 - Writes require a fresh login.
 - Parallel or stale changes are rejected through the expected revision.
 
@@ -61,12 +63,11 @@ email address, postal address or legal texts.
    (start a new draft) or `Entwurf bearbeiten` (edit draft), fills in every
    part and checks the values.
 3. They choose `Als Entwurf speichern` (save as draft). The draft is not yet
-   in effect. The author sees a lock note instead of the approval.
-4. A second system admin compares the changes of each part (old value above
-   the new value) with the private evidence, enters its evidence ID and
-   chooses `Entwurf freigeben` (approve draft).
-5. A system admin chooses `Version N aktivieren` (activate version N) and
-   confirms it.
+   in effect.
+4. A system admin, the author or another one, compares the changes of each
+   part (old value above the new value) with the private evidence.
+5. They choose `Prüfen und aktivieren` (review and activate) and confirm it.
+   LeonAid approves the draft and activates it in one step.
 6. The responsible functional roles then check the real staging record, the
    public form, the privacy export and the erasure workflow.
 
@@ -122,8 +123,8 @@ previous version's values for fields that page does not send.
 ```
 
 The command starts an isolated real Compose stack with PostgreSQL, Twenty,
-RustFS and Chromium. It checks roles, immutable versions, four-eyes
-approval, activation locks, competing revisions, audit without personal data,
+RustFS and Chromium. It checks roles, immutable versions, single-admin
+approval with audit, activation locks, competing revisions, audit without personal data,
 desktop/mobile use and accessibility. After the run, exactly the test
 containers, networks and volumes are removed.
 
@@ -151,7 +152,7 @@ it again.
 ## Delivery tours: privacy paragraphs (before the flag goes on)
 
 **Entwurf – Freigabe durch Björn erforderlich.** The two paragraphs below are
-drafts for legal review. Both must be approved and activated (four-eyes path
+drafts for legal review. Both must be approved and activated (procedure
 of this runbook) before the feature flag `delivery.tours` is switched on.
 
 ### Member privacy notice: map tiles
