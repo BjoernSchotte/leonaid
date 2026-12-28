@@ -291,7 +291,7 @@ Commands:
   test-security     Prove transport security, abuse limits and scan contracts
   test-privacy      Prove consent evidence, export, suppression and erasure
   test-legal-configuration
-                    Prove versioned organization/legal forms and four-eyes activation
+                    Prove versioned organization/legal forms and their activation
   test-pilot-legal-config
                     Alias for the PILOT-044 legal configuration proof
   backup            Create encrypted Core, Twenty and RustFS recovery point

@@ -175,7 +175,7 @@ export const navigationZones: readonly NavigationZone[] = [
     label: "Rechtliches",
     icon: Scale,
     group: "Verwaltung",
-    hint: "Impressum, Datenschutz, Rechnungsprofil mit Vier-Augen-Prinzip",
+    hint: "Impressum, Datenschutz, Rechnungsprofil, versioniert",
   },
   {
     navKey: "system",

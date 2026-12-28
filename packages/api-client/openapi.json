@@ -1875,6 +1875,7 @@
         "additionalProperties": false,
         "properties": {
           "evidenceId": {
+            "description": "Reference to the approval evidence. Omitted: the server records EVID-LEG-<version, 3 digits>-<YYYYMMDD> (date in Europe/Berlin).",
             "maxLength": 120,
             "minLength": 3,
             "title": "Evidenceid",
@@ -1887,7 +1888,6 @@
           }
         },
         "required": [
-          "evidenceId",
           "expectedRevision"
         ],
         "title": "ApproveLegalConfigurationRequest",

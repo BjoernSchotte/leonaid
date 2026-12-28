@@ -16,6 +16,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from leonaid.platform.http import (
     ApiErrorDetail as ApiErrorDetail,
@@ -620,7 +621,17 @@ class SaveLegalConfigurationDraftRequest(TransportModel):
 
 
 class ApproveLegalConfigurationRequest(TransportModel):
-    evidence_id: str = Field(min_length=3, max_length=120)
+    # Optional since ADR-0018. The schema keeps type string (no null) so the
+    # change stays non-breaking for generated clients.
+    evidence_id: str | SkipJsonSchema[None] = Field(
+        default=None,
+        min_length=3,
+        max_length=120,
+        description=(
+            "Reference to the approval evidence. Omitted: the server records "
+            "EVID-LEG-<version, 3 digits>-<YYYYMMDD> (date in Europe/Berlin)."
+        ),
+    )
     expected_revision: int = Field(ge=1)
 
 

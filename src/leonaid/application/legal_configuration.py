@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from leonaid.application.errors import Conflict, ResourceNotFound
 from leonaid.application.policies import require_system_admin
@@ -17,6 +18,8 @@ from leonaid.domain.legal_configuration import (
     LegalConfigurationState,
     LegalConfigurationVersion,
 )
+
+BERLIN = ZoneInfo("Europe/Berlin")
 
 
 class LegalConfigurationRepository(Protocol):
@@ -54,6 +57,11 @@ class LegalConfigurationRepository(Protocol):
         request_id: str,
         occurred_at: datetime,
     ) -> LegalConfigurationState: ...
+
+
+def generated_evidence_id(version: int, occurred_at: datetime) -> str:
+    """The approval evidence id the server records when the client sends none."""
+    return f"EVID-LEG-{version:03d}-{occurred_at.astimezone(BERLIN):%Y%m%d}"
 
 
 class LegalConfigurationService:
@@ -128,15 +136,22 @@ class LegalConfigurationService:
         actor: IdentityPrincipal,
         *,
         version_id: UUID,
-        evidence_id: str,
+        evidence_id: str | None,
         expected_revision: int,
         request_id: str,
     ) -> LegalConfigurationState:
+        """Approve the open draft.
+
+        Any system admin may approve, including the draft's author (owner
+        decision 2026-12-28, ADR-0018); the audit events name the actor of
+        each step. Without an evidence id the server records
+        `EVID-LEG-<version>-<YYYYMMDD>`.
+        """
         require_system_admin(actor)
-        if EVIDENCE_ID.fullmatch(evidence_id) is None:
+        if evidence_id is not None and EVIDENCE_ID.fullmatch(evidence_id) is None:
             raise Conflict(
                 "legal_approval_evidence_invalid",
-                "Die Evidence-ID der Vier-Augen-Freigabe ist ungültig.",
+                "Die Evidence-ID der Freigabe ist ungültig.",
             )
         state = await self._repository.state()
         if state.draft is None or state.draft.id != version_id:
@@ -144,18 +159,15 @@ class LegalConfigurationService:
                 "legal_configuration_draft_not_found",
                 "Der freizugebende Entwurf ist nicht mehr aktuell.",
             )
-        if state.draft.created_by_user_id == actor.account.id:
-            raise Conflict(
-                "legal_configuration_four_eyes_required",
-                "Der Ersteller kann den eigenen Entwurf nicht freigeben.",
-            )
+        occurred_at = datetime.now(timezone.utc)
         return await self._repository.approve(
             version_id=version_id,
             actor_user_id=actor.account.id,
-            evidence_id=evidence_id,
+            evidence_id=evidence_id
+            or generated_evidence_id(state.draft.version, occurred_at),
             expected_revision=expected_revision,
             request_id=request_id,
-            occurred_at=datetime.now(timezone.utc),
+            occurred_at=occurred_at,
         )
 
     async def activate(
@@ -176,7 +188,7 @@ class LegalConfigurationService:
         if state.draft_approval is None:
             raise Conflict(
                 "legal_configuration_approval_required",
-                "Eine zweite System-Administration muss den Entwurf freigeben.",
+                "Der Entwurf muss vor der Aktivierung geprüft und freigegeben werden.",
             )
         # Only a scope LeonAid cannot serve blocks; missing legal parts are
         # warnings in the draft (activation_warnings, E-060).

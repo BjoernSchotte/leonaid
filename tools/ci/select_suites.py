@@ -313,7 +313,7 @@ REQUIRED_PROOFS: dict[str, tuple[str, ...]] = {
         "infra/proxy/**",
         "tools/typst/render_golden.sh",
     ),
-    # Privacy erasure/suppression and the four-eyes legal activation: no
+    # Privacy erasure/suppression and the legal approval/activation: no
     # other proof covers these server rules (rv-177 H1, M2).
     "privacy": (
         "tools/privacy/**",
@@ -1065,7 +1065,7 @@ E2E_NEUTRAL: dict[str, str] = {
     "documents, including their browser coverage",
     "leonaid.adapters.postgres.documents": "document proofs run in Integration / "
     "documents, including their browser coverage",
-    # Erasure, suppression and the four-eyes activation: browser-free
+    # Erasure, suppression and the legal activation: browser-free
     # contracts in Integration / privacy, the admin UI in web vitest (#177).
     # The other privacy modules reach leaves through their importers.
     "leonaid.application.legal_configuration": "privacy and legal contracts run in Integration / privacy",
