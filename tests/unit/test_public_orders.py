@@ -62,7 +62,6 @@ def public_order() -> PublicOrderDraft:
         ),
         message=" Bitte am Empfang abgeben. ",
         privacy_acknowledged=True,
-        binding_order_confirmed=True,
         privacy_notice_version=PRIVACY_NOTICE_VERSION,
     )
 
@@ -164,10 +163,6 @@ def test_request_hash_changes_with_driver_note_only_when_present() -> None:
     (
         ({"privacy_acknowledged": False}, "public_order_privacy_required"),
         (
-            {"binding_order_confirmed": False},
-            "public_order_confirmation_required",
-        ),
-        (
             {"privacy_notice_version": "INVALID VERSION"},
             "public_order_privacy_notice_version_invalid",
         ),
@@ -185,7 +180,7 @@ def test_request_hash_changes_with_driver_note_only_when_present() -> None:
         ),
     ),
 )
-def test_public_order_requires_current_notices_confirmation_and_quote(
+def test_public_order_requires_current_notices_and_quote(
     changes: dict[str, object],
     code: str,
 ) -> None:
@@ -387,3 +382,16 @@ def test_public_order_refuses_a_lone_surrogate_in_party_fields() -> None:
         )
 
     assert error.value.code == "public_order_family_name_invalid"
+
+
+def test_order_forms_from_before_the_checkbox_removal_are_still_accepted() -> None:
+    # Pages a browser still shows (and receipts of earlier orders) send the
+    # removed confirmation; the API accepts and ignores it.
+    from leonaid.entrypoints.fastapi.schemas import CreatePublicOrderRequest
+
+    fields = CreatePublicOrderRequest.model_json_schema()["properties"]
+    assert fields["bindingOrderConfirmed"].get("deprecated") is True
+    assert (
+        "bindingOrderConfirmed"
+        not in CreatePublicOrderRequest.model_json_schema().get("required", [])
+    )

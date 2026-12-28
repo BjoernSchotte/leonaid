@@ -125,9 +125,6 @@ export const server = {
       privacyAcknowledged: z.boolean().refine(Boolean, {
         message: "Bitte bestätigen Sie den Datenschutzhinweis.",
       }),
-      bindingOrderConfirmed: z.boolean().refine(Boolean, {
-        message: "Bitte bestätigen Sie die verbindliche Bestellung.",
-      }),
       // Optional consents; only sent when the form offers them (E-068).
       newsletterConsent: z.boolean().optional(),
       photoConsent: z.boolean().optional(),
@@ -242,7 +239,6 @@ export const server = {
               ? { donationAmountMinor: donation.minor }
               : {}),
             privacyAcknowledged: input.privacyAcknowledged,
-            bindingOrderConfirmed: input.bindingOrderConfirmed,
             ...(input.newsletterConsent ? { newsletterConsent: true } : {}),
             ...(input.photoConsent ? { photoConsent: true } : {}),
             privacyNoticeVersion: input.privacyNoticeVersion,

@@ -2620,7 +2620,6 @@ def public_order_draft(body: CreatePublicOrderRequest) -> PublicOrderDraft:
         ),
         message=body.message,
         privacy_acknowledged=body.privacy_acknowledged,
-        binding_order_confirmed=body.binding_order_confirmed,
         privacy_notice_version=body.privacy_notice_version,
         website=body.website,
         donation_amount_minor=body.donation_amount_minor,

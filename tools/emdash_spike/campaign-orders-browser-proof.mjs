@@ -13,7 +13,7 @@ import {
 
 async function checkConsents(page, form, label) {
   try {
-    for (const name of ["privacyAcknowledged", "bindingOrderConfirmed"]) {
+    for (const name of ["privacyAcknowledged"]) {
       const checkbox = form.locator(`[name="${name}"]`);
       // Position each control independently on the long, smoothly scrolled
       // page. The consent itself still requires an ordinary hit-tested click.

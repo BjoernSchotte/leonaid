@@ -105,7 +105,6 @@ try {
             deliveryContactName: "Test Warenannahme",
             billingSameAsDelivery: "true",
             privacyAcknowledged: "true",
-            bindingOrderConfirmed: "true",
           }))
             data.set(name, value);
           const result = await fetch(form.action, {

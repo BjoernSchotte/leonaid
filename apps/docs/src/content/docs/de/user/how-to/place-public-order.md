@@ -33,9 +33,9 @@ spricht Bestellende mit „Sie“ an.
    freiwillig. Die Spende gehört nicht zum Bestellwert: Sie steht in einer
    eigenen Zeile **Spende** darunter. Das Formular nennt den Empfänger der
    Spende.
-7. Bestätige unter **Datenschutz** die Hinweise zur Datenverarbeitung und **Ich bestelle
-   die gewählte Menge verbindlich.** Sende das Formular über den angezeigten
-   Bestellbutton.
+7. Bestätige unter **Datenschutz** die Hinweise zur Datenverarbeitung. Sende
+   das Formular über den angezeigten Bestellbutton; mit diesem Klick bestellst
+   du verbindlich.
 
 Fehlt eine Angabe, erscheint über dem Formular eine Liste **Bitte prüfen Sie …**
 mit einem Link zu jedem betroffenen Feld. Die Eingaben bleiben erhalten.

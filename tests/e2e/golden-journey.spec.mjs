@@ -153,7 +153,6 @@ async function submitPublicOrder(page, identity) {
   await form.locator('input[name="deliveryPostalCode"]').fill("86150");
   await form.locator('input[name="deliveryCity"]').fill("Augsburg");
   await form.locator('input[name="privacyAcknowledged"]').check();
-  await form.locator('input[name="bindingOrderConfirmed"]').check();
   await form.locator('button[type="submit"]').click();
   const success = form.locator("xpath=..").locator("[data-order-success]");
   const failure = form.locator("[data-form-message]");

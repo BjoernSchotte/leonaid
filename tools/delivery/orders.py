@@ -124,7 +124,6 @@ async def prove_orders(pool: asyncpg.Pool, action_id: UUID, admin_id: UUID) -> N
         (line,),
         None,
         True,
-        True,
         "test-v1",
         delivery_window_id=window.id,
         delivery_contact=contact,

@@ -29,12 +29,6 @@
     const previewQuantity = form.querySelector<HTMLElement>(
       "[data-order-preview-quantity]",
     );
-    const summaryTotal = form.querySelector<HTMLElement>(
-      "[data-order-summary-total]",
-    );
-    const summaryQuantity = form.querySelector<HTMLElement>(
-      "[data-order-summary-quantity]",
-    );
     const submitButton = form.querySelector<HTMLButtonElement>(
       "[data-order-submit]",
     );
@@ -236,9 +230,7 @@
             : "Bitte wählen Sie mindestens eine Box.",
         );
       if (previewTotal) previewTotal.textContent = total;
-      if (summaryTotal) summaryTotal.textContent = total;
       if (previewQuantity) previewQuantity.textContent = summary;
-      if (summaryQuantity) summaryQuantity.textContent = summary;
       for (const input of quantityInputs) {
         const value = Number(input.value || "0");
         for (const button of form.querySelectorAll<HTMLButtonElement>(

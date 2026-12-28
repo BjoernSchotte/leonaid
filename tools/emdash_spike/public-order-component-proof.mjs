@@ -94,7 +94,6 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
           element.scrollIntoView({ behavior: "instant", block: "center" }),
         );
       await form.locator('[name="privacyAcknowledged"]').check();
-      await form.locator('[name="bindingOrderConfirmed"]').check();
       assert.equal(
         await form.evaluate((element) => element.checkValidity()),
         true,
@@ -160,10 +159,6 @@ for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
         undefined,
       );
       if (!javaScriptEnabled) {
-        assert.equal(
-          await form.locator('[name="bindingOrderConfirmed"]').isChecked(),
-          false,
-        );
         assert.equal(
           await form.locator('[name="privacyAcknowledged"]').isChecked(),
           false,

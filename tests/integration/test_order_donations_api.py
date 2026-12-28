@@ -701,7 +701,6 @@ class Proof:
             ),
             message=None,
             privacy_acknowledged=True,
-            binding_order_confirmed=True,
             privacy_notice_version="order-donation-v1",
             donation_amount_minor=donation,
         )

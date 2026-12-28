@@ -664,7 +664,6 @@ class AsyncpgPublicOrderRepository(PublicOrderRepository):
                     "activityRecipientIds": [str(item) for item in recipient_ids],
                     "privacyNoticeVersion": draft.privacy_notice_version,
                     "privacyAcknowledged": draft.privacy_acknowledged,
-                    "bindingOrderConfirmed": draft.binding_order_confirmed,
                 },
                 separators=(",", ":"),
             ),

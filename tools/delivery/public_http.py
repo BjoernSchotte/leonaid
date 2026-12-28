@@ -168,7 +168,6 @@ async def prove_public_http(
             }
         ],
         "privacyAcknowledged": True,
-        "bindingOrderConfirmed": True,
         "privacyNoticeVersion": "krapfentaxi-privacy-v1",
     }
     path = f"/api/v1/public/actions/{alias}/orders"
