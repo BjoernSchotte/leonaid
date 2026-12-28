@@ -290,6 +290,31 @@
   font-size: var(--fs-sm);
 }
 
+/* Sortable column headers: the whole label is the button. */
+.acq-admin-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+
+.acq-admin-sort:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.acq-admin-table-wrap thead th[aria-sort] {
+  color: var(--text);
+}
+
 .acq-admin-table-wrap tbody th,
 .acq-admin-table-wrap tbody td:last-child {
   display: grid;

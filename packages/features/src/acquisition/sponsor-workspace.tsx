@@ -34,6 +34,7 @@ import {
   Field,
   Icon,
   Input,
+  Select,
   StatusIcon,
   StatusMessage,
   isTypingTarget,
@@ -76,6 +77,12 @@ import {
   type AssignmentStatus,
 } from "./pwa-common";
 import { PWA_BASE } from "@leonaid/ui/base-paths";
+import {
+  formatSponsorSort,
+  parseSponsorSort,
+  sortSponsors,
+  type SponsorSort,
+} from "./sponsor-sort";
 
 interface SponsorWorkspaceProps {
   readonly client: LeonAidApiClient;
@@ -110,11 +117,26 @@ function sponsorError(error: unknown) {
   return "Der Sponsor konnte gerade nicht verarbeitet werden. Prüfe deine Verbindung und versuche es erneut.";
 }
 
-function listHref(actionId: string, status?: AssignmentStatus | null) {
+function listHref(
+  actionId: string,
+  status?: AssignmentStatus | null,
+  sort?: SponsorSort,
+) {
   const query = new URLSearchParams({ action: actionId });
   if (status) query.set("status", status);
+  const order = sort ? formatSponsorSort(sort) : null;
+  if (order) query.set("sort", order);
   return `${PWA_BASE}sponsors?${query.toString()}`;
 }
+
+// The orders an acquirer picks on the phone; a value is "key-direction".
+const SORT_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "due-asc", label: "Fälligkeit" },
+  { value: "name-asc", label: "Name A–Z" },
+  { value: "name-desc", label: "Name Z–A" },
+  { value: "place-asc", label: "Ort (PLZ)" },
+  { value: "status-asc", label: "Status" },
+];
 
 /* ---------- Sponsor list ---------- */
 
@@ -122,11 +144,13 @@ function SponsorList({
   actionId,
   identity,
   items,
+  sort,
   status,
 }: {
   readonly actionId: string;
   readonly identity: CurrentIdentityResponse;
   readonly items: ReadonlyArray<AcquisitionActivityWorkItemResponse>;
+  readonly sort: SponsorSort;
   readonly status: AssignmentStatus | null;
 }) {
   const [query, setQuery] = useState("");
@@ -135,7 +159,7 @@ function SponsorList({
     (item) => otherAcquirers(item, identity.userId).length > 0,
   );
   const normalized = query.trim().toLocaleLowerCase("de-DE");
-  const rows = (scope === "shared" ? shared : items)
+  const filtered = (scope === "shared" ? shared : items)
     .filter((item) => !status || item.status === status)
     .filter(
       (item) =>
@@ -146,8 +170,13 @@ function SponsorList({
           .toLocaleLowerCase("de-DE")
           .includes(normalized),
     );
+  const rows = sortSponsors(filtered, sort);
   const setStatus = (next: AssignmentStatus | null) =>
-    navigateInPage(listHref(actionId, next), { replace: true });
+    navigateInPage(listHref(actionId, next, sort), { replace: true });
+  const setSort = (value: string) =>
+    navigateInPage(listHref(actionId, status, parseSponsorSort(value)), {
+      replace: true,
+    });
 
   return (
     <>
@@ -206,6 +235,20 @@ function SponsorList({
           Gemeinsam betreut ({shared.length})
         </button>
       </div>
+      <Field label="Sortieren nach">
+        <Select
+          data-testid="sponsor-sort"
+          id="sponsor-sort"
+          onChange={(event) => setSort(event.target.value)}
+          value={`${sort.key}-${sort.direction}`}
+        >
+          {SORT_CHOICES.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
       <p aria-live="polite" className="sr-only">
         {rows.length} {rows.length === 1 ? "Sponsor" : "Sponsoren"}
       </p>
@@ -1168,6 +1211,14 @@ export function SponsorWorkspace({ client, identity }: SponsorWorkspaceProps) {
   const assignmentId = query.get("assignment");
   const requestedStatus = query.get("status");
   const status = isAssignmentStatus(requestedStatus) ? requestedStatus : null;
+  // Only the orders the phone offers; another value (an admin link) is the
+  // default, so the list and the choice never disagree.
+  const requestedSort = query.get("sort");
+  const sort = parseSponsorSort(
+    SORT_CHOICES.some((choice) => choice.value === requestedSort)
+      ? requestedSort
+      : null,
+  );
   const board = useSponsorBoard(client, actionId);
   const choice = (
     <ActionChoice
@@ -1252,6 +1303,7 @@ export function SponsorWorkspace({ client, identity }: SponsorWorkspaceProps) {
           actionId={actionId}
           identity={identity}
           items={board.data!.workItems}
+          sort={sort}
           status={status}
         />
       )}

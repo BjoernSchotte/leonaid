@@ -1,4 +1,12 @@
-import { ClockAlert, Contact, Search, Users } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  ClockAlert,
+  Contact,
+  Search,
+  Users,
+} from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,6 +24,14 @@ import {
   useActionInUrl,
 } from "../action-admin/action-location";
 import { AssignmentDetail, assignmentStatusLabels } from "./assignment-detail";
+import {
+  formatSponsorSort,
+  parseSponsorSort,
+  sortSponsors,
+  toggleSponsorSort,
+  type SponsorSort,
+  type SponsorSortKey,
+} from "./sponsor-sort";
 
 type AssignmentFilter =
   | "all"
@@ -43,6 +59,55 @@ const statusLabels = assignmentStatusLabels;
 
 const ASSIGNMENT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A column header that sorts the table: a button inside the th, with
+ * aria-sort on the active column (WAI-ARIA sortable table pattern).
+ */
+function SortableHeader({
+  column,
+  label,
+  onSort,
+  sort,
+}: {
+  readonly column: SponsorSortKey;
+  readonly label: string;
+  readonly onSort: (column: SponsorSortKey) => void;
+  readonly sort: SponsorSort;
+}) {
+  const active = sort.key === column;
+  return (
+    <th
+      aria-sort={
+        active
+          ? sort.direction === "asc"
+            ? "ascending"
+            : "descending"
+          : undefined
+      }
+      scope="col"
+    >
+      <button
+        className="acq-admin-sort"
+        data-testid={`acquisition-admin-sort-${column}`}
+        onClick={() => onSort(column)}
+        type="button"
+      >
+        {label}
+        <Icon
+          icon={
+            active
+              ? sort.direction === "asc"
+                ? ArrowUp
+                : ArrowDown
+              : ArrowUpDown
+          }
+          size={14}
+        />
+      </button>
+    </th>
+  );
+}
 
 /** The assignment a link asks to open (`?open=<id>`, e.g. a search hit). */
 function requestedAssignment(): string | null {
@@ -138,6 +203,22 @@ export function AcquisitionAdminPage({
     else url.searchParams.set("status", value);
     window.history.replaceState({}, "", `${url.pathname}${url.search}`);
   };
+  const [sort, setSort] = useState<SponsorSort>(() =>
+    parseSponsorSort(query.get("sort")),
+  );
+  const chooseSort = (key: SponsorSortKey) => {
+    const next = toggleSponsorSort(sort, key);
+    setSort(next);
+    const url = new URL(window.location.href);
+    const value = formatSponsorSort(next);
+    if (value) url.searchParams.set("sort", value);
+    else url.searchParams.delete("sort");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  };
   const [search, setSearch] = useState("");
   const board = useQuery({
     enabled: Boolean(actionId),
@@ -149,7 +230,7 @@ export function AcquisitionAdminPage({
     queryKey: ["acquisition-admin-board", actionId],
   });
   const normalizedSearch = search.trim().toLocaleLowerCase("de-DE");
-  const visible =
+  const filtered =
     board.data?.workItems.filter((item) => {
       if (filter !== "all" && item.status !== filter) return false;
       if (!normalizedSearch) return true;
@@ -164,6 +245,7 @@ export function AcquisitionAdminPage({
           value?.toLocaleLowerCase("de-DE").includes(normalizedSearch),
         );
     }) ?? [];
+  const visible = sortSponsors(filtered, sort);
   const openItem = openId
     ? (board.data?.workItems.find((item) => item.assignmentId === openId) ??
       null)
@@ -329,10 +411,30 @@ export function AcquisitionAdminPage({
                 </caption>
                 <thead>
                   <tr>
-                    <th scope="col">Sponsor</th>
-                    <th scope="col">Akquisiteure</th>
-                    <th scope="col">Status</th>
-                    <th scope="col">Nächster Schritt</th>
+                    <SortableHeader
+                      column="name"
+                      label="Sponsor"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
+                    <SortableHeader
+                      column="acquirer"
+                      label="Akquisiteure"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
+                    <SortableHeader
+                      column="status"
+                      label="Status"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
+                    <SortableHeader
+                      column="due"
+                      label="Nächster Schritt"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
                   </tr>
                 </thead>
                 <tbody>
