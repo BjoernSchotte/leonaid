@@ -344,23 +344,26 @@ test("a push shows a notification, and a tap opens its page", async ({
 
   // A push the worker cannot read still shows a notification, and one
   // with a path outside the app leads to the app's start.
+  // Each push is awaited for its notification: two pushes sent back to back
+  // through DevTools may reach a worker that is still busy with the first.
+  const newsAndFeed = async () =>
+    (await shownNotifications(page))
+      .filter((item) => ["leonaid-news", "leonaid-feed"].includes(item.tag))
+      .map((item) => [item.tag, item.body, item.data.path])
+      .sort();
   await deliverPush(session, registrationId, "not json");
+  await expect
+    .poll(newsAndFeed)
+    .toEqual([["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"]]);
   await deliverPush(session, registrationId, {
     count: 1,
     kind: "feed",
     path: "https://attacker.example/",
   });
-  await expect
-    .poll(async () =>
-      (await shownNotifications(page))
-        .filter((item) => ["leonaid-news", "leonaid-feed"].includes(item.tag))
-        .map((item) => [item.tag, item.body, item.data.path])
-        .sort(),
-    )
-    .toEqual([
-      ["leonaid-feed", "Es gibt eine neue Bestellung unter „Neues“.", "/app/"],
-      ["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"],
-    ]);
+  await expect.poll(newsAndFeed).toEqual([
+    ["leonaid-feed", "Es gibt eine neue Bestellung unter „Neues“.", "/app/"],
+    ["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"],
+  ]);
 
   // The tap on the follow-up notification: the worker gets the browser's
   // own event for the shown notification; the open app moves to the page.
