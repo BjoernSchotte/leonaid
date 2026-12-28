@@ -612,7 +612,7 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
     club, body = club_logo().logo, body_logo().logo
     logos = await connection.fetch(
         """
-        SELECT sha256, media_type, width, height, size_bytes, uploaded_by,
+        SELECT sha256, media_type, width, height, size_bytes, uploaded_by_user_id,
                (
                    SELECT count(*) FROM audit_event
                    WHERE event_type = 'document_logo_uploaded'
@@ -639,7 +639,9 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
     ):
         raise ContractFailure(f"The logo registry is wrong: {logos}")
     # Uploaded twice each, registered and audited once.
-    if any(row["uploaded_by"] != KLARA_ID or row["uploads"] != 1 for row in logos):
+    if any(
+        row["uploaded_by_user_id"] != KLARA_ID or row["uploads"] != 1 for row in logos
+    ):
         raise ContractFailure("A logo upload was not audited exactly once")
     version_logos = await connection.fetch(
         """
