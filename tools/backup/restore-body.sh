@@ -33,7 +33,14 @@ fail() {
 case "$restore_scope" in full|cms) ;; *) fail "unknown restore scope" ;; esac
 if [ "$restore_scope" = cms ]; then
   [ "$topology" = emdash ] || fail "CMS-only restore requires EmDash topology"
-  [ -n "${LEONAID_RESTORE_CMS_IMAGE:-}" ] || fail "CMS-only restore requires an explicit verified CMS image"
+fi
+# The CMS recovery operator runs from the verified campaign-site image
+# (infra/backup/cms-operators.yml): a production checkout has no node_modules
+# and no upstream Node image (with its bundled npm) is ever started.
+if [ "$topology" = emdash ]; then
+  [ -n "${LEONAID_RESTORE_CMS_IMAGE:-}" ] || fail "EmDash restore requires an explicit verified CMS image"
+fi
+if [ "$restore_scope" = cms ]; then
   [ "${LEONAID_RESTORE_RESUME:-false}" = false ] || fail "CMS-only restore cannot resume"
 fi
 stage=$(mktemp -d)
@@ -128,6 +135,15 @@ compose() {
       "$@"
   fi
 }
+
+if [ "$topology" = emdash ]; then
+  # Resolve the image once to its immutable ID before the first Compose call
+  # and before any target volume exists.
+  LEONAID_RESTORE_CMS_OPERATOR_IMAGE=$(/bin/sh "$root/tools/backup/verify-cms-image.sh" "$root" \
+    "$LEONAID_RESTORE_CMS_IMAGE")
+  export LEONAID_RESTORE_CMS_OPERATOR_IMAGE
+  echo "restore: explicit CMS image identity verified before target volume creation; activation remains closed"
+fi
 
 state_file="${LEONAID_RESTORE_STATE_FILE:-$env_file.restore-state.json}"
 resume=${LEONAID_RESTORE_RESUME:-false}
@@ -296,15 +312,6 @@ if [ -n "${LEONAID_RESTORE_EXPECTED_MANIFEST:-}" ]; then
     fail "Restic backup does not match the confirmed manifest"
 fi
 
-if [ "$topology" = emdash ] && [ -n "${LEONAID_RESTORE_CMS_IMAGE:-}" ]; then
-  LEONAID_RESTORE_CMS_OPERATOR_IMAGE=$(/bin/sh "$root/tools/backup/verify-cms-image.sh" "$root" \
-    "$LEONAID_RESTORE_CMS_IMAGE")
-  # The recovery operator runs from the verified image's own copy.
-  LEONAID_RESTORE_CMS_OPERATOR_ROOT=/app/recovery
-  export LEONAID_RESTORE_CMS_OPERATOR_IMAGE LEONAID_RESTORE_CMS_OPERATOR_ROOT
-  echo "restore: explicit CMS image identity verified before target volume creation; activation remains closed"
-fi
-
 restore_volumes="rustfs-data"
 if [ "$restore_scope" = full ]; then restore_volumes="twenty-server-data rustfs-data"; fi
 for volume in $restore_volumes; do
@@ -375,9 +382,7 @@ if [ "$topology" = emdash ]; then
     --exit-on-error --single-transaction --no-owner --no-privileges \
     <"$backup_root/emdash.dump"
   compose run --rm --no-deps cms-recovery-operator verify
-  if [ -n "${LEONAID_RESTORE_CMS_IMAGE:-}" ]; then
-    compose run --rm --no-deps cms-recovery-operator verify-application
-  fi
+  compose run --rm --no-deps cms-recovery-operator verify-application
 fi
 
 if [ "$restore_scope" = full ]; then

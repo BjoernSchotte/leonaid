@@ -20,8 +20,7 @@
     "prometheus",
     "alertmanager",
     "restic",
-    "alpine",
-    "node"
+    "alpine"
   ],
   "excluded": {
     "twenty-upgrade-source": {
@@ -51,6 +50,10 @@
     "bun": {
       "kind": "base-image",
       "reason": "Build stage and base of the frontend images; every shipped layer is scanned through the leonaid-* images."
+    },
+    "node": {
+      "kind": "base-image",
+      "reason": "Runtime base of leonaid-web, leonaid-pwa, leonaid-public and leonaid-campaign-site, which drop the bundled npm; every shipped layer is scanned through those images. The CMS recovery operator runs from the verified campaign-site image; the raw image runs only repository tooling and the EmDash spike proofs."
     },
     "typst": {
       "kind": "base-image",
