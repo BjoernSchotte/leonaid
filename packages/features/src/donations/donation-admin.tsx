@@ -46,6 +46,7 @@ import {
   INVOICE_DISPATCHES,
   invoiceDispatchLabels,
 } from "../invoices/invoice-model";
+import { ExportMenu } from "../shared/export-menu";
 import { DonationDetail, type DonationCommand } from "./donation-detail";
 import {
   CreateDonationDialog,
@@ -532,24 +533,35 @@ function DonationList({
         emptyIcon={HandHeart}
         entityLabel={{ one: "Spende", many: "Spenden" }}
         getId={getId}
-        headerExtra={
-          totals ? (
-            <>
-              <span
-                className="inv-open num"
-                data-testid="donation-received-total"
-              >
-                Eingegangen: {totals.received}
-              </span>
-              <span
-                className="inv-open num"
-                data-testid="donation-pledged-open-total"
-              >
-                Zugesagt, noch offen: {totals.pledgedOpen}
-              </span>
-            </>
-          ) : undefined
-        }
+        headerExtra={(shown) => (
+          <>
+            {totals ? (
+              <>
+                <span
+                  className="inv-open num"
+                  data-testid="donation-received-total"
+                >
+                  Eingegangen: {totals.received}
+                </span>
+                <span
+                  className="inv-open num"
+                  data-testid="donation-pledged-open-total"
+                >
+                  Zugesagt, noch offen: {totals.pledgedOpen}
+                </span>
+              </>
+            ) : null}
+            {status === "ready" ? (
+              <ExportMenu<DonationRow>
+                actionId={actionId}
+                client={client}
+                getId={getId}
+                list="donations"
+                rows={shown}
+              />
+            ) : null}
+          </>
+        )}
         id="donations"
         onCreate={mayCreate ? openCreate : undefined}
         onRetry={onRetry}

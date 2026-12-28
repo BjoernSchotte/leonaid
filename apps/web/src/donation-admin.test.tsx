@@ -283,6 +283,12 @@ function fakeClient(list: DonationListResponse) {
     ),
     sendDonationReceipt: vi.fn(async () => receiptMail("queued")),
     downloadGeneratedDocument: vi.fn(async () => new Blob()),
+    exportActionList: vi.fn(
+      async () =>
+        new File(["x"], "spenden-krapfentaxi-2026-2026-10-10.xlsx", {
+          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        }),
+    ),
   };
 }
 
@@ -1755,5 +1761,118 @@ describe("documents ledger with donation pledges", () => {
         name: "Zuwendungsbestätigung ZB26-0001 · Optik Wagner herunterladen",
       }),
     ).toBeTruthy();
+  });
+});
+
+describe("list export", () => {
+  function exportButton() {
+    return screen.getByTestId("export-donations") as HTMLButtonElement;
+  }
+
+  it("sends the shown rows in display order, grouping included", async () => {
+    const client = await renderPage({ view: "all" });
+    const created = vi.fn(() => "blob:export");
+    const revoked = vi.fn();
+    Object.assign(URL, { createObjectURL: created, revokeObjectURL: revoked });
+    const downloads: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      downloads.push(this.download);
+    });
+    // "Alle" groups by status: open, paid, cancelled.
+    expect(exportButton().title).toBe("3 Zeilen exportieren");
+    fireEvent.click(exportButton());
+    fireEvent.click(await screen.findByRole("option", { name: /CSV/ }));
+    await waitFor(() =>
+      expect(client.exportActionList).toHaveBeenCalledWith(actionId, {
+        list: "donations",
+        format: "csv",
+        ids: ["d-open", "d-paid", "d-cancelled"],
+      }),
+    );
+    await waitFor(() =>
+      expect(downloads).toEqual(["spenden-krapfentaxi-2026-2026-10-10.xlsx"]),
+    );
+    expect(created).toHaveBeenCalledTimes(1);
+
+    // The search narrows the export to the rows still shown.
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "café" },
+    });
+    await waitFor(() =>
+      expect(exportButton().title).toBe("1 Zeile exportieren"),
+    );
+    await waitFor(() => expect(exportButton().disabled).toBe(false));
+    fireEvent.click(exportButton());
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Excel \(XLSX\)/ }),
+    );
+    await waitFor(() =>
+      expect(client.exportActionList).toHaveBeenLastCalledWith(actionId, {
+        list: "donations",
+        format: "xlsx",
+        ids: ["d-paid"],
+      }),
+    );
+  });
+
+  it("follows the chosen sort and view", async () => {
+    const client = await renderPage({
+      list: {
+        items: [
+          donation("d-small", "SP26-0005", { pledgedMinor: 1_000 }),
+          donation("d-large", "SP26-0006", { pledgedMinor: 9_000 }),
+          donation("d-middle", "SP26-0007", { pledgedMinor: 5_000 }),
+          paid,
+        ],
+      },
+    });
+    Object.assign(URL, {
+      createObjectURL: vi.fn(() => "blob:export"),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    // View "Offen", sorted by number (newest number first).
+    fireEvent.click(exportButton());
+    fireEvent.click(await screen.findByRole("option", { name: /CSV/ }));
+    await waitFor(() =>
+      expect(client.exportActionList).toHaveBeenCalledWith(actionId, {
+        list: "donations",
+        format: "csv",
+        ids: ["d-middle", "d-large", "d-small"],
+      }),
+    );
+  });
+
+  it("is disabled while the list shows no row", async () => {
+    const client = await renderPage({ view: "all" });
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "niemand" },
+    });
+    await waitFor(() => expect(exportButton().disabled).toBe(true));
+    expect(exportButton().title).toBe("Keine Zeilen zum Exportieren");
+    fireEvent.click(exportButton());
+    expect(screen.queryByRole("option", { name: /CSV/ })).toBeNull();
+    expect(client.exportActionList).not.toHaveBeenCalled();
+  });
+
+  it("names the server's refusal in a toast", async () => {
+    const client = await renderPage({ view: "all" });
+    client.exportActionList.mockRejectedValueOnce(
+      new ApiError(422, {
+        code: "export_rows_unknown",
+        message: "Mindestens eine Zeile gehört nicht zu dieser Liste.",
+        requestId: "req-export",
+      }),
+    );
+    fireEvent.click(exportButton());
+    fireEvent.click(await screen.findByRole("option", { name: /CSV/ }));
+    expect(
+      await screen.findByText(
+        /Mindestens eine Zeile gehört nicht zu dieser Liste/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText("Export fehlgeschlagen")).toBeTruthy();
   });
 });

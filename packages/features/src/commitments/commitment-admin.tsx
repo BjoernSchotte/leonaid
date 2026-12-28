@@ -5,6 +5,7 @@ import {
   useActionInUrl,
 } from "../action-admin/action-location";
 import { useContextCommands } from "../command-palette/store";
+import { ExportMenu } from "../shared/export-menu";
 import {
   DeliveryCompletion,
   deliveryDetailsMissing,
@@ -1356,7 +1357,7 @@ export function CommitmentAdminPage({
         emptyIcon={ShoppingBasket}
         entityLabel={{ one: "Bestellung", many: "Bestellungen" }}
         getId={getId}
-        headerExtra={
+        headerExtra={(shown) => (
           <>
             {commitments.data ? (
               <span
@@ -1413,8 +1414,17 @@ export function CommitmentAdminPage({
               </label>
             ) : null}
             <CampaignEditorLink actionId={actionId} identity={identity} />
+            {actionId && status === "ready" ? (
+              <ExportMenu<OrderRow>
+                actionId={actionId}
+                client={client}
+                getId={getId}
+                list="orders"
+                rows={shown}
+              />
+            ) : null}
           </>
-        }
+        )}
         id="orders"
         key={actionId}
         onOpen={(row) => {
