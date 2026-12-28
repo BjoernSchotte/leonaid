@@ -2212,6 +2212,21 @@
         "title": "Body_createMaterial",
         "type": "object"
       },
+      "Body_uploadLegalLogo": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "PNG or JPEG, at most 2 MiB and 4000 × 4000 px.",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_uploadLegalLogo",
+        "type": "object"
+      },
       "BuyerMailCompletionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -7925,6 +7940,52 @@
         "title": "DependencyStatusResponse",
         "type": "object"
       },
+      "DocumentLogoReference": {
+        "additionalProperties": false,
+        "description": "An uploaded logo, as the upload returned it (uploadLegalLogo).",
+        "properties": {
+          "height": {
+            "maximum": 4000.0,
+            "minimum": 1.0,
+            "title": "Height",
+            "type": "integer"
+          },
+          "mediaType": {
+            "enum": [
+              "image/png",
+              "image/jpeg"
+            ],
+            "title": "Mediatype",
+            "type": "string"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "maximum": 2097152.0,
+            "minimum": 1.0,
+            "title": "Sizebytes",
+            "type": "integer"
+          },
+          "width": {
+            "maximum": 4000.0,
+            "minimum": 1.0,
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sha256",
+          "mediaType",
+          "width",
+          "height",
+          "sizeBytes"
+        ],
+        "title": "DocumentLogoReference",
+        "type": "object"
+      },
       "DonationCancellationResponse": {
         "additionalProperties": false,
         "properties": {
@@ -11691,6 +11752,17 @@
             "title": "Legalname",
             "type": "string"
           },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentLogoReference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Logo des Vereins on invoices, cancellations, pledges and receipts. An uploaded logo (uploadLegalLogo). Null: no logo. Omitted by a client from before this field: the previous value is kept."
+          },
           "postalCode": {
             "maxLength": 20,
             "minLength": 2,
@@ -11739,6 +11811,16 @@
           "legalName": {
             "title": "Legalname",
             "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentLogoReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "postalCode": {
             "title": "Postalcode",
@@ -16882,6 +16964,17 @@
             "title": "Legalname",
             "type": "string"
           },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentLogoReference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Logo des Zuwendungsempfängers on pledges and receipts. An uploaded logo (uploadLegalLogo). Null: no logo. Omitted by a client from before this field: the previous value is kept."
+          },
           "machineNotifiedOn": {
             "anyOf": [
               {
@@ -17082,6 +17175,16 @@
           "legalName": {
             "title": "Legalname",
             "type": "string"
+          },
+          "logo": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocumentLogoReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "machineNotifiedOn": {
             "anyOf": [
@@ -34030,6 +34133,198 @@
           }
         },
         "summary": "Approve Legal Configuration Draft",
+        "tags": [
+          "legal-configuration"
+        ]
+      }
+    },
+    "/api/v1/admin/legal/logos": {
+      "post": {
+        "description": "Stores a logo for the legal configuration. It is printed only once a\ndraft names it and that version is approved and activated.",
+        "operationId": "uploadLegalLogo",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_uploadLegalLogo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentLogoReference"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Upload Legal Logo",
+        "tags": [
+          "legal-configuration"
+        ]
+      }
+    },
+    "/api/v1/admin/legal/logos/{sha256}": {
+      "get": {
+        "description": "The stored logo, for the preview in the legal configuration.",
+        "operationId": "getLegalLogo",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha256",
+            "required": true,
+            "schema": {
+              "title": "Sha256",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The stored logo file."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Get Legal Logo",
         "tags": [
           "legal-configuration"
         ]

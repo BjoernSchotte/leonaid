@@ -53,6 +53,7 @@ export type BindSiteEditionRequest = { readonly actionId: string; readonly atRoo
 export type BindableActionResponse = { readonly archiveSlug: string; readonly availability: "published" | "archive" | "inactive"; readonly campaignPage: boolean; readonly id: string; readonly name: string; readonly status: string; };
 export type Body_addMaterialVersion = { readonly expectedRevision: number; readonly file: Blob; readonly idempotencyKey: string; };
 export type Body_createMaterial = { readonly actionId?: string | null; readonly file: Blob; readonly idempotencyKey: string; readonly title: string; };
+export type Body_uploadLegalLogo = { readonly file: Blob; };
 export type BuyerMailCompletionResponse = { readonly confirmationDue: boolean; readonly reason: "no_email" | "switched_off" | "order_draft" | "order_cancelled" | "not_requested" | "not_sent" | "recipient_limit" | "delivery_failed" | "delivery_recorded" | "window_over" | "action_closed" | "scheduled" | "window_before_send_time" | null; };
 export type BuyerMailConfigurationRequest = { readonly deliveryDayMail: boolean; readonly deliveryDaySendTime: string; readonly expectedRevision: number; readonly internalOrderMails: boolean; readonly teamOrderCc?: Array<string> | null; readonly teamOrderTo?: Array<string> | null; };
 export type BuyerMailConfigurationResponse = { readonly actionId: string; readonly deliveryDayMail: boolean; readonly deliveryDaySendTime: string; readonly internalOrderMails: boolean; readonly revision: number; readonly teamOrderCc?: Array<string>; readonly teamOrderTo?: Array<string>; };
@@ -165,6 +166,7 @@ export type DeliveryWindowReopenResponse = { readonly reopenedCount: number; };
 export type DeliveryWindowRequest = { readonly deliveryOn: string; readonly endsAt: string; readonly fullyBooked?: boolean | null; readonly id?: string | null; readonly retired?: boolean; readonly startsAt: string; };
 export type DeliveryWindowResponse = { readonly deliveryOn: string; readonly endsAt: string; readonly fullyBooked: boolean; readonly id: string; readonly retired: boolean; readonly startsAt: string; };
 export type DependencyStatusResponse = { readonly details: Record<string, string | number | boolean>; readonly status: "ready" | "not-ready"; };
+export type DocumentLogoReference = { readonly height: number; readonly mediaType: "image/png" | "image/jpeg"; readonly sha256: string; readonly sizeBytes: number; readonly width: number; };
 export type DonationCancellationResponse = { readonly cancelledAt: string; readonly cancelledByDisplayName: string | null; readonly reason: string; };
 export type DonationDeliveryResponse = { readonly attempts: number; readonly canRetry: boolean; readonly donationId: string; readonly generatedDocumentId: string; readonly id: string; readonly lastErrorCode: string | null; readonly lastErrorDetail: string | null; readonly recipientEmail: string; readonly requestedAt: string; readonly sentAt: string | null; readonly status: "queued" | "sending" | "retrying" | "failed" | "sent"; readonly subject: string; };
 export type DonationDonorRequest = { readonly city: string; readonly countryCode?: string; readonly email?: string | null; readonly name: string; readonly partyKind?: "company" | "person" | null; readonly postalCode: string; readonly streetLine1: string; readonly twentyId?: string | null; };
@@ -231,8 +233,8 @@ export type LegalConfigurationApprovalResponse = { readonly approvedAt: string; 
 export type LegalConfigurationStateResponse = { readonly active: LegalConfigurationVersionResponse | null; readonly draft: LegalConfigurationVersionResponse | null; readonly draftApproval: LegalConfigurationApprovalResponse | null; readonly production: boolean; readonly revision: number; };
 export type LegalConfigurationValuesResponse = { readonly activationBlockers: Array<string>; readonly activationWarnings: Array<string>; readonly bankAccountHolder: string; readonly bic: string | null; readonly consentTextVersion: string; readonly donations: ReceivingBodyResponse | null; readonly eInvoiceDecision: "pending" | "not_required" | "required"; readonly eInvoiceEvidenceId: string | null; readonly iban: string; readonly imprintContentResponsibleAddress?: string | null; readonly imprintContentResponsibleName?: string | null; readonly imprintEmail?: string | null; readonly imprintPhone?: string | null; readonly imprintRegisterCourt?: string | null; readonly imprintRegisterNumber?: string | null; readonly imprintRepresentatives?: string | null; readonly imprintVatId?: string | null; readonly issuer: LegalIssuerResponse; readonly legalForm?: "registered_association" | "unregistered_association" | "ggmbh" | "gmbh" | "cooperative" | "foundation" | "other" | null; readonly memberPrivacyNoticeText?: string | null; readonly numberPrefix: string; readonly numberWidth: number; readonly paymentTermsDays: number; readonly privacyContactEmail: string; readonly privacyEvidenceId: string; readonly privacyPolicyText?: string | null; readonly publicOrderLegalBasis: string; readonly publicOrderNoticeText: string; readonly retention: LegalRetentionResponse; readonly taxEvidenceId: string; readonly taxNote: string; readonly taxRateBasisPoints: number; readonly taxTreatment: "standard_vat" | "small_business" | "tax_exempt"; };
 export type LegalConfigurationVersionResponse = { readonly createdAt: string; readonly createdByDisplayName: string; readonly createdByUserId: string; readonly id: string; readonly values: LegalConfigurationValuesResponse; readonly version: number; };
-export type LegalIssuerRequest = { readonly city: string; readonly countryCode?: string; readonly email: string; readonly legalName: string; readonly postalCode: string; readonly streetLine1: string; readonly taxIdentifier: string; };
-export type LegalIssuerResponse = { readonly city: string; readonly countryCode: string; readonly email: string; readonly legalName: string; readonly postalCode: string; readonly streetLine1: string; readonly taxIdentifier: string; };
+export type LegalIssuerRequest = { readonly city: string; readonly countryCode?: string; readonly email: string; readonly legalName: string; readonly logo?: DocumentLogoReference | null; readonly postalCode: string; readonly streetLine1: string; readonly taxIdentifier: string; };
+export type LegalIssuerResponse = { readonly city: string; readonly countryCode: string; readonly email: string; readonly legalName: string; readonly logo?: DocumentLogoReference | null; readonly postalCode: string; readonly streetLine1: string; readonly taxIdentifier: string; };
 export type LegalRetentionRequest = { readonly auditDays: number; readonly commitmentDays: number; readonly consentEvidenceDays: number; readonly contactDays: number; readonly invoiceDays: number; };
 export type LegalRetentionResponse = { readonly auditDays: number; readonly commitmentDays: number; readonly consentEvidenceDays: number; readonly contactDays: number; readonly invoiceDays: number; };
 export type ListMember = { readonly access: "viewer" | "editor"; readonly active: boolean; readonly displayName: string; readonly userId: string; };
@@ -332,8 +334,8 @@ export type PushSubscriptionResponse = { readonly id: string; };
 export type PushTestResponse = { readonly status: "queued"; };
 export type QuestionAggregate = { readonly answered: number | null; readonly counts: Array<AggregateCount>; readonly hidden: number | null; readonly invalid: number | null; readonly kind: "text" | "comment" | "date" | "number" | "radiogroup" | "dropdown" | "checkbox" | "rating" | "matrix"; readonly matrixRows: Array<MatrixRowAggregate>; readonly maximum: number | null; readonly mean: number | null; readonly minimum: number | null; readonly nps: number | null; readonly npsSegments?: NpsSegments | null; readonly questionId: string; readonly relevant: number | null; readonly suppressed?: boolean; readonly title: string; readonly unanswered: number | null; readonly withheldReason?: "unreleasedCondition" | null; };
 export type ReadinessResponse = { readonly checks: Record<string, DependencyStatusResponse>; readonly service: string; readonly status: "ready" | "not-ready"; };
-export type ReceivingBodyRequest = { readonly assessmentPeriodFrom?: number | null; readonly assessmentPeriodTo?: number | null; readonly bankAccountHolder: string; readonly bic?: string | null; readonly city: string; readonly countryCode?: string; readonly iban: string; readonly legalForm: "registered_association" | "unregistered_association" | "ggmbh" | "gmbh" | "cooperative" | "foundation" | "other"; readonly legalName: string; readonly machineNotifiedOn?: string | null; readonly noticeDate: string; readonly noticeKind: "freistellungsbescheid" | "koerperschaftsteuer_anlage" | "feststellung_60a"; readonly numberWidth: number; readonly pledgePrefix: string; readonly pledgeText: string; readonly postalCode: string; readonly purposes: string; readonly receiptLiabilityText: string; readonly receiptPrefix: string; readonly signatoryFunction: string; readonly signatoryName: string; readonly signing: "by_hand" | "machine"; readonly streetLine1: string; readonly taxNumber: string; readonly taxOffice: string; };
-export type ReceivingBodyResponse = { readonly assessmentPeriodFrom: number | null; readonly assessmentPeriodTo: number | null; readonly bankAccountHolder: string; readonly bic: string | null; readonly city: string; readonly countryCode: string; readonly iban: string; readonly legalForm: "registered_association" | "unregistered_association" | "ggmbh" | "gmbh" | "cooperative" | "foundation" | "other"; readonly legalName: string; readonly machineNotifiedOn: string | null; readonly noticeDate: string; readonly noticeKind: "freistellungsbescheid" | "koerperschaftsteuer_anlage" | "feststellung_60a"; readonly numberWidth: number; readonly pledgePrefix: string; readonly pledgeText: string; readonly postalCode: string; readonly purposes: string; readonly receiptLiabilityText: string; readonly receiptPrefix: string; readonly signatoryFunction: string; readonly signatoryName: string; readonly signing: "by_hand" | "machine"; readonly streetLine1: string; readonly taxNumber: string; readonly taxOffice: string; };
+export type ReceivingBodyRequest = { readonly assessmentPeriodFrom?: number | null; readonly assessmentPeriodTo?: number | null; readonly bankAccountHolder: string; readonly bic?: string | null; readonly city: string; readonly countryCode?: string; readonly iban: string; readonly legalForm: "registered_association" | "unregistered_association" | "ggmbh" | "gmbh" | "cooperative" | "foundation" | "other"; readonly legalName: string; readonly logo?: DocumentLogoReference | null; readonly machineNotifiedOn?: string | null; readonly noticeDate: string; readonly noticeKind: "freistellungsbescheid" | "koerperschaftsteuer_anlage" | "feststellung_60a"; readonly numberWidth: number; readonly pledgePrefix: string; readonly pledgeText: string; readonly postalCode: string; readonly purposes: string; readonly receiptLiabilityText: string; readonly receiptPrefix: string; readonly signatoryFunction: string; readonly signatoryName: string; readonly signing: "by_hand" | "machine"; readonly streetLine1: string; readonly taxNumber: string; readonly taxOffice: string; };
+export type ReceivingBodyResponse = { readonly assessmentPeriodFrom: number | null; readonly assessmentPeriodTo: number | null; readonly bankAccountHolder: string; readonly bic: string | null; readonly city: string; readonly countryCode: string; readonly iban: string; readonly legalForm: "registered_association" | "unregistered_association" | "ggmbh" | "gmbh" | "cooperative" | "foundation" | "other"; readonly legalName: string; readonly logo?: DocumentLogoReference | null; readonly machineNotifiedOn: string | null; readonly noticeDate: string; readonly noticeKind: "freistellungsbescheid" | "koerperschaftsteuer_anlage" | "feststellung_60a"; readonly numberWidth: number; readonly pledgePrefix: string; readonly pledgeText: string; readonly postalCode: string; readonly purposes: string; readonly receiptLiabilityText: string; readonly receiptPrefix: string; readonly signatoryFunction: string; readonly signatoryName: string; readonly signing: "by_hand" | "machine"; readonly streetLine1: string; readonly taxNumber: string; readonly taxOffice: string; };
 export type RecordAcquisitionActivityRequest = { readonly capturedAt?: string | null; readonly channel: "phone" | "email" | "in_person"; readonly dueOn?: string | null; readonly nextAction?: string | null; readonly note?: string | null; readonly outcome: "reached" | "no_answer" | "interested" | "follow_up" | "committed" | "declined"; readonly partyId: string; readonly partyKind: "company" | "person"; readonly revision: number; };
 export type RecordAcquisitionActivityResponse = { readonly activity: RecordedAcquisitionActivityResponse; readonly assignment: AcquisitionAssignmentResponse; readonly assignmentUpdated?: boolean; readonly replayed?: boolean; };
 export type RecordDonationPaymentRequest = { readonly amountMinor: number; readonly note?: string | null; readonly receivedOn: string; };
@@ -2133,6 +2135,34 @@ export class LeonAidApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       },
+      options,
+    );
+  }
+
+  async uploadLegalLogo(
+    body: Body_uploadLegalLogo,
+    options: RequestOptions = {},
+  ): Promise<DocumentLogoReference> {
+    const form = new FormData();
+    for (const [key, value] of Object.entries(body)) {
+      if (value !== undefined && value !== null) {
+        form.append(key, value instanceof Blob ? value : String(value));
+      }
+    }
+    return this.request<DocumentLogoReference>(
+      "/api/v1/admin/legal/logos",
+      { method: "POST", body: form },
+      options,
+    );
+  }
+
+  async getLegalLogo(
+    sha256: string,
+    options: RequestOptions = {},
+  ): Promise<Blob> {
+    return this.requestBlob(
+      `/api/v1/admin/legal/logos/${encodeURIComponent(String(sha256))}`,
+      { method: "GET", headers: { Accept: "image/png, image/jpeg" } },
       options,
     );
   }

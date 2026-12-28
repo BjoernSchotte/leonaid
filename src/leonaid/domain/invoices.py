@@ -16,7 +16,14 @@ from leonaid.domain.commitments import (
     Money,
 )
 from leonaid.domain.calendar import local_day
+from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.errors import DomainInvariantError
+from leonaid.domain.girocode import (
+    GiroCode,
+    epc_amount,
+    iban_checksum_valid,
+    parse_payload,
+)
 
 INVOICE_NUMBER = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,31}$")
 NUMBER_PREFIX = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,23}$")
@@ -83,6 +90,9 @@ class InvoiceIssuerSnapshot:
     country_code: str
     tax_identifier: str
     email: str
+    # The club's logo on the document; fixed with the snapshot, so a later
+    # logo never changes an issued document. None: no logo, as before.
+    logo: DocumentLogo | None = None
 
     def __post_init__(self) -> None:
         for field, code, label in (
@@ -116,8 +126,8 @@ class InvoiceIssuerSnapshot:
                 "Die E-Mail des Rechnungsausstellers ist ungültig.",
             )
 
-    def payload(self) -> dict[str, str]:
-        return {
+    def payload(self) -> dict[str, object]:
+        payload: dict[str, object] = {
             "legalName": self.legal_name,
             "streetLine1": self.street_line_1,
             "postalCode": self.postal_code,
@@ -126,6 +136,11 @@ class InvoiceIssuerSnapshot:
             "taxIdentifier": self.tax_identifier,
             "email": self.email,
         }
+        # Only with a logo: snapshots without one stay byte for byte as
+        # they were before logos existed.
+        if self.logo is not None:
+            payload["logo"] = self.logo.payload()
+        return payload
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> InvoiceIssuerSnapshot:
@@ -137,6 +152,7 @@ class InvoiceIssuerSnapshot:
             country_code=str(payload["countryCode"]),
             tax_identifier=str(payload["taxIdentifier"]),
             email=str(payload["email"]),
+            logo=DocumentLogo.optional_from_payload(payload.get("logo")),
         )
 
 
@@ -145,6 +161,9 @@ class InvoicePaymentDetailsSnapshot:
     account_holder: str
     iban: str
     bic: str | None
+    # The EPC069-12 payload of the invoice's GiroCode, frozen at issue time
+    # (only on an issued invoice; None on profiles and older invoices).
+    giro_code: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -171,13 +190,30 @@ class InvoicePaymentDetailsSnapshot:
                     "Die BIC besitzt kein gültiges Format.",
                 )
             object.__setattr__(self, "bic", normalized_bic)
+        if self.giro_code is not None:
+            try:
+                fields = parse_payload(self.giro_code)
+            except DomainInvariantError as error:
+                raise DomainInvariantError(
+                    "invoice_payment_girocode_invalid",
+                    "Der GiroCode der Rechnung ist ungültig.",
+                ) from error
+            if fields.iban != self.iban or (fields.bic or None) != self.bic:
+                raise DomainInvariantError(
+                    "invoice_payment_girocode_invalid",
+                    "Der GiroCode nennt ein anderes Konto als die Rechnung.",
+                )
 
     def payload(self) -> dict[str, str | None]:
-        return {
+        payload: dict[str, str | None] = {
             "accountHolder": self.account_holder,
             "iban": self.iban,
             "bic": self.bic,
         }
+        # Only with a GiroCode: older snapshots keep their exact form.
+        if self.giro_code is not None:
+            payload["giroCode"] = self.giro_code
+        return payload
 
     @classmethod
     def from_payload(
@@ -185,11 +221,38 @@ class InvoicePaymentDetailsSnapshot:
         payload: dict[str, object],
     ) -> InvoicePaymentDetailsSnapshot:
         bic = payload.get("bic")
+        giro_code = payload.get("giroCode")
         return cls(
             account_holder=str(payload["accountHolder"]),
             iban=str(payload["iban"]),
             bic=str(bic) if bic is not None else None,
+            giro_code=str(giro_code) if giro_code is not None else None,
         )
+
+    def with_giro_code(
+        self, *, amount: Money, payment_reference: str
+    ) -> InvoicePaymentDetailsSnapshot:
+        """The details of an issued invoice with its GiroCode.
+
+        Without one when no transfer can be asked for: a total of zero, a
+        currency other than euro, or an IBAN whose check digits fail (an
+        older configuration, saved before new drafts checked them).
+        """
+
+        if (
+            amount.amount_minor <= 0
+            or amount.currency != "EUR"
+            or not iban_checksum_valid(self.iban)
+        ):
+            return replace(self, giro_code=None)
+        code = GiroCode.for_invoice(
+            account_holder=self.account_holder,
+            iban=self.iban,
+            bic=self.bic,
+            amount=amount,
+            payment_reference=payment_reference,
+        )
+        return replace(self, giro_code=code.payload())
 
 
 @dataclass(frozen=True, slots=True)
@@ -423,6 +486,9 @@ class Invoice:
                 label="Zahlungsreferenz",
             ),
         )
+        require_matching_giro_code(
+            self.payment_details, self.gross, self.payment_reference
+        )
 
     def transition_to(self, target: InvoiceStatus) -> Invoice:
         if target is self.status:
@@ -504,7 +570,9 @@ class Invoice:
             service_on=service_on,
             due_on=issued_on + timedelta(days=profile.payment_terms_days),
             issuer=profile.issuer,
-            payment_details=payment_details,
+            payment_details=payment_details.with_giro_code(
+                amount=gross, payment_reference=number
+            ),
             recipient=commitment.invoice_recipient,
             lines=lines,
             tax_treatment=profile.tax_treatment,
@@ -514,6 +582,26 @@ class Invoice:
             gross=gross,
             payment_reference=number,
             approved_by_user_id=approved_by_user_id,
+        )
+
+
+def require_matching_giro_code(
+    details: InvoicePaymentDetailsSnapshot, gross: Money, payment_reference: str
+) -> None:
+    """The GiroCode asks for exactly the invoice's total under its payment
+    reference."""
+
+    if details.giro_code is None:
+        return
+    fields = parse_payload(details.giro_code)
+    if (
+        fields.amount != epc_amount(gross)
+        or fields.remittance != payment_reference[:140]
+    ):
+        raise DomainInvariantError(
+            "invoice_payment_girocode_invalid",
+            "Der GiroCode nennt einen anderen Betrag oder Verwendungszweck "
+            "als die Rechnung.",
         )
 
 

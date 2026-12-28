@@ -888,7 +888,7 @@ class Proof:
             SET status = 'available', filename = 'Spendenzusage.pdf',
                 storage_bucket = 'leonaid', object_key = $2,
                 storage_version_id = 'proof', size_bytes = 1200, sha256 = $3,
-                render_version = 'donation-pledge-v1+typst-0.13.1',
+                render_version = 'donation-pledge-v2+typst-0.13.1',
                 available_at = CURRENT_TIMESTAMP
             WHERE id = $1
             """,
@@ -1568,7 +1568,7 @@ class Proof:
             SET status = 'available', filename = $2,
                 storage_bucket = 'leonaid', object_key = $3,
                 storage_version_id = 'proof', size_bytes = 1200, sha256 = $4,
-                render_version = 'donation-receipt-v1+typst-0.13.1',
+                render_version = 'donation-receipt-v2+typst-0.13.1',
                 available_at = CURRENT_TIMESTAMP
             WHERE id = $1
             """,

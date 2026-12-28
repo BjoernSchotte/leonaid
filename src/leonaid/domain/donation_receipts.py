@@ -27,11 +27,15 @@ from leonaid.domain.donations import (
     ReceiptSigning,
     ReceivingBody,
 )
+from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import require_aware
 from leonaid.domain.invoices import INVOICE_NUMBER
 
-DONATION_RECEIPT_DOCUMENT_SCHEMA_VERSION = 1
+# Version 2 adds the club's logo and is rendered with the new layout
+# (donation-receipt-v2); version 1 receipts keep their template.
+DONATION_RECEIPT_DOCUMENT_SCHEMA_VERSION = 2
+SUPPORTED_RECEIPT_DOCUMENT_SCHEMA_VERSIONS = frozenset({1, 2})
 
 # § 63 Abs. 5 AO: a receipt may rest on a Freistellungsbescheid or on the
 # Anlage zum Körperschaftsteuerbescheid for five years after its date, on a
@@ -126,9 +130,13 @@ def number_in_words(value: int) -> str:
     return " ".join(parts)
 
 
-def amount_in_words(amount: Money) -> str:
-    """The amount as the receipt spells it: "fünfzig Euro",
-    "ein Euro", "zwölf Euro 50/100". Cents are a fraction of a hundred."""
+def amount_in_words(amount: Money, *, cents_in_words: bool = False) -> str:
+    """The amount as the receipt spells it: "fünfzig Euro", "ein Euro".
+
+    Cents are a fraction of a hundred ("zwölf Euro 50/100", receipts of
+    schema 1) or, with ``cents_in_words``, words as well
+    ("einhundertfünfundzwanzig Euro fünfzig Cent", "ein Euro ein Cent").
+    """
 
     if amount.currency != "EUR":
         raise DomainInvariantError(
@@ -143,7 +151,12 @@ def amount_in_words(amount: Money) -> str:
         )
     words = "ein" if euros == 1 else number_in_words(euros)
     text = f"{words} Euro"
-    return f"{text} {cents:02d}/100" if cents else text
+    if not cents:
+        return text
+    if cents_in_words:
+        cent_words = "ein" if cents == 1 else number_in_words(cents)
+        return f"{text} {cent_words} Cent"
+    return f"{text} {cents:02d}/100"
 
 
 def notice_valid_until(body: ReceivingBody) -> date:
@@ -183,9 +196,21 @@ class DonationReceiptDocument:
     amount: Money
     received_on: date
     body: ReceivingBody
+    issuer_logo: DocumentLogo | None = None
+    schema_version: int = DONATION_RECEIPT_DOCUMENT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
         require_aware(self.issued_at, "issued_at")
+        if self.schema_version not in SUPPORTED_RECEIPT_DOCUMENT_SCHEMA_VERSIONS:
+            raise DomainInvariantError(
+                "donation_receipt_document_schema_unsupported",
+                f"Dokumentschema {self.schema_version} wird nicht unterstützt.",
+            )
+        if self.schema_version == 1 and self.issuer_logo is not None:
+            raise DomainInvariantError(
+                "donation_receipt_document_payload_invalid",
+                "Eine Zuwendungsbestätigung der Version 1 trägt kein Logo.",
+            )
         if not INVOICE_NUMBER.fullmatch(self.number):
             raise DomainInvariantError(
                 "donation_receipt_number_invalid",
@@ -220,6 +245,7 @@ class DonationReceiptDocument:
         number: str,
         body: ReceivingBody,
         issued_at: datetime,
+        issuer_logo: DocumentLogo | None = None,
     ) -> DonationReceiptDocument:
         """A receipt for a paid donation: what arrived, on the day it arrived."""
 
@@ -239,6 +265,7 @@ class DonationReceiptDocument:
             amount=donation.payment.amount,
             received_on=donation.payment.received_on,
             body=body,
+            issuer_logo=issuer_logo,
         )
 
     @property
@@ -278,8 +305,8 @@ class DonationReceiptDocument:
         )
 
     def payload(self) -> dict[str, object]:
-        return {
-            "schemaVersion": DONATION_RECEIPT_DOCUMENT_SCHEMA_VERSION,
+        payload: dict[str, object] = {
+            "schemaVersion": self.schema_version,
             "receiptId": str(self.receipt_id),
             "donationId": str(self.donation_id),
             "number": self.number,
@@ -292,11 +319,16 @@ class DonationReceiptDocument:
             "receivedOn": self.received_on.isoformat(),
             "body": self.body.payload(),
         }
+        if self.schema_version >= 2:
+            payload["issuerLogo"] = (
+                self.issuer_logo.payload() if self.issuer_logo is not None else None
+            )
+        return payload
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> DonationReceiptDocument:
         version = payload.get("schemaVersion")
-        if version != DONATION_RECEIPT_DOCUMENT_SCHEMA_VERSION:
+        if version not in SUPPORTED_RECEIPT_DOCUMENT_SCHEMA_VERSIONS:
             raise DomainInvariantError(
                 "donation_receipt_document_schema_unsupported",
                 f"Dokumentschema {version} wird nicht unterstützt.",
@@ -319,6 +351,8 @@ class DonationReceiptDocument:
             amount=Money(int(str(payload["amountMinor"])), str(payload["currency"])),
             received_on=date.fromisoformat(str(payload["receivedOn"])),
             body=ReceivingBody.from_payload(body),
+            issuer_logo=DocumentLogo.optional_from_payload(payload.get("issuerLogo")),
+            schema_version=int(str(version)),
         )
 
 

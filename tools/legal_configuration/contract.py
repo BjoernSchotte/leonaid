@@ -16,6 +16,7 @@ import asyncpg
 import httpx
 
 from tools.seed.golden import clear_donations
+from tools.typst.synthetic_logos import body_logo, club_logo, png
 from leonaid.domain.sessions import (
     SESSION_COOKIE_NAME,
     SESSION_LIFETIME,
@@ -400,6 +401,76 @@ async def prepare(connection: asyncpg.Connection[Any]) -> None:
             raise ContractFailure("Optimistic revision did not prevent a lost update")
 
 
+async def upload_logos(api: httpx.AsyncClient, klara: dict[str, str]) -> dict[str, Any]:
+    """Uploads the two synthetic logos; returns their references.
+
+    The club logo carries a text chunk with a name: the stored file must not.
+    A GIF, an empty form and a member without the admin role are refused.
+    """
+
+    club = club_logo()
+    tagged = png(
+        480,
+        120,
+        lambda x, y: (0, 51, 141) if 40 <= y <= 80 else (255, 255, 255),
+        extra_chunks=((b"tEXt", b"Author\x00Paula Golden"),),
+    )
+    references: dict[str, Any] = {}
+    for name, content in (("issuer", club.content), ("body", body_logo().content)):
+        for _attempt in range(2):  # the second upload is idempotent
+            uploaded = await api.post(
+                "/api/v1/admin/legal/logos",
+                headers=klara,
+                files={"file": (f"{name}.png", content, "image/png")},
+            )
+            uploaded.raise_for_status()
+        references[name] = uploaded.json()
+    tagged_upload = await api.post(
+        "/api/v1/admin/legal/logos",
+        headers=klara,
+        files={"file": ("tagged.png", tagged, "image/png")},
+    )
+    tagged_upload.raise_for_status()
+    stored = await api.get(
+        f"/api/v1/admin/legal/logos/{tagged_upload.json()['sha256']}",
+        headers=klara,
+    )
+    stored.raise_for_status()
+    if (
+        b"Paula" in stored.content
+        or b"tEXt" in stored.content
+        or stored.headers.get("content-type") != "image/png"
+        or len(stored.content) != tagged_upload.json()["sizeBytes"]
+    ):
+        raise ContractFailure("The stored logo kept its metadata")
+    expected = club.logo.payload()
+    if references["issuer"] != expected:
+        raise ContractFailure(f"Upload reports another logo: {references['issuer']}")
+    gif = await api.post(
+        "/api/v1/admin/legal/logos",
+        headers=klara,
+        files={
+            "file": ("logo.gif", b"GIF89a\x01\x00\x01\x00\x00\x00\x00;", "image/gif")
+        },
+    )
+    if (
+        gif.status_code != 422
+        or error_code(gif) != "document_logo_media_type_unsupported"
+    ):
+        raise ContractFailure(f"A GIF logo was accepted: {gif.status_code}")
+    anna = await api.post(
+        "/api/v1/admin/legal/logos",
+        headers=session_headers(token_for("anna", ANNA_ID)),
+        files={"file": ("issuer.png", club.content, "image/png")},
+    )
+    if anna.status_code != 403:
+        raise ContractFailure(f"A member uploaded a logo: {anna.status_code}")
+    unknown = await api.get(f"/api/v1/admin/legal/logos/{'0' * 64}", headers=klara)
+    if unknown.status_code != 404:
+        raise ContractFailure("An unknown logo did not answer 404")
+    return references
+
+
 async def act() -> None:
     """The admins' UI steps through the API (the UI is proven in vitest).
 
@@ -418,14 +489,46 @@ async def act() -> None:
         if before.json().get("provider") is not None:
             raise ContractFailure("Public Impressum names a provider before activation")
 
+        logos = await upload_logos(api, klara)
+        # A draft may only name logos that were uploaded.
+        unregistered = await api.put(
+            "/api/v1/admin/legal/configuration/draft",
+            headers=klara,
+            json={
+                **draft_payload(revision=3),
+                "issuer": {
+                    **draft_payload(revision=3)["issuer"],  # type: ignore[dict-item]
+                    "logo": {**logos["issuer"], "sha256": "f" * 64},
+                },
+            },
+        )
+        if unregistered.status_code != 409 or error_code(unregistered) != (
+            "legal_logo_unknown"
+        ):
+            raise ContractFailure("A draft named a logo that was never uploaded")
+        # A new draft refuses an IBAN with a wrong check digit.
+        wrong_iban = await api.put(
+            "/api/v1/admin/legal/configuration/draft",
+            headers=klara,
+            json={**draft_payload(revision=3), "iban": "DE89370400440532013001"},
+        )
+        if wrong_iban.status_code != 422 or error_code(wrong_iban) != (
+            "legal_iban_checksum_invalid"
+        ):
+            raise ContractFailure("A draft kept an IBAN with a wrong check digit")
+
         saved = await api.put(
             "/api/v1/admin/legal/configuration/draft",
             headers=klara,
             json={
                 **draft_payload(revision=3),
+                "issuer": {
+                    **draft_payload(revision=3)["issuer"],  # type: ignore[dict-item]
+                    "logo": logos["issuer"],
+                },
                 "eInvoiceDecision": "not_required",
                 "eInvoiceEvidenceId": "ERECHNUNG-PILOT-044",
-                "donations": RECEIVING_BODY,
+                "donations": {**RECEIVING_BODY, "logo": logos["body"]},
             },
         )
         saved.raise_for_status()
@@ -433,8 +536,14 @@ async def act() -> None:
         if state.get("revision") != 4 or state["draft"].get("version") != 2:
             raise ContractFailure(f"Second draft was not created: {state}")
         body = state["draft"]["values"].get("donations")
-        if body != {**RECEIVING_BODY, "iban": "DE02120300000000202051"}:
+        if body != {
+            **RECEIVING_BODY,
+            "iban": "DE02120300000000202051",
+            "logo": logos["body"],
+        }:
             raise ContractFailure(f"The receiving body was not stored: {body}")
+        if state["draft"]["values"]["issuer"].get("logo") != logos["issuer"]:
+            raise ContractFailure("The draft lost the club's logo")
         version_id = str(state["draft"]["id"])
 
         approved = await api.post(
@@ -476,6 +585,55 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
         or state["active_version_id"] is None
     ):
         raise ContractFailure(f"Final active state is invalid: {state}")
+
+    # The registry is immutable and may outlive this run on a borrowed
+    # stack, so the proof names the two logos of this contract.
+    club, body = club_logo().logo, body_logo().logo
+    logos = await connection.fetch(
+        """
+        SELECT sha256, media_type, width, height, size_bytes, uploaded_by_user_id,
+               (
+                   SELECT count(*) FROM audit_event
+                   WHERE event_type = 'document_logo_uploaded'
+                     AND audit_event.payload ->> 'sha256' = document_logo.sha256
+               ) AS uploads
+        FROM document_logo
+        WHERE sha256 = ANY($1::text[])
+        ORDER BY sha256
+        """,
+        [club.sha256, body.sha256],
+    )
+    if sorted(
+        (
+            str(row["sha256"]),
+            str(row["media_type"]),
+            int(row["width"]),
+            int(row["height"]),
+            int(row["size_bytes"]),
+        )
+        for row in logos
+    ) != sorted(
+        (logo.sha256, logo.media_type, logo.width, logo.height, logo.size_bytes)
+        for logo in (club, body)
+    ):
+        raise ContractFailure(f"The logo registry is wrong: {logos}")
+    # Uploaded twice each, registered and audited once.
+    if any(
+        row["uploaded_by_user_id"] != KLARA_ID or row["uploads"] != 1 for row in logos
+    ):
+        raise ContractFailure("A logo upload was not audited exactly once")
+    version_logos = await connection.fetch(
+        """
+        SELECT version, issuer_logo_sha256, donations -> 'logo' ->> 'sha256' AS body
+        FROM legal_configuration_version
+        ORDER BY version
+        """
+    )
+    if [
+        (int(row["version"]), row["issuer_logo_sha256"], row["body"])
+        for row in version_logos
+    ] != [(1, None, None), (2, club.sha256, body.sha256)]:
+        raise ContractFailure("The versions do not name their logos")
 
     versions = await connection.fetch(
         """

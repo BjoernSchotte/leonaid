@@ -120,6 +120,14 @@
     {
       "file": "packages/ui/src/components/next-step.tsx",
       "contains": ["Nur lesen."]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/invoice-v2.typ",
+      "contains": ["girocode-transfer(giro, [Zahlung])", "Zahlungsreferenz"]
+    },
+    {
+      "file": "src/leonaid/domain/girocode.py",
+      "contains": ["remittance=payment_reference"]
     }
   ],
   "DOC-P015": [
@@ -777,8 +785,15 @@
         "Nummernkreise",
         "Textbausteine",
         "Vorschlag einsetzen",
-        "Feststellungsbescheid nach § 60a AO"
+        "Feststellungsbescheid nach § 60a AO",
+        "Logo des Vereins",
+        "Logo des Zuwendungsempfängers",
+        "Logo entfernen"
       ]
+    },
+    {
+      "file": "src/leonaid/domain/document_logos.py",
+      "contains": ["MAX_LOGO_BYTES = 2 * 1024 * 1024", "MAX_LOGO_PIXELS = 4000"]
     },
     {
       "file": "packages/features/src/system-admin/legal-templates.ts",
@@ -1073,6 +1088,21 @@
     {
       "file": "packages/features/src/commitments/order-cancellation.tsx",
       "contains": ["Spende ebenfalls stornieren"]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/donation-pledge-v2.typ",
+      "contains": ["girocode-transfer(data.giroCode, [Überweisung]"]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/leonaid-blocks.typ",
+      "contains": [
+        "GiroCode",
+        "Ohne Banking-App überweisen Sie mit diesen Angaben:"
+      ]
+    },
+    {
+      "file": "src/leonaid/domain/girocode.py",
+      "contains": ["remittance=f\"Spende {pledge_number}\""]
     }
   ],
   "DOC-P060": [
@@ -1103,6 +1133,14 @@
     {
       "file": "src/leonaid/adapters/typst/donation_receipt_renderer.py",
       "contains": ["Bestätigung über Geldzuwendungen"]
+    },
+    {
+      "file": "src/leonaid/adapters/typst/templates/donation-receipt-v2.typ",
+      "contains": [
+        "– in Buchstaben –",
+        "Ja #checkbox(false)",
+        "Nein #checkbox(true)"
+      ]
     },
     {
       "file": "packages/features/src/donations/donation-delivery.tsx",

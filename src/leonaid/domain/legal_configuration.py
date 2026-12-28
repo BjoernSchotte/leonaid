@@ -51,6 +51,9 @@ LATER_OPTIONAL_FIELDS = frozenset(
         "donations",
     }
 )
+# The logos inside the issuer and the part "Spenden" (migration 0073),
+# carried over the same way when a client does not send them.
+LATER_OPTIONAL_LOGOS = frozenset({"issuer.logo", "donations.logo"})
 # Template texts mark what the club must still fill in as [[...]].
 TEMPLATE_PLACEHOLDER = "[["
 PRIVACY_POLICY_LIMITS = (200, 60_000)

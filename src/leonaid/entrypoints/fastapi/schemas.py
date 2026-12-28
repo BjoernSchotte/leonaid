@@ -491,6 +491,22 @@ LegalFormValue = Literal[
 ]
 
 
+class DocumentLogoReference(TransportModel):
+    """An uploaded logo, as the upload returned it (uploadLegalLogo)."""
+
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    media_type: Literal["image/png", "image/jpeg"]
+    width: int = Field(ge=1, le=4000)
+    height: int = Field(ge=1, le=4000)
+    size_bytes: int = Field(ge=1, le=2 * 1024 * 1024)
+
+
+_LOGO_FIELD_DESCRIPTION = (
+    "An uploaded logo (uploadLegalLogo). Null: no logo. Omitted by a client "
+    "from before this field: the previous value is kept."
+)
+
+
 class LegalIssuerRequest(TransportModel):
     legal_name: str = Field(min_length=2, max_length=200)
     street_line_1: str = Field(min_length=2, max_length=200)
@@ -499,6 +515,13 @@ class LegalIssuerRequest(TransportModel):
     country_code: str = Field(default="DE", pattern=r"^[A-Z]{2}$")
     tax_identifier: str = Field(min_length=2, max_length=80)
     email: str = Field(min_length=3, max_length=320)
+    logo: DocumentLogoReference | None = Field(
+        default=None,
+        description=(
+            "Logo des Vereins on invoices, cancellations, pledges and receipts. "
+            + _LOGO_FIELD_DESCRIPTION
+        ),
+    )
 
 
 class LegalRetentionRequest(TransportModel):
@@ -542,6 +565,13 @@ class ReceivingBodyRequest(TransportModel):
     number_width: int = Field(ge=3, le=8)
     pledge_text: str = Field(min_length=40, max_length=2_000)
     receipt_liability_text: str = Field(min_length=40, max_length=3_000)
+    logo: DocumentLogoReference | None = Field(
+        default=None,
+        description=(
+            "Logo des Zuwendungsempfängers on pledges and receipts. "
+            + _LOGO_FIELD_DESCRIPTION
+        ),
+    )
 
 
 class ReceivingBodyResponse(TransportModel):
@@ -570,6 +600,7 @@ class ReceivingBodyResponse(TransportModel):
     number_width: int
     pledge_text: str
     receipt_liability_text: str
+    logo: DocumentLogoReference | None = None
 
 
 class SaveLegalConfigurationDraftRequest(TransportModel):
@@ -655,6 +686,7 @@ class LegalIssuerResponse(TransportModel):
     country_code: str
     tax_identifier: str
     email: str
+    logo: DocumentLogoReference | None = None
 
 
 class LegalRetentionResponse(TransportModel):

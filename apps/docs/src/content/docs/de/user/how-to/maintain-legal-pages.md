@@ -4,8 +4,8 @@ description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz a
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 6
-reviewedRevision: 6
+contentRevision: 7
+reviewedRevision: 7
 verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -133,6 +133,33 @@ in keiner Aktion eine Spende erfasst werden.
 
 Bereits erfasste Spenden behalten die Angaben der Version, die beim Erfassen
 galt.
+
+## Logos für Rechnungen und Spendenbelege
+
+Zwei Logos sind möglich, beide freiwillig:
+
+- **Logo des Vereins** im Bereich **Träger & Anschrift**: oben auf
+  Rechnungen, Stornorechnungen, Spendenzusagen und Zuwendungsbestätigungen.
+  Ohne Logo zeigen Rechnungen wie bisher die LeonAid-Marke.
+- **Logo des Zuwendungsempfängers** im Bereich **Spenden**: auf
+  Spendenzusagen oben rechts und auf Zuwendungsbestätigungen oben in der
+  Mitte.
+
+1. Wähle **Neuen Entwurf beginnen** und öffne den Bereich.
+2. Wähle beim Logo eine Datei. Erlaubt sind PNG und JPEG bis 2 MiB und
+   4000 × 4000 Pixel. LeonAid entfernt beim Hochladen Metadaten wie
+   Kameradaten, Autor oder Vorschaubilder und zeigt eine Vorschau.
+3. Ein JPEG, das nur per Kameradaten gedreht ist, wird abgelehnt: Speichere
+   es gerade gedreht und lade es erneut hoch. CMYK-JPEGs werden ebenfalls
+   abgelehnt; speichere das Logo als RGB oder PNG.
+4. **Logo entfernen** nimmt das Logo aus dem Entwurf.
+5. Speichere den Entwurf. Ein neues Logo gilt wie jede andere Änderung erst
+   nach **Prüfen und aktivieren**.
+
+Auf dem Papier ist ein Logo etwa 2 cm hoch und behält sein Seitenverhältnis;
+ein sehr breites Logo wird durch die Breite begrenzt. Jedes Dokument merkt sich beim
+Ausstellen, welches Logo galt. Ein später geändertes Logo ändert keine
+bereits ausgestellte Rechnung und keinen bereits ausgestellten Spendenbeleg.
 
 ## Prüfen und aktivieren
 

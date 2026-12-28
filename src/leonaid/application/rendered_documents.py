@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.documents import GeneratedDocument
 from leonaid.domain.errors import DomainInvariantError
 
@@ -62,3 +64,16 @@ class DocumentSource(Protocol):
     """
 
     async def render(self, document: GeneratedDocument) -> DocumentRendering: ...
+
+
+class DocumentLogoContents(Protocol):
+    """Reads the stored logo files a snapshot names.
+
+    Returns the bytes by SHA-256; a logo that is missing or does not match
+    its checksum raises, so a document is never rendered with another logo
+    than the one frozen in its snapshot.
+    """
+
+    async def logo_contents(
+        self, logos: Iterable[DocumentLogo | None]
+    ) -> dict[str, bytes]: ...

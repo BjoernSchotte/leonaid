@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Protocol
@@ -19,7 +20,11 @@ from leonaid.application.invoice_deliveries import (
 )
 from leonaid.application.invoice_settlements import may_manage_invoice_settlements
 from leonaid.application.policies import require_action_manager
-from leonaid.application.rendered_documents import DocumentRendering, RenderedDocument
+from leonaid.application.rendered_documents import (
+    DocumentLogoContents,
+    DocumentRendering,
+    RenderedDocument,
+)
 from leonaid.domain.documents import GeneratedDocument
 from leonaid.domain.donation_receipts import (
     DonationReceiptDocument,
@@ -245,7 +250,11 @@ class DonationReceiptService:
 
 
 class DonationReceiptPdfRenderer(Protocol):
-    def render(self, document: DonationReceiptDocument) -> RenderedDocument: ...
+    def render(
+        self,
+        document: DonationReceiptDocument,
+        logos: Mapping[str, bytes] | None = None,
+    ) -> RenderedDocument: ...
 
 
 class DonationReceiptDocumentReader(Protocol):
@@ -266,9 +275,11 @@ class DonationReceiptDocumentSource:
         *,
         documents: DonationReceiptDocumentReader,
         renderer: DonationReceiptPdfRenderer,
+        logos: DocumentLogoContents,
     ) -> None:
         self._documents = documents
         self._renderer = renderer
+        self._logos = logos
 
     async def render(self, document: GeneratedDocument) -> DocumentRendering:
         if document.donation_id is None:
@@ -280,8 +291,11 @@ class DonationReceiptDocumentSource:
             raise RuntimeError(
                 "Die Zuwendungsbestätigung des Dokuments wurde nicht gefunden."
             )
+        logos = await self._logos.logo_contents(
+            (snapshot.issuer_logo, snapshot.body.logo)
+        )
         # Typst runs as a blocking subprocess; keep the worker event loop free.
-        rendered = await asyncio.to_thread(self._renderer.render, snapshot)
+        rendered = await asyncio.to_thread(self._renderer.render, snapshot, logos)
         return DocumentRendering(
             rendered=rendered,
             storage_path=(

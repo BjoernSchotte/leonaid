@@ -10,10 +10,13 @@ from zoneinfo import ZoneInfo
 
 from leonaid.application.errors import Conflict, ResourceNotFound
 from leonaid.application.policies import require_system_admin
+from leonaid.domain.errors import DomainInvariantError
+from leonaid.domain.girocode import iban_checksum_valid
 from leonaid.domain.identity import IdentityPrincipal
 from leonaid.domain.legal_configuration import (
     EVIDENCE_ID,
     LATER_OPTIONAL_FIELDS,
+    LATER_OPTIONAL_LOGOS,
     LegalConfigurationDraft,
     LegalConfigurationState,
     LegalConfigurationVersion,
@@ -104,6 +107,7 @@ class LegalConfigurationService:
         fields added after the first contract an omission means "keep the
         previous version's value" (an admin app from before the update), not
         "clear it"; the previous version is the open draft, else the active one.
+        The logos are named ``issuer.logo`` and ``donations.logo`` there.
         """
         require_system_admin(actor)
         if expected_revision < 1:
@@ -112,7 +116,8 @@ class LegalConfigurationService:
                 "Bitte laden Sie die Konfiguration neu und versuchen Sie es erneut.",
             )
         carried = omitted_fields & LATER_OPTIONAL_FIELDS
-        if carried:
+        logos = omitted_fields & LATER_OPTIONAL_LOGOS
+        if carried or logos:
             state = await self._repository.state()
             previous = state.draft or state.active
             if previous is not None:
@@ -123,6 +128,10 @@ class LegalConfigurationService:
                         for name in sorted(carried)
                     },
                 )
+                configuration = _carry_logos(
+                    configuration, previous.configuration, logos
+                )
+        _require_iban_checksums(configuration)
         return await self._repository.save_draft(
             configuration=configuration,
             actor_user_id=actor.account.id,
@@ -204,4 +213,49 @@ class LegalConfigurationService:
             expected_revision=expected_revision,
             request_id=request_id,
             occurred_at=datetime.now(timezone.utc),
+        )
+
+
+def _carry_logos(
+    configuration: LegalConfigurationDraft,
+    previous: LegalConfigurationDraft,
+    omitted: frozenset[str],
+) -> LegalConfigurationDraft:
+    """Keeps the previous logos a client did not send (an admin app from
+    before logos existed); an explicit null removes a logo."""
+
+    if "issuer.logo" in omitted:
+        configuration = replace(
+            configuration,
+            issuer=replace(configuration.issuer, logo=previous.issuer.logo),
+        )
+    if (
+        "donations.logo" in omitted
+        and configuration.donations is not None
+        and previous.donations is not None
+    ):
+        configuration = replace(
+            configuration,
+            donations=replace(configuration.donations, logo=previous.donations.logo),
+        )
+    return configuration
+
+
+def _require_iban_checksums(configuration: LegalConfigurationDraft) -> None:
+    """A new version names only IBANs with a valid check digit: invoices and
+    the GiroCode of every pledge print them (ISO 13616). Stored versions are
+    not checked again; they are evidence of what was in force."""
+
+    if not iban_checksum_valid(configuration.iban):
+        raise DomainInvariantError(
+            "legal_iban_checksum_invalid",
+            "Die IBAN des Rechnungskontos ist ungültig: Die Prüfziffer stimmt "
+            "nicht. Bitte vergleichen Sie sie mit dem Kontoauszug.",
+        )
+    donations = configuration.donations
+    if donations is not None and not iban_checksum_valid(donations.iban):
+        raise DomainInvariantError(
+            "donation_body_iban_checksum_invalid",
+            "Die IBAN des Spendenkontos ist ungültig: Die Prüfziffer stimmt "
+            "nicht. Bitte vergleichen Sie sie mit dem Kontoauszug.",
         )

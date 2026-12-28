@@ -6,6 +6,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +22,17 @@ from leonaid.application.invoice_documents import InvoiceDocumentSnapshot
 from leonaid.domain.donation_receipts import DonationReceiptDocument
 from leonaid.domain.donations import DonationPledgeDocument
 from leonaid.domain.errors import DomainInvariantError
+from leonaid.domain.girocode import GiroCode
 from leonaid.domain.invoice_cancellation_documents import InvoiceCancellationDocument
+from tools.typst.synthetic_logos import body_logo, club_logo
+
+# Synthetic logos only: no club's real logo is part of the repository.
+CLUB_LOGO = club_logo()
+BODY_LOGO = body_logo()
+LOGOS = {
+    CLUB_LOGO.logo.sha256: CLUB_LOGO.content,
+    BODY_LOGO.logo.sha256: BODY_LOGO.content,
+}
 
 
 class RenderContractError(RuntimeError):
@@ -153,6 +165,88 @@ def _stress_pledge(base: dict[str, object]) -> DonationPledgeDocument:
     return DonationPledgeDocument.from_payload(payload)
 
 
+def _logo_invoice(base: dict[str, object]) -> InvoiceDocumentSnapshot:
+    """An invoice of a club with a logo: the logo replaces the LeonAid mark."""
+
+    snapshot = InvoiceDocumentSnapshot.from_payload(json.loads(json.dumps(base)))
+    return replace(
+        snapshot,
+        number="KT26-LOGO-0001",
+        payment_reference="KT26-LOGO-0001",
+        issuer=replace(snapshot.issuer, logo=CLUB_LOGO.logo),
+    )
+
+
+def _giro_invoice(
+    base: dict[str, object], *, number: str, bic: bool
+) -> InvoiceDocumentSnapshot:
+    """An invoice issued with its GiroCode: with the club's logo and a BIC,
+    or without both."""
+
+    snapshot = InvoiceDocumentSnapshot.from_payload(json.loads(json.dumps(base)))
+    details = replace(
+        snapshot.payment_details,
+        bic=snapshot.payment_details.bic if bic else None,
+    ).with_giro_code(amount=snapshot.gross, payment_reference=number)
+    if details.giro_code is None:
+        raise RenderContractError(f"{number} got no GiroCode.")
+    return replace(
+        snapshot,
+        number=number,
+        payment_reference=number,
+        payment_details=details,
+        issuer=replace(snapshot.issuer, logo=CLUB_LOGO.logo if bic else None),
+    )
+
+
+def _logo_cancellation(base: dict[str, object]) -> InvoiceCancellationDocument:
+    document = InvoiceCancellationDocument.from_payload(json.loads(json.dumps(base)))
+    return replace(
+        document,
+        number="KT26-LOGO-0002",
+        issuer=replace(document.issuer, logo=CLUB_LOGO.logo),
+    )
+
+
+def _pledge_v2(
+    base: dict[str, object], *, number: str, logos: bool
+) -> DonationPledgeDocument:
+    """A pledge of schema 2 with its GiroCode; with both logos or none."""
+
+    document = DonationPledgeDocument.from_payload(json.loads(json.dumps(base)))
+    body = replace(document.body, logo=BODY_LOGO.logo if logos else None)
+    giro_code = GiroCode.for_donation(
+        account_holder=body.bank_account_holder,
+        iban=body.iban,
+        bic=body.bic if logos else None,
+        amount=document.amount,
+        pledge_number=number,
+    )
+    return replace(
+        document,
+        number=number,
+        body=body if logos else replace(body, bic=None),
+        schema_version=2,
+        issuer_logo=CLUB_LOGO.logo if logos else None,
+        giro_code=giro_code.payload(),
+    )
+
+
+def _receipt_v2(
+    base: dict[str, object], *, number: str, logos: bool
+) -> DonationReceiptDocument:
+    """A receipt of schema 2 (the paper form's layout)."""
+
+    document = DonationReceiptDocument.from_payload(json.loads(json.dumps(base)))
+    return replace(
+        document,
+        number=number,
+        body=replace(document.body, logo=BODY_LOGO.logo if logos else None),
+        schema_version=2,
+        issuer_logo=CLUB_LOGO.logo if logos else None,
+    )
+
+
 KINDS: dict[type, str] = {
     InvoiceDocumentSnapshot: "invoice",
     InvoiceCancellationDocument: "invoice_cancellation",
@@ -176,9 +270,10 @@ def _render_twice(
         | DonationReceiptDocument
     ),
     output: Path,
+    logos: Mapping[str, bytes] | None = None,
 ) -> dict[str, object]:
-    first = renderer.render(snapshot)  # type: ignore[arg-type]
-    second = renderer.render(snapshot)  # type: ignore[arg-type]
+    first = renderer.render(snapshot, logos)  # type: ignore[arg-type]
+    second = renderer.render(snapshot, logos)  # type: ignore[arg-type]
     if first.content != second.content or first.sha256 != second.sha256:
         raise RenderContractError(
             f"rendering is not byte-deterministic: {snapshot.number}"
@@ -237,6 +332,24 @@ def run_contract(
             output=output,
         )
     )
+    manifest.append(
+        _render_twice(
+            renderer=renderer,
+            snapshot=_logo_invoice(fixture_payloads[0]),
+            output=output,
+            logos=LOGOS,
+        )
+    )
+    # Invoices issued with the GiroCode, with and without a BIC.
+    for number, bic in (("KT26-GIRO-0001", True), ("KT26-GIRO-0002", False)):
+        manifest.append(
+            _render_twice(
+                renderer=renderer,
+                snapshot=_giro_invoice(fixture_payloads[0], number=number, bic=bic),
+                output=output,
+                logos=LOGOS,
+            )
+        )
     # Cancellation invoices: the versioned snapshots and a multi-page one.
     cancellation_payloads = [
         _load_payload(path)
@@ -262,6 +375,14 @@ def run_contract(
             output=output,
         )
     )
+    manifest.append(
+        _render_twice(
+            renderer=cancellation_renderer,
+            snapshot=_logo_cancellation(cancellation_payloads[0]),
+            output=output,
+            logos=LOGOS,
+        )
+    )
     # Donation pledges: the versioned snapshots and the longest values.
     pledge_payloads = [
         _load_payload(path) for path in sorted(donation_directory.glob("SP26-*.json"))
@@ -284,6 +405,16 @@ def run_contract(
             output=output,
         )
     )
+    # Schema 2: the GiroCode, with both logos (and a BIC) and without.
+    for number, logos in (("SP26-0002", True), ("SP26-0003", False)):
+        manifest.append(
+            _render_twice(
+                renderer=pledge_renderer,
+                snapshot=_pledge_v2(pledge_payloads[0], number=number, logos=logos),
+                output=output,
+                logos=LOGOS,
+            )
+        )
     # Donation receipts: machine procedure with a Freistellungsbescheid, and
     # signed by hand with a notice after § 60a AO.
     receipt_payloads = [
@@ -298,6 +429,20 @@ def run_contract(
                 renderer=receipt_renderer,
                 snapshot=DonationReceiptDocument.from_payload(payload),
                 output=output,
+            )
+        )
+    # Schema 2: the paper form's layout, machine-signed with both logos and
+    # signed by hand without a logo.
+    for payload, number, logos in (
+        (receipt_payloads[0], "ZB26-0003", True),
+        (receipt_payloads[1], "ZB26-0004", False),
+    ):
+        manifest.append(
+            _render_twice(
+                renderer=receipt_renderer,
+                snapshot=_receipt_v2(payload, number=number, logos=logos),
+                output=output,
+                logos=LOGOS,
             )
         )
     (output / "contract-manifest.json").write_text(

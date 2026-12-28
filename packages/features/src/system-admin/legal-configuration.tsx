@@ -6,13 +6,17 @@ import {
   FilePen,
   History,
   Info,
+  ImageUp,
   Save,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import {
   Fragment,
   useCallback,
+  useEffect,
   useMemo,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -20,6 +24,7 @@ import {
 
 import {
   ApiError,
+  type DocumentLogoReference,
   type LegalConfigurationStateResponse,
   type LegalConfigurationValuesResponse,
   type LeonAidApiClient,
@@ -74,6 +79,8 @@ interface LegalBaseForm {
   countryCode: string;
   taxIdentifier: string;
   issuerEmail: string;
+  /** The club's logo as JSON of its reference; "" without a logo. */
+  issuerLogo: string;
   bankAccountHolder: string;
   iban: string;
   bic: string;
@@ -131,6 +138,8 @@ interface DonationsForm {
   donationBankAccountHolder: string;
   donationIban: string;
   donationBic: string;
+  /** The receiving body's logo as JSON of its reference; "" without. */
+  donationLogo: string;
   donationSignatoryName: string;
   donationSignatoryFunction: string;
   donationSigning: string;
@@ -157,6 +166,7 @@ const emptyDonations: DonationsForm = {
   donationIban: "",
   donationLegalForm: "",
   donationLegalName: "",
+  donationLogo: "",
   donationMachineNotifiedOn: "",
   donationNoticeDate: "",
   donationNoticeKind: "freistellungsbescheid",
@@ -194,6 +204,7 @@ function donationsFormFromValues(
     donationIban: body.iban,
     donationLegalForm: body.legalForm,
     donationLegalName: body.legalName,
+    donationLogo: logoValue(body.logo),
     donationMachineNotifiedOn: body.machineNotifiedOn ?? "",
     donationNoticeDate: body.noticeDate,
     donationNoticeKind: body.noticeKind,
@@ -239,6 +250,7 @@ function donationsRequest(form: LegalForm): ReceivingBodyRequest | null {
     iban: form.donationIban.trim(),
     legalForm: form.donationLegalForm as ReceivingBodyRequest["legalForm"],
     legalName: form.donationLegalName.trim(),
+    logo: parseLogo(form.donationLogo),
     machineNotifiedOn: donationsMachineSigned(form)
       ? form.donationMachineNotifiedOn
       : null,
@@ -341,6 +353,7 @@ const emptyForm: LegalForm = {
   imprintVatId: "",
   invoiceRetentionDays: "3650",
   issuerEmail: "",
+  issuerLogo: "",
   legalForm: "",
   legalName: "",
   memberPrivacyNoticeText: MEMBER_PRIVACY_NOTICE_TEMPLATE,
@@ -411,6 +424,7 @@ function formFromValues(values: LegalConfigurationValuesResponse): LegalForm {
     imprintVatId: values.imprintVatId ?? "",
     invoiceRetentionDays: String(values.retention.invoiceDays),
     issuerEmail: values.issuer.email,
+    issuerLogo: logoValue(values.issuer.logo),
     legalForm: values.legalForm ?? "",
     legalName: values.issuer.legalName,
     // Shows what is stored: an empty text stays empty (review before activation).
@@ -462,6 +476,24 @@ function toInteger(value: string) {
   return Number.parseInt(value, 10);
 }
 
+/** The form value of a logo: the JSON of its reference, "" without one. */
+function logoValue(logo: DocumentLogoReference | null | undefined): string {
+  return logo ? JSON.stringify(logo) : "";
+}
+
+export function parseLogo(value: string): DocumentLogoReference | null {
+  if (value === "") return null;
+  return JSON.parse(value) as DocumentLogoReference;
+}
+
+/** What the version comparison and the read view show for a logo. */
+function logoLabel(value: string): string {
+  const logo = parseLogo(value);
+  if (!logo) return "–";
+  const kind = logo.mediaType === "image/png" ? "PNG" : "JPEG";
+  return `${kind}, ${logo.width} × ${logo.height} px (${logo.sha256.slice(0, 12)})`;
+}
+
 function requestFromForm(
   form: LegalForm,
   revision: number,
@@ -492,6 +524,8 @@ function requestFromForm(
       countryCode: form.countryCode.toUpperCase(),
       email: form.issuerEmail,
       legalName: form.legalName,
+      // Always sent: an omitted logo keeps the stored one, null removes it.
+      logo: parseLogo(form.issuerLogo),
       postalCode: form.postalCode,
       streetLine1: form.streetLine1,
       taxIdentifier: form.taxIdentifier.toUpperCase(),
@@ -531,6 +565,7 @@ interface FieldSpec {
     | "checkbox"
     | "date"
     | "email"
+    | "logo"
     | "number"
     | "select"
     | "tel"
@@ -590,6 +625,14 @@ const DONATION_FIELDS: readonly FieldSpec[] = [
     hint: "Rechtsform der empfangenden Körperschaft.",
     kind: "select",
     options: LEGAL_FORM_OPTIONS,
+  }),
+  donationField("Empfangende Körperschaft", {
+    key: "donationLogo",
+    label: "Logo des Zuwendungsempfängers",
+    hint: "Erscheint auf Spendenzusagen und Zuwendungsbestätigungen, auf der Bestätigung oben in der Mitte. PNG oder JPEG, höchstens 2 MiB und 4000 × 4000 Pixel.",
+    kind: "logo",
+    optional: true,
+    wide: true,
   }),
   donationField("Empfangende Körperschaft", {
     key: "donationStreetLine1",
@@ -829,6 +872,14 @@ const PARTS = [
         placeholder: "Augsburg",
       },
       {
+        key: "issuerLogo",
+        label: "Logo des Vereins",
+        hint: "Erscheint oben auf Rechnungen, Stornorechnungen, Spendenzusagen und Zuwendungsbestätigungen. PNG oder JPEG, höchstens 2 MiB und 4000 × 4000 Pixel. Ohne Logo zeigen Rechnungen die LeonAid-Marke.",
+        kind: "logo",
+        optional: true,
+        wide: true,
+      },
+      {
         key: "countryCode",
         label: "Land",
         hint: "Zweistelliger Ländercode; für Deutschland DE.",
@@ -926,7 +977,7 @@ const PARTS = [
         key: "iban",
         label: "IBAN",
         hint: "Leerzeichen sind erlaubt; LeonAid speichert die IBAN normalisiert.",
-        placeholder: "DE12 3456 7890 1234 5678 90",
+        placeholder: "DE02 1203 0000 0000 2020 51",
       },
       {
         key: "bic",
@@ -1185,6 +1236,7 @@ function shown(spec: FieldSpec, form: LegalForm): string {
   if (!isVisible(spec, form)) return "–";
   const raw = form[spec.key];
   if (spec.kind === "checkbox") return raw === "true" ? "Ja" : "Nein";
+  if (spec.kind === "logo") return logoLabel(raw);
   if (raw === "") return "–";
   if (spec.kind === "date") return formatDate(raw);
   const option = spec.options?.find(([value]) => value === raw);
@@ -1605,6 +1657,7 @@ export function LegalConfigurationPage({
                     ) : null}
                     {run.fields.map((spec) => (
                       <LegalField
+                        client={client}
                         disabled={
                           spec.key === "taxRatePercent" &&
                           form.taxTreatment !== "standard_vat"
@@ -1944,16 +1997,29 @@ function LegalHeader({ count }: { readonly count: string }) {
 }
 
 function LegalField({
+  client,
   disabled,
   onChange,
   spec,
   value,
 }: {
+  readonly client: LeonAidApiClient;
   readonly disabled?: boolean;
   readonly onChange: (value: string) => void;
   readonly spec: FieldSpec;
   readonly value: string;
 }) {
+  if (spec.kind === "logo") {
+    return (
+      <LogoField
+        client={client}
+        disabled={disabled}
+        onChange={onChange}
+        spec={spec}
+        value={value}
+      />
+    );
+  }
   const common = {
     disabled,
     onChange: (
@@ -2035,6 +2101,111 @@ function LegalField({
           Feld.
         </span>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A logo of the configuration: upload, preview and removal. The upload
+ * stores the cleaned file once (by its SHA-256); the draft only names it,
+ * so a new logo goes through the four-eyes approval like every other field.
+ */
+function LogoField({
+  client,
+  disabled,
+  onChange,
+  spec,
+  value,
+}: {
+  readonly client: LeonAidApiClient;
+  readonly disabled?: boolean;
+  readonly onChange: (value: string) => void;
+  readonly spec: FieldSpec;
+  readonly value: string;
+}) {
+  const logo = parseLogo(value);
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState<string | null>(null);
+  const upload = useMutation({
+    mutationFn: (file: File) => client.uploadLegalLogo({ file }),
+    onSuccess: (reference) => {
+      setError(null);
+      onChange(JSON.stringify(reference));
+    },
+    onError: (failure) => setError(actionErrorMessage(failure).message),
+    onSettled: () => {
+      if (input.current) input.current.value = "";
+    },
+  });
+  const preview = useQuery({
+    enabled: logo !== null,
+    queryFn: () => client.getLegalLogo(logo!.sha256),
+    queryKey: ["legal-logo", logo?.sha256],
+    // A logo never changes under its checksum.
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!preview.data) {
+      setUrl(null);
+      return;
+    }
+    const objectUrl = URL.createObjectURL(preview.data);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [preview.data]);
+
+  return (
+    <div className="legal-field is-wide stack">
+      <Field
+        error={error}
+        hint={spec.hint}
+        id={fieldId(spec.key)}
+        label={spec.label}
+        optional
+      >
+        <input
+          accept="image/png,image/jpeg"
+          data-testid={fieldId(spec.key)}
+          disabled={disabled || upload.isPending}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) upload.mutate(file);
+          }}
+          ref={input}
+          type="file"
+        />
+      </Field>
+      {logo ? (
+        <div className="cluster">
+          {url ? (
+            <img
+              alt={`${spec.label} (Vorschau)`}
+              data-testid={`${fieldId(spec.key)}-preview`}
+              className="legal-logo-preview"
+              src={url}
+            />
+          ) : null}
+          <span className="small muted">{logoLabel(value)}</span>
+          <Button
+            data-testid={`${fieldId(spec.key)}-remove`}
+            disabled={disabled || upload.isPending}
+            icon={Trash2}
+            onClick={() => onChange("")}
+            size="sm"
+            variant="secondary"
+          >
+            Logo entfernen
+          </Button>
+        </div>
+      ) : (
+        <p className="small muted cluster">
+          <Icon icon={ImageUp} size={16} />
+          {upload.isPending
+            ? "Logo wird hochgeladen …"
+            : "Kein Logo hinterlegt."}
+        </p>
+      )}
     </div>
   );
 }

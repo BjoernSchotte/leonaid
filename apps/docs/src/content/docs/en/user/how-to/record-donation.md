@@ -4,8 +4,8 @@ description: Record a donation, send the donation pledge, book or take back the 
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: 72207916006de2ceab6bafc415460a2b6acb0879
 reviewer: Claude Code (review by Björn Schotte pending)
 ---
@@ -91,6 +91,19 @@ then view and download it. It is also listed under **Rechnungen** in the view
 The donation pledge shows name, address, tax office, tax number and account
 of the receiving body, not those of the invoice issuer. It is not an invoice
 and has no tax lines.
+
+If logos are stored under **Rechtliches**, the **Logo des Vereins** (the
+club's logo) is at the top left and the **Logo des Zuwendungsempfängers**
+(the receiving body's logo) at the top right.
+
+The section **Überweisung** carries a **GiroCode**: a QR code after the
+European standard for credit transfers (EPC). The donor scans it with a
+banking app, and the transfer is filled in: beneficiary, IBAN, BIC, amount
+and the reference **Spende** with the number, for example **Spende
+SP26-0007**. The same data stands next to it for typing. The code is fixed
+when the donation is recorded and does not change, even if another donation
+account is entered later. Donation pledges from before this version have no
+GiroCode and stay as they are.
 
 In the area **Versand der Spendenzusage** choose **Spendenzusage senden** as
 soon as the PDF is ready. The e-mail goes to the donor's e-mail address with

@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 import json
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Protocol
@@ -28,6 +29,7 @@ from leonaid.application.invoice_settlements import may_manage_invoice_settlemen
 from leonaid.application.invoices import may_read_invoices
 from leonaid.application.policies import require_action_manager
 from leonaid.application.rendered_documents import (
+    DocumentLogoContents,
     DocumentRendering,
     RenderedDocument,
 )
@@ -531,7 +533,11 @@ def _may_send(actor: IdentityPrincipal, action_id: UUID) -> bool:
 
 
 class DonationPledgePdfRenderer(Protocol):
-    def render(self, document: DonationPledgeDocument) -> RenderedDocument: ...
+    def render(
+        self,
+        document: DonationPledgeDocument,
+        logos: Mapping[str, bytes] | None = None,
+    ) -> RenderedDocument: ...
 
 
 class DonationPledgeDocumentReader(Protocol):
@@ -548,9 +554,11 @@ class DonationPledgeDocumentSource:
         *,
         documents: DonationPledgeDocumentReader,
         renderer: DonationPledgePdfRenderer,
+        logos: DocumentLogoContents,
     ) -> None:
         self._documents = documents
         self._renderer = renderer
+        self._logos = logos
 
     async def render(self, document: GeneratedDocument) -> DocumentRendering:
         if document.donation_id is None:
@@ -558,8 +566,11 @@ class DonationPledgeDocumentSource:
         snapshot = await self._documents.donation_pledge_document(document.donation_id)
         if snapshot is None:
             raise RuntimeError("Die Spende des Dokuments wurde nicht gefunden.")
+        logos = await self._logos.logo_contents(
+            (snapshot.issuer_logo, snapshot.body.logo)
+        )
         # Typst runs as a blocking subprocess; keep the worker event loop free.
-        rendered = await asyncio.to_thread(self._renderer.render, snapshot)
+        rendered = await asyncio.to_thread(self._renderer.render, snapshot, logos)
         return DocumentRendering(
             rendered=rendered,
             storage_path=f"donations/{snapshot.donation_id}/pledge",

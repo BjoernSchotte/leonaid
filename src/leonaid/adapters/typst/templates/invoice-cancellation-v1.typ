@@ -1,4 +1,5 @@
 #let data = json("document.json")
+#import "leonaid-blocks.typ": address-lines
 #let blue = rgb("#00338d")
 #let navy = rgb("#0d2240")
 #let gold = rgb("#f2c94c")
@@ -31,25 +32,41 @@
 #grid(
   columns: (1fr, auto),
   align: (left, right),
-  [
-    #grid(
-      columns: (12mm, 1fr),
-      gutter: 4mm,
-      align: horizon,
-      box(
-        width: 12mm,
-        height: 12mm,
-        fill: navy,
-        radius: 3mm,
-        align(center + horizon, text(fill: white, size: 15pt, weight: "bold")[L]),
+  // The club's logo when its snapshot names one (the file lies next to
+  // this template); otherwise the LeonAid mark, exactly as before logos.
+  ..if data.at("issuerLogo", default: none) != none {
+    let logo = data.issuerLogo
+    (
+      image(
+        logo.file,
+        width: logo.width * 1mm,
+        height: logo.height * 1mm,
+        fit: "contain",
       ),
+    )
+  } else {
+    (
       [
-        #text(size: 14pt, weight: "bold", fill: navy)[LeonAid]
-        #linebreak()
-        #text(size: 8pt, fill: muted)[Gemeinsam Wirkung organisieren]
+        #grid(
+          columns: (12mm, 1fr),
+          gutter: 4mm,
+          align: horizon,
+          box(
+            width: 12mm,
+            height: 12mm,
+            fill: navy,
+            radius: 3mm,
+            align(center + horizon, text(fill: white, size: 15pt, weight: "bold")[L]),
+          ),
+          [
+            #text(size: 14pt, weight: "bold", fill: navy)[LeonAid]
+            #linebreak()
+            #text(size: 8pt, fill: muted)[Gemeinsam Wirkung organisieren]
+          ],
+        )
       ],
     )
-  ],
+  },
   [
     #text(size: 24pt, weight: "bold", fill: navy)[Stornorechnung]
     #linebreak()
@@ -67,11 +84,12 @@
 #block(width: 92mm, inset: (x: 0pt, y: 1.5mm))[
   #text(size: 11pt, weight: "bold")[#data.recipient.recipientName]
   #linebreak()
-  #data.recipient.streetLine1
-  #linebreak()
-  #data.recipient.postalCode #data.recipient.city
-  #linebreak()
-  #data.recipient.countryCode
+  #address-lines(
+    data.recipient.streetLine1,
+    data.recipient.postalCode,
+    data.recipient.city,
+    country: data.recipient.countryCode,
+  )
 ]
 
 #v(9mm)
@@ -186,11 +204,12 @@
     #linebreak()
     #data.issuer.legalName
     #linebreak()
-    #data.issuer.streetLine1
-    #linebreak()
-    #data.issuer.postalCode #data.issuer.city
-    #linebreak()
-    #data.issuer.countryCode
+    #address-lines(
+      data.issuer.streetLine1,
+      data.issuer.postalCode,
+      data.issuer.city,
+      country: data.issuer.countryCode,
+    )
   ],
   [
     #text(size: 8pt, weight: "bold", fill: navy)[Steuer- und Kontaktdaten]

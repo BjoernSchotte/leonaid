@@ -43,6 +43,28 @@ EXPECTED_PAYMENT_DETAILS = {
     "iban": "DE89370400440532013000",
     "bic": "COBADEFFXXX",
 }
+# The GiroCode (EPC069-12) frozen with KT26-0004: account, gross total and
+# exactly the payment reference the invoice names.
+GIRO_CODE_PREFIX = (
+    "BCD\n002\n1\nSCT\nCOBADEFFXXX\nLions Hilfswerk LeonAid Golden e.V.\n"
+    "DE89370400440532013000\nEUR"
+)
+GIRO_CODE_SUFFIX = "\n\n\nKT26-0004"
+
+
+def issued_payment_details_ok(value: Any) -> bool:
+    """The approved account plus the GiroCode of the issued invoice."""
+
+    if not isinstance(value, dict):
+        return False
+    giro_code = value.get("giroCode")
+    details = {key: item for key, item in value.items() if key != "giroCode"}
+    return (
+        details == EXPECTED_PAYMENT_DETAILS
+        and isinstance(giro_code, str)
+        and giro_code.startswith(GIRO_CODE_PREFIX)
+        and giro_code.endswith(GIRO_CODE_SUFFIX)
+    )
 
 
 class ContractFailure(RuntimeError):
@@ -187,12 +209,11 @@ async def assert_database_result(
         or commitment_status != "invoiced"
         or audit_count != 1
         or receipt_count != 2
-        or (
+        or not issued_payment_details_ok(
             json.loads(payment_details)
             if isinstance(payment_details, str)
             else payment_details
         )
-        != EXPECTED_PAYMENT_DETAILS
     ):
         raise ContractFailure(
             "Invoice, number sequence, order status, audit or "
@@ -549,6 +570,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             )
         invoice_id = UUID(str(values[0]["id"]))
         issued_snapshot = values[0]["recipient"]
+        # The API names the account; the GiroCode lives in the PDF.
         if values[0]["paymentDetails"] != EXPECTED_PAYMENT_DETAILS:
             raise ContractFailure(
                 "Invoice does not contain the approved payment details"
@@ -638,7 +660,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             if isinstance(persisted_payment_details, str)
             else persisted_payment_details
         )
-        if normalized_payment_details != EXPECTED_PAYMENT_DETAILS:
+        if not issued_payment_details_ok(normalized_payment_details):
             raise ContractFailure("Payment details snapshot was corrupted")
 
         final_list = await api.get(

@@ -14,22 +14,24 @@ from pathlib import Path
 from typing import Any, cast
 
 import fitz  # type: ignore[import-untyped]
+import zxingcpp
 from pypdf import PdfReader
 from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
 
 from leonaid.adapters.typst import (
     CANCELLATION_RENDER_VERSION,
-    PLEDGE_RENDER_VERSION,
-    RECEIPT_RENDER_VERSION,
     RENDER_VERSION,
     cancellation_render_payload,
     pledge_render_payload,
+    pledge_template,
     receipt_render_payload,
+    receipt_template,
     render_payload,
 )
 from leonaid.application.invoice_documents import InvoiceDocumentSnapshot
 from leonaid.domain.donation_receipts import DonationReceiptDocument
 from leonaid.domain.donations import DonationPledgeDocument
+from leonaid.domain.girocode import iban_label, parse_payload
 from leonaid.domain.invoice_cancellation_documents import InvoiceCancellationDocument
 
 A4_WIDTH_POINTS = 595.28
@@ -45,6 +47,12 @@ class PdfVerificationError(RuntimeError):
 
 def _normal_text(value: str) -> str:
     return " ".join(value.replace("\u00a0", " ").split())
+
+
+def _compact_text(value: str) -> str:
+    """The text without whitespace and without hyphens at line ends."""
+
+    return re.sub(r"\s+", "", re.sub(r"(?<=\w)-[ \t]*\n", "", value))
 
 
 def _forbidden_keys(value: Any, seen: set[tuple[int, int]]) -> set[str]:
@@ -84,6 +92,34 @@ class Subject:
     forbidden_text: tuple[str, ...] = ()
     # A letter that must stay on one page.
     single_page: bool = False
+    # How many logos (raster images) the first page shows.
+    logos: int = 0
+    # The GiroCode the first page must carry, byte for byte; None: no QR
+    # code at all. ``giro_fields`` are the elements it must hold.
+    giro_code: str | None = None
+    giro_fields: tuple[tuple[str, str], ...] = ()
+
+
+def _giro_fields(
+    *, bic: str, beneficiary: str, iban: str, amount: str, remittance: str
+) -> tuple[tuple[str, str], ...]:
+    """Every element of an EPC069-12 credit transfer as the document names
+    it, written here independently of the payload builder."""
+
+    return (
+        ("service_tag", "BCD"),
+        ("version", "002"),
+        ("character_set", "1"),
+        ("identification", "SCT"),
+        ("bic", bic),
+        ("beneficiary_name", beneficiary[:70]),
+        ("iban", iban),
+        ("amount", amount),
+        ("purpose", ""),
+        ("structured_reference", ""),
+        ("remittance", remittance),
+        ("information", ""),
+    )
 
 
 def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
@@ -110,6 +146,20 @@ def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
     if snapshot.payment_details.bic is not None:
         expected.append(snapshot.payment_details.bic)
     expected.extend(line.description for line in snapshot.lines)
+    giro_code = snapshot.payment_details.giro_code
+    giro_fields: tuple[tuple[str, str], ...] = ()
+    if giro_code is not None:
+        # The transfer the invoice asks for: its gross total under exactly
+        # the payment reference it names.
+        expected += ["GiroCode", "Verwendungszweck"]
+        gross = snapshot.gross.amount_minor
+        giro_fields = _giro_fields(
+            bic=snapshot.payment_details.bic or "",
+            beneficiary=snapshot.payment_details.account_holder,
+            iban=snapshot.payment_details.iban,
+            amount=f"EUR{gross // 100}.{gross % 100:02d}",
+            remittance=snapshot.payment_reference,
+        )
     rendered_lines = cast(list[dict[str, object]], presentation["lines"])
     expected.extend(str(line["gross"]) for line in rendered_lines)
     return Subject(
@@ -120,6 +170,11 @@ def _invoice_subject(snapshot: InvoiceDocumentSnapshot) -> Subject:
         created_at=snapshot.issued_at,
         expected_text=tuple(str(value) for value in expected),
         needs_page_break=snapshot.number == "KT26-LAYOUT-0001",
+        logos=1 if snapshot.issuer.logo is not None else 0,
+        giro_code=giro_code,
+        giro_fields=giro_fields,
+        # The GiroCode box must not push a usual invoice onto a second page.
+        single_page=giro_code is not None,
     )
 
 
@@ -155,6 +210,7 @@ def _cancellation_subject(document: InvoiceCancellationDocument) -> Subject:
         created_at=document.issued_at,
         expected_text=tuple(str(value) for value in expected),
         needs_page_break=document.number == "KT26-LAYOUT-0002",
+        logos=1 if document.issuer.logo is not None else 0,
     )
 
 
@@ -183,11 +239,35 @@ def _pledge_subject(document: DonationPledgeDocument) -> Subject:
     ]
     if document.body.bic is not None:
         expected.append(document.body.bic)
+    giro_fields: tuple[tuple[str, str], ...] = ()
+    if document.giro_code is not None:
+        # Schema 2: the code and, next to it, the same data to type in.
+        expected += [
+            "GiroCode",
+            f"Spende {document.number}",
+            iban_label(document.body.iban),
+        ]
+        amount_minor = document.amount.amount_minor
+        giro_fields = _giro_fields(
+            bic=document.body.bic or "",
+            beneficiary=document.body.bank_account_holder,
+            iban=document.body.iban,
+            amount=f"EUR{amount_minor // 100}.{amount_minor % 100:02d}",
+            remittance=f"Spende {document.number}",
+        )
+    logos = sum(
+        logo is not None
+        for logo in (
+            (document.issuer_logo, document.body.logo)
+            if document.schema_version >= 2
+            else ()
+        )
+    )
     return Subject(
         number=document.number,
         title=f"Spendenzusage {document.number}",
         author=document.body.legal_name,
-        render_version=PLEDGE_RENDER_VERSION,
+        render_version=pledge_template(document)[1],
         created_at=document.issued_at,
         expected_text=tuple(str(value) for value in expected),
         # The longest values need a second page; a usual pledge is one letter.
@@ -202,6 +282,9 @@ def _pledge_subject(document: DonationPledgeDocument) -> Subject:
             "Zahlbar bis",
         ),
         single_page=document.number != "SP26-LAYOUT-0001",
+        logos=logos,
+        giro_code=document.giro_code,
+        giro_fields=giro_fields,
     )
 
 
@@ -219,7 +302,13 @@ def _receipt_subject(document: DonationReceiptDocument) -> Subject:
         presentation["amount"],
         presentation["amountInWords"],
         presentation["receivedOn"],
-        presentation["noWaiver"],
+        # Schema 1 says it in a sentence, schema 2 with the paper form's
+        # checkboxes "Ja" / "Nein".
+        *(
+            (presentation["waiverQuestion"], "Ja", "Nein")
+            if document.schema_version >= 2
+            else (presentation["noWaiver"],)
+        ),
         presentation["notice"],
         presentation["purpose"],
         presentation["placeAndDate"],
@@ -231,7 +320,7 @@ def _receipt_subject(document: DonationReceiptDocument) -> Subject:
         number=document.number,
         title=f"Zuwendungsbestätigung {document.number}",
         author=document.body.legal_name,
-        render_version=RECEIPT_RENDER_VERSION,
+        render_version=receipt_template(document)[1],
         created_at=document.issued_at,
         expected_text=tuple(str(value) for value in expected),
         needs_page_break=False,
@@ -239,6 +328,14 @@ def _receipt_subject(document: DonationReceiptDocument) -> Subject:
         forbidden_text=("Rechnung", "Umsatzsteuer", "Netto", "Brutto"),
         # The official sample is one page.
         single_page=True,
+        logos=sum(
+            logo is not None
+            for logo in (
+                (document.issuer_logo, document.body.logo)
+                if document.schema_version >= 2
+                else ()
+            )
+        ),
     )
 
 
@@ -249,10 +346,14 @@ def _assert_expected_text(
     engine: str,
 ) -> None:
     normalized = _normal_text(extracted)
+    # A long German number word ("eintausendzweihundert…") wraps inside its
+    # table cell: one engine hyphenates it, pypdf drops the space at the
+    # line end. The compact reading compares the characters in order.
+    compact = _compact_text(extracted)
     missing = [
         value
         for value in subject.expected_text
-        if _normal_text(value) not in normalized
+        if _normal_text(value) not in normalized and _compact_text(value) not in compact
     ]
     if missing:
         raise PdfVerificationError(
@@ -302,6 +403,58 @@ def _verify_metadata(
     if creation_date is None or creation_date != subject.created_at:
         raise PdfVerificationError(
             f"PDF creation time is not the issue time: {subject.number}"
+        )
+
+
+def _verify_girocode(document: fitz.Document, subject: Subject) -> None:
+    """Decodes the QR codes of the first page with an independent decoder
+    (ZXing) and compares them with the snapshot: the exact bytes, error
+    correction level M, no ECI, and every element."""
+
+    page = document[0]
+    pixmap = page.get_pixmap(dpi=150, colorspace=fitz.csGRAY, alpha=False)
+    view = memoryview(pixmap.samples).cast("B", (pixmap.height, pixmap.width))
+    found = zxingcpp.read_barcodes(
+        view, formats=zxingcpp.barcode_formats_from_str("QRCode")
+    )
+    if subject.giro_code is None:
+        if found:
+            raise PdfVerificationError(
+                f"unexpected QR code in {subject.number}: {found[0].text!r}"
+            )
+        return
+    if len(found) != 1:
+        raise PdfVerificationError(
+            f"{subject.number}: {len(found)} QR codes instead of one GiroCode"
+        )
+    code = found[0]
+    if code.bytes != subject.giro_code.encode("utf-8"):
+        raise PdfVerificationError(
+            f"{subject.number}: the decoded GiroCode differs from the snapshot"
+        )
+    if code.ec_level != "M" or code.symbology_identifier != "]Q1":
+        raise PdfVerificationError(
+            f"{subject.number}: GiroCode with level {code.ec_level} and "
+            f"{code.symbology_identifier} instead of M without ECI"
+        )
+    fields = parse_payload(code.bytes.decode("utf-8"))
+    wrong = [
+        name for name, value in subject.giro_fields if getattr(fields, name) != value
+    ]
+    if wrong:
+        raise PdfVerificationError(
+            f"{subject.number}: GiroCode elements differ from the pledge: {wrong}"
+        )
+
+
+def _verify_logos(document: fitz.Document, subject: Subject) -> None:
+    """The first page embeds exactly the logos the snapshot names (the
+    GiroCode is vector graphics, not an image)."""
+
+    images = document[0].get_images(full=True)
+    if len(images) != subject.logos:
+        raise PdfVerificationError(
+            f"{subject.number}: {len(images)} images instead of {subject.logos} logos"
         )
 
 
@@ -389,6 +542,8 @@ def _verify_one(
                 raise PdfVerificationError(
                     f"font is not embedded: {snapshot.number}, XRef {xref}"
                 )
+        _verify_logos(document, snapshot)
+        _verify_girocode(document, snapshot)
         images = _render_pages(document, image_directory, snapshot.number)
 
     if snapshot.needs_page_break and len(images) < 2:
@@ -424,7 +579,9 @@ def verify(
 ) -> list[dict[str, object]]:
     for template in templates:
         template_source = template.read_text(encoding="utf-8")
-        if re.search(r"https?://|@preview|#image\s*\(", template_source, re.I):
+        # Images come only from files the snapshot names (logos, the
+        # GiroCode), never from a fixed path or the network.
+        if re.search(r"https?://|@preview|image\s*\(\s*\"", template_source, re.I):
             raise PdfVerificationError(
                 f"The template {template.name} references an external runtime resource."
             )

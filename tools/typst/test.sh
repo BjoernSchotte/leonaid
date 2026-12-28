@@ -127,7 +127,7 @@ docker run --rm \
   --tmpfs /tmp:rw,noexec,nosuid,nodev,size=192m \
   --user "$(id -u):$(id -g)" \
   --env HOME=/tmp \
-  --env PYTHONPATH=/workspace/src \
+  --env PYTHONPATH=/repo:/workspace/src \
   --volume "$root:/repo:ro" \
   --volume "$proof:/proof" \
   --entrypoint python \
@@ -159,7 +159,10 @@ verify_pdfs() {
     --template src/leonaid/adapters/typst/templates/invoice-v2.typ \
     --template src/leonaid/adapters/typst/templates/invoice-cancellation-v1.typ \
     --template src/leonaid/adapters/typst/templates/donation-pledge-v1.typ \
+    --template src/leonaid/adapters/typst/templates/donation-pledge-v2.typ \
     --template src/leonaid/adapters/typst/templates/donation-receipt-v1.typ \
+    --template src/leonaid/adapters/typst/templates/donation-receipt-v2.typ \
+    --template src/leonaid/adapters/typst/templates/leonaid-blocks.typ \
     "$@"
 }
 

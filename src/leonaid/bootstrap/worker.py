@@ -27,6 +27,7 @@ from leonaid.adapters.mail.secure_payload import SecureMailPayload
 from leonaid.adapters.mail.smtp import SmtpMailHandler
 from leonaid.adapters.mail.transport import SmtpTransport
 from leonaid.adapters.operations import structured_event
+from leonaid.adapters.postgres.document_logos import AsyncpgDocumentLogoRepository
 from leonaid.adapters.postgres.activity_projection import (
     ActionProgressActivityHandler,
 )
@@ -357,6 +358,7 @@ def _invoice_handlers(
     dependencies: HandlerDependencies,
 ) -> dict[str, OutboxEventHandler]:
     documents = AsyncpgGeneratedDocumentRepository(dependencies.pool)
+    logos = AsyncpgDocumentLogoRepository(dependencies.pool, dependencies.storage)
     # One handler for every document kind; the type picks its source. A new
     # kind adds its source here and uses ``document.render.requested.v1``.
     render = DocumentStorageHandler(
@@ -365,16 +367,19 @@ def _invoice_handlers(
             GeneratedDocumentType.INVOICE_PDF: InvoiceDocumentSource(
                 snapshots=documents,
                 renderer=TypstInvoiceRenderer(),
+                logos=logos,
             ),
             GeneratedDocumentType.INVOICE_CANCELLATION_PDF: (
                 InvoiceCancellationDocumentSource(
                     documents=documents,
                     renderer=TypstInvoiceCancellationRenderer(),
+                    logos=logos,
                 )
             ),
             GeneratedDocumentType.DONATION_PLEDGE_PDF: DonationPledgeDocumentSource(
                 documents=AsyncpgDonationRepository(dependencies.pool),
                 renderer=TypstDonationPledgeRenderer(),
+                logos=logos,
             ),
             GeneratedDocumentType.DONATION_RECEIPT_PDF: (
                 DonationReceiptDocumentSource(
@@ -383,6 +388,7 @@ def _invoice_handlers(
                         AsyncpgDonationRepository(dependencies.pool),
                     ),
                     renderer=TypstDonationReceiptRenderer(),
+                    logos=logos,
                 )
             ),
         },

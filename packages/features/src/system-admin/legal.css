@@ -87,6 +87,15 @@
 .legal-field.is-wide {
   grid-column: 1 / -1;
 }
+/* A logo preview on white, as it appears on paper. */
+.legal-logo-preview {
+  max-width: 16rem;
+  max-height: 4rem;
+  padding: var(--s-1);
+  object-fit: contain;
+  background: #fff;
+  border: var(--hair) solid var(--border);
+}
 .legal-edit-footer {
   display: flex;
   align-items: center;
