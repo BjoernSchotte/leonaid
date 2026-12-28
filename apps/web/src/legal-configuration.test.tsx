@@ -947,6 +947,8 @@ describe("LegalConfigurationPage part Spenden", () => {
       iban: "DE02 1203 0000 0000 2020 51",
       legalForm: "registered_association",
       legalName: "Förderverein Lions Club Musterstadt e. V.",
+      // Always sent: an omitted logo would keep the stored one.
+      logo: null,
       machineNotifiedOn: "2025-04-01",
       noticeDate: "2025-03-15",
       noticeKind: "feststellung_60a",
@@ -996,7 +998,7 @@ describe("LegalConfigurationPage part Spenden", () => {
     );
     expect(
       client.saveLegalConfigurationDraft.mock.calls[0]?.[0].donations,
-    ).toEqual({ ...receivingBody, assessmentPeriodTo: 2024 });
+    ).toEqual({ ...receivingBody, assessmentPeriodTo: 2024, logo: null });
   });
 
   it("shows a club without donations as such", async () => {
@@ -1044,5 +1046,153 @@ describe("LegalConfigurationPage part Spenden", () => {
     expect(draft.getByText("Name der Körperschaft")).toBeTruthy();
     // By hand: the machine date is in neither version and is no change.
     expect(draft.queryByText("Dem Finanzamt angezeigt am")).toBeNull();
+  });
+
+  describe("logos", () => {
+    const clubLogo = {
+      height: 120,
+      mediaType: "image/png" as const,
+      sha256: "a".repeat(64),
+      sizeBytes: 2048,
+      width: 480,
+    };
+    const newLogo = {
+      height: 300,
+      mediaType: "image/jpeg" as const,
+      sha256: "b".repeat(64),
+      sizeBytes: 4096,
+      width: 600,
+    };
+
+    function withLogos(initial: LegalConfigurationStateResponse) {
+      const client = fakeClient(initial);
+      const logos = {
+        getLegalLogo: vi.fn(
+          async () => new Blob([new Uint8Array([1])], { type: "image/png" }),
+        ),
+        uploadLegalLogo: vi.fn(async () => newLogo),
+      };
+      URL.createObjectURL = vi.fn(() => "blob:logo-preview");
+      URL.revokeObjectURL = vi.fn();
+      return Object.assign(client, logos);
+    }
+
+    it("uploads a club logo and sends its reference with the draft", async () => {
+      const client = withLogos(stateWith({ draft: null }));
+      client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
+      renderPage(
+        client as unknown as ReturnType<typeof fakeClient>,
+        identity(simoneId, "Simone System"),
+        "/admin/legal/carrier",
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
+      );
+      const editor = screen.getByTestId("legal-editor");
+      const file = new File([new Uint8Array([137, 80, 78, 71])], "logo.jpg", {
+        type: "image/jpeg",
+      });
+      fireEvent.change(within(editor).getByLabelText(/^Logo des Vereins/), {
+        target: { files: [file] },
+      });
+      await waitFor(() =>
+        expect(client.uploadLegalLogo).toHaveBeenCalledWith({ file }),
+      );
+      expect(
+        await within(editor).findByTestId("legal-field-issuerLogo-preview"),
+      ).toBeTruthy();
+      expect(client.getLegalLogo).toHaveBeenCalledWith(newLogo.sha256);
+      expect(editor.textContent).toContain("JPEG, 600 × 300 px");
+      fireEvent.click(
+        within(editor).getByRole("button", { name: "Als Entwurf speichern" }),
+      );
+      await waitFor(() =>
+        expect(client.saveLegalConfigurationDraft).toHaveBeenCalledWith(
+          expect.objectContaining({
+            issuer: expect.objectContaining({ logo: newLogo }),
+          }),
+        ),
+      );
+    });
+
+    it("removes a stored logo with an explicit null", async () => {
+      const withLogo = version(1, simone, {
+        issuer: { ...values().issuer, logo: clubLogo },
+      });
+      const client = withLogos(stateWith({ active: withLogo, draft: null }));
+      client.saveLegalConfigurationDraft.mockResolvedValueOnce(stateWith());
+      renderPage(
+        client as unknown as ReturnType<typeof fakeClient>,
+        identity(simoneId, "Simone System"),
+        "/admin/legal/carrier",
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
+      );
+      const editor = screen.getByTestId("legal-editor");
+      expect(editor.textContent).toContain("PNG, 480 × 120 px");
+      fireEvent.click(
+        within(editor).getByRole("button", { name: "Logo entfernen" }),
+      );
+      expect(editor.textContent).toContain("Kein Logo hinterlegt.");
+      fireEvent.click(
+        within(editor).getByRole("button", { name: "Als Entwurf speichern" }),
+      );
+      await waitFor(() =>
+        expect(client.saveLegalConfigurationDraft).toHaveBeenCalledWith(
+          expect.objectContaining({
+            issuer: expect.objectContaining({ logo: null }),
+          }),
+        ),
+      );
+    });
+
+    it("shows a refused upload at the field and keeps the old logo", async () => {
+      const client = withLogos(stateWith({ draft: null }));
+      client.uploadLegalLogo.mockRejectedValueOnce(
+        new ApiError(422, {
+          code: "document_logo_media_type_unsupported",
+          message: "Bitte laden Sie das Logo als PNG oder JPEG hoch.",
+          requestId: "req-logo",
+        }),
+      );
+      renderPage(
+        client as unknown as ReturnType<typeof fakeClient>,
+        identity(simoneId, "Simone System"),
+        "/admin/legal/carrier",
+      );
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Neuen Entwurf beginnen" }),
+      );
+      const editor = screen.getByTestId("legal-editor");
+      fireEvent.change(within(editor).getByLabelText(/^Logo des Vereins/), {
+        target: { files: [new File(["GIF89a"], "logo.gif")] },
+      });
+      await waitFor(() => expect(client.uploadLegalLogo).toHaveBeenCalled());
+      expect(await within(editor).findByText(/PNG oder JPEG/)).toBeTruthy();
+      expect(editor.textContent).toContain("Kein Logo hinterlegt.");
+    });
+
+    it("lists a new logo among the changes for review", async () => {
+      const client = withLogos(
+        stateWith({
+          active: version(1, simone),
+          draft: version(2, klara, {
+            issuer: { ...values().issuer, logo: clubLogo },
+          }),
+        }),
+      );
+      renderPage(
+        client as unknown as ReturnType<typeof fakeClient>,
+        identity(simoneId, "Simone System"),
+        "/admin/legal/carrier",
+      );
+      const diff = within(await screen.findByTestId("legal-draft")).getByRole(
+        "group",
+        { name: "Änderungen" },
+      );
+      expect(diff.textContent).toContain("Logo des Vereins");
+      expect(diff.textContent).toContain("PNG, 480 × 120 px");
+    });
   });
 });

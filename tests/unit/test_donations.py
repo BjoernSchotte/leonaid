@@ -527,7 +527,7 @@ def test_the_pledge_document_freezes_the_day_and_round_trips() -> None:
 def test_the_pledge_document_refuses_unknown_snapshots() -> None:
     payload = pledge_document().payload()
     with pytest.raises(DomainInvariantError) as error:
-        DonationPledgeDocument.from_payload({**payload, "schemaVersion": 2})
+        DonationPledgeDocument.from_payload({**payload, "schemaVersion": 3})
     assert code_of(error) == "donation_pledge_document_schema_unsupported"
     with pytest.raises(DomainInvariantError) as error:
         DonationPledgeDocument.from_payload({**payload, "body": None})

@@ -14,6 +14,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from leonaid.adapters.postgres.document_logos import issuer_logo_of_version
 from leonaid.adapters.postgres.document_series import allocate_document_number
 from leonaid.adapters.postgres.documents import AsyncpgGeneratedDocumentRepository
 from leonaid.adapters.postgres.invoice_deliveries import (
@@ -322,6 +323,7 @@ class AsyncpgDonationReceiptRepository:
                     number=number,
                     body=body,
                     issued_at=occurred_at,
+                    issuer_logo=await issuer_logo_of_version(connection, version_id),
                 )
                 version = len(record.receipts) + 1
                 await connection.execute(

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.rendered_documents import (
+    DocumentLogoContents,
     DocumentRendering,
     RenderedDocument,
 )
@@ -207,7 +209,11 @@ RenderedInvoiceDocument = RenderedDocument
 
 
 class InvoicePdfRenderer(Protocol):
-    def render(self, snapshot: InvoiceDocumentSnapshot) -> RenderedDocument: ...
+    def render(
+        self,
+        snapshot: InvoiceDocumentSnapshot,
+        logos: Mapping[str, bytes] | None = None,
+    ) -> RenderedDocument: ...
 
 
 class InvoiceSnapshotReader(Protocol):
@@ -224,9 +230,11 @@ class InvoiceDocumentSource:
         *,
         snapshots: InvoiceSnapshotReader,
         renderer: InvoicePdfRenderer,
+        logos: DocumentLogoContents,
     ) -> None:
         self._snapshots = snapshots
         self._renderer = renderer
+        self._logos = logos
 
     async def render(self, document: GeneratedDocument) -> DocumentRendering:
         if document.invoice_id is None:
@@ -234,8 +242,9 @@ class InvoiceDocumentSource:
         snapshot = await self._snapshots.invoice_snapshot(document.invoice_id)
         if snapshot is None:
             raise RuntimeError("Die Rechnung des Dokuments wurde nicht gefunden.")
+        logos = await self._logos.logo_contents((snapshot.issuer.logo,))
         # Typst runs as a blocking subprocess; keep the worker event loop free.
-        rendered = await asyncio.to_thread(self._renderer.render, snapshot)
+        rendered = await asyncio.to_thread(self._renderer.render, snapshot, logos)
         return DocumentRendering(
             rendered=rendered,
             storage_path=f"invoices/{snapshot.invoice_id}",

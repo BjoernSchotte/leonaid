@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -337,12 +338,27 @@ class Renderer:
     def __init__(self, filename: str) -> None:
         self.filename = filename
         self.rendered: list[object] = []
+        self.logos: list[dict[str, bytes]] = []
 
-    def render(self, snapshot: object) -> RenderedDocument:
+    def render(
+        self, snapshot: object, logos: Mapping[str, bytes] | None = None
+    ) -> RenderedDocument:
         self.rendered.append(snapshot)
+        self.logos.append(dict(logos or {}))
         return RenderedDocument.create(
             content=PDF, filename=self.filename, render_version="proof-v1"
         )
+
+
+class Logos:
+    """The snapshots of these tests name no logo."""
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[object, ...]] = []
+
+    async def logo_contents(self, logos: Iterable[object]) -> dict[str, bytes]:
+        self.asked.append(tuple(logos))
+        return {}
 
 
 def event(item: GeneratedDocument, event_type: str) -> ClaimedOutboxEvent:
@@ -371,10 +387,13 @@ def handler(
                 GeneratedDocumentType.INVOICE_PDF: InvoiceDocumentSource(
                     snapshots=documents,  # type: ignore[arg-type]
                     renderer=invoices,  # type: ignore[arg-type]
+                    logos=Logos(),  # type: ignore[arg-type]
                 ),
                 GeneratedDocumentType.INVOICE_CANCELLATION_PDF: (
                     InvoiceCancellationDocumentSource(
-                        documents=documents, renderer=cancellations
+                        documents=documents,
+                        renderer=cancellations,
+                        logos=Logos(),  # type: ignore[arg-type]
                     )
                 ),
             },

@@ -31,25 +31,41 @@
 #grid(
   columns: (1fr, auto),
   align: (left, right),
-  [
-    #grid(
-      columns: (12mm, 1fr),
-      gutter: 4mm,
-      align: horizon,
-      box(
-        width: 12mm,
-        height: 12mm,
-        fill: navy,
-        radius: 3mm,
-        align(center + horizon, text(fill: white, size: 15pt, weight: "bold")[L]),
+  // The club's logo when its snapshot names one (the file lies next to
+  // this template); otherwise the LeonAid mark, exactly as before logos.
+  ..if data.at("issuerLogo", default: none) != none {
+    let logo = data.issuerLogo
+    (
+      image(
+        logo.file,
+        width: logo.width * 1mm,
+        height: logo.height * 1mm,
+        fit: "contain",
       ),
+    )
+  } else {
+    (
       [
-        #text(size: 14pt, weight: "bold", fill: navy)[LeonAid]
-        #linebreak()
-        #text(size: 8pt, fill: muted)[Gemeinsam Wirkung organisieren]
+        #grid(
+          columns: (12mm, 1fr),
+          gutter: 4mm,
+          align: horizon,
+          box(
+            width: 12mm,
+            height: 12mm,
+            fill: navy,
+            radius: 3mm,
+            align(center + horizon, text(fill: white, size: 15pt, weight: "bold")[L]),
+          ),
+          [
+            #text(size: 14pt, weight: "bold", fill: navy)[LeonAid]
+            #linebreak()
+            #text(size: 8pt, fill: muted)[Gemeinsam Wirkung organisieren]
+          ],
+        )
       ],
     )
-  ],
+  },
   [
     #text(size: 24pt, weight: "bold", fill: navy)[Rechnung]
     #linebreak()

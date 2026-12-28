@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import replace
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
@@ -9,6 +10,8 @@ from uuid import UUID, uuid4
 import pytest
 
 from leonaid.application.legal_configuration import LegalConfigurationService
+from leonaid.domain.document_logos import DocumentLogo
+from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import (
     AccountStatus,
     GlobalRole,
@@ -23,6 +26,7 @@ from leonaid.domain.legal_configuration import (
 
 from leonaid.entrypoints.fastapi.schemas import SaveLegalConfigurationDraftRequest
 
+from .test_donations import body as receiving_body
 from .test_legal_configuration import valid_draft
 
 NOW = datetime(2026, 11, 7, tzinfo=timezone.utc)
@@ -185,3 +189,105 @@ def test_the_route_reports_omitted_fields_not_null_ones() -> None:
     assert "imprint_phone" in omitted
     assert "privacy_policy_text" in omitted
     assert "imprint_vat_id" not in omitted
+
+
+def logo(seed: str) -> DocumentLogo:
+    return DocumentLogo(
+        sha256=hashlib.sha256(seed.encode()).hexdigest(),
+        media_type="image/png",
+        width=480,
+        height=120,
+        size_bytes=1_234,
+    )
+
+
+def with_logos(
+    issuer: DocumentLogo | None, body: DocumentLogo | None
+) -> LegalConfigurationDraft:
+    draft = valid_draft()
+    return replace(
+        draft,
+        issuer=replace(draft.issuer, logo=issuer),
+        donations=receiving_body(logo=body),
+    )
+
+
+@pytest.mark.asyncio
+async def test_omitted_logos_keep_the_previous_ones() -> None:
+    previous = with_logos(logo("verein"), logo("empfaenger"))
+    repository = Repository(previous)
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+
+    await service.save_draft(
+        admin(),
+        configuration=with_logos(None, None),
+        expected_revision=2,
+        request_id="req-legal-logo-carry",
+        omitted_fields=frozenset({"issuer.logo", "donations.logo"}),
+    )
+
+    saved = repository.saved
+    assert saved is not None and saved.donations is not None
+    assert saved.issuer.logo == logo("verein")
+    assert saved.donations.logo == logo("empfaenger")
+
+
+@pytest.mark.asyncio
+async def test_sent_logos_replace_or_remove_the_previous_ones() -> None:
+    repository = Repository(with_logos(logo("verein"), logo("empfaenger")))
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+
+    await service.save_draft(
+        admin(),
+        configuration=with_logos(logo("neu"), None),
+        expected_revision=2,
+        request_id="req-legal-logo-replace",
+    )
+
+    saved = repository.saved
+    assert saved is not None and saved.donations is not None
+    assert saved.issuer.logo == logo("neu")
+    assert saved.donations.logo is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field", "code"),
+    (
+        ("issuer", "legal_iban_checksum_invalid"),
+        ("donations", "donation_body_iban_checksum_invalid"),
+    ),
+)
+async def test_a_new_draft_refuses_an_iban_with_a_wrong_check_digit(
+    field: str, code: str
+) -> None:
+    repository = Repository(None)
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+    draft = with_logos(None, None)
+    wrong = "DE02120300000000202052"
+    if field == "issuer":
+        draft = replace(draft, iban=wrong)
+    else:
+        assert draft.donations is not None
+        draft = replace(draft, donations=replace(draft.donations, iban=wrong))
+
+    with pytest.raises(DomainInvariantError) as error:
+        await service.save_draft(
+            admin(),
+            configuration=draft,
+            expected_revision=2,
+            request_id="req-legal-iban",
+        )
+
+    assert error.value.code == code
+    assert repository.saved is None
+
+
+def test_the_route_reports_omitted_logos() -> None:
+    from leonaid.entrypoints.fastapi.schemas import (
+        LegalIssuerRequest,
+        ReceivingBodyRequest,
+    )
+
+    assert "logo" in LegalIssuerRequest.model_fields
+    assert "logo" in ReceivingBodyRequest.model_fields

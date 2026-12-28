@@ -34,6 +34,7 @@ from leonaid.application.object_storage import (
 from leonaid.domain.calendar import local_day
 from leonaid.domain.donation_receipts import DonationReceiptDocument
 from leonaid.domain.donations import DonationPledgeDocument
+from leonaid.domain.girocode import epc_amount, parse_payload
 from leonaid.domain.invoice_cancellation_documents import InvoiceCancellationDocument
 from leonaid.domain.sessions import (
     SESSION_COOKIE_NAME,
@@ -579,8 +580,8 @@ async def donation_pledge(connection: asyncpg.Connection[Any]) -> None:
 
     A manager records a donation in the golden action. It takes the first
     number of the donation series; the worker renders the frozen pledge with
-    the `donation-pledge-v1` template; the API serves exactly those bytes and
-    the mail to the donor carries them.
+    the `donation-pledge-v2` template (with its GiroCode); the API serves
+    exactly those bytes and the mail to the donor carries them.
     """
 
     token = token_for("admin", ADMIN_ID)
@@ -690,6 +691,17 @@ async def donation_pledge(connection: asyncpg.Connection[Any]) -> None:
     if row is None:
         raise ContractFailure("The pledge document row is missing")
     snapshot = DonationPledgeDocument.from_payload(json.loads(row["pledge_snapshot"]))
+    # Every new pledge freezes its GiroCode: the body's account, the amount
+    # and the pledge number as the remittance (EPC069-12).
+    if snapshot.schema_version != 2 or snapshot.giro_code is None:
+        raise ContractFailure("The new pledge carries no GiroCode snapshot")
+    giro = parse_payload(snapshot.giro_code)
+    if (
+        giro.iban != snapshot.body.iban
+        or giro.amount != epc_amount(snapshot.amount)
+        or giro.remittance != f"Spende {snapshot.number}"
+    ):
+        raise ContractFailure("The GiroCode snapshot differs from the pledge")
     # Deterministic: rendering the stored snapshot again gives the same bytes.
     expected = TypstDonationPledgeRenderer().render(snapshot)
     retrieved = await storage().get(

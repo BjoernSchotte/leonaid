@@ -17,7 +17,9 @@ from uuid import UUID
 
 from leonaid.domain.calendar import local_day
 from leonaid.domain.commitments import Money
+from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.errors import DomainInvariantError
+from leonaid.domain.girocode import GiroCode
 from leonaid.domain.identity import require_aware
 from leonaid.domain.invoices import (
     BIC,
@@ -112,6 +114,8 @@ class ReceivingBody:
     # PENDING" until the club's tax adviser has read them.
     pledge_text: str
     receipt_liability_text: str
+    # "Logo des Zuwendungsempfängers" on pledges and receipts; None: none.
+    logo: DocumentLogo | None = None
 
     def __post_init__(self) -> None:
         for name, label, minimum, maximum in (
@@ -265,7 +269,7 @@ class ReceivingBody:
         )
 
     def payload(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "legalName": self.legal_name,
             "streetLine1": self.street_line_1,
             "postalCode": self.postal_code,
@@ -296,6 +300,10 @@ class ReceivingBody:
             "pledgeText": self.pledge_text,
             "receiptLiabilityText": self.receipt_liability_text,
         }
+        # Only with a logo: older snapshots keep their exact form.
+        if self.logo is not None:
+            payload["logo"] = self.logo.payload()
+        return payload
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> ReceivingBody:
@@ -336,6 +344,7 @@ class ReceivingBody:
             number_width=int(text("numberWidth")),
             pledge_text=text("pledgeText"),
             receipt_liability_text=text("receiptLiabilityText"),
+            logo=DocumentLogo.optional_from_payload(payload.get("logo")),
         )
 
 
@@ -742,7 +751,10 @@ class Donation:
         )
 
 
-DONATION_PLEDGE_DOCUMENT_SCHEMA_VERSION = 1
+# Version 2 adds the club's logo and the GiroCode; version 1 documents keep
+# rendering with their own template (donation-pledge-v1).
+DONATION_PLEDGE_DOCUMENT_SCHEMA_VERSION = 2
+SUPPORTED_PLEDGE_DOCUMENT_SCHEMA_VERSIONS = frozenset({1, 2})
 
 
 @dataclass(frozen=True, slots=True)
@@ -751,7 +763,8 @@ class DonationPledgeDocument:
 
     Not an invoice: no tax lines, nothing given in return. It shows the
     receiving body's name, address and bank details, never the invoice
-    issuer's. Frozen when the donation gets its number.
+    issuer's. Frozen when the donation gets its number, with the GiroCode
+    payload (EPC069-12) the PDF prints.
     """
 
     donation_id: UUID
@@ -764,6 +777,10 @@ class DonationPledgeDocument:
     action_purpose: str
     carrier_name: str
     body: ReceivingBody
+    # Version 2: the club's logo (None: none) and the GiroCode payload.
+    issuer_logo: DocumentLogo | None = None
+    giro_code: str | None = None
+    schema_version: int = DONATION_PLEDGE_DOCUMENT_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
         require_aware(self.issued_at, "issued_at")
@@ -778,6 +795,23 @@ class DonationPledgeDocument:
                     "donation_pledge_action_incomplete",
                     "Die Spendenzusage benötigt Name, Zweck und Träger der Aktion.",
                 )
+        if self.schema_version not in SUPPORTED_PLEDGE_DOCUMENT_SCHEMA_VERSIONS:
+            raise DomainInvariantError(
+                "donation_pledge_document_schema_unsupported",
+                f"Dokumentschema {self.schema_version} wird nicht unterstützt.",
+            )
+        if self.schema_version == 1 and (
+            self.issuer_logo is not None or self.giro_code is not None
+        ):
+            raise DomainInvariantError(
+                "donation_pledge_document_payload_invalid",
+                "Eine Spendenzusage der Version 1 trägt weder Logo noch GiroCode.",
+            )
+        if self.schema_version >= 2 and not self.giro_code:
+            raise DomainInvariantError(
+                "donation_pledge_document_payload_invalid",
+                "Die Spendenzusage benötigt den GiroCode.",
+            )
 
     @classmethod
     def issue(
@@ -788,7 +822,15 @@ class DonationPledgeDocument:
         action_name: str,
         action_purpose: str,
         carrier_name: str,
+        issuer_logo: DocumentLogo | None = None,
     ) -> DonationPledgeDocument:
+        giro_code = GiroCode.for_donation(
+            account_holder=body.bank_account_holder,
+            iban=body.iban,
+            bic=body.bic,
+            amount=donation.pledged,
+            pledge_number=donation.number,
+        )
         return cls(
             donation_id=donation.id,
             number=donation.number,
@@ -800,11 +842,13 @@ class DonationPledgeDocument:
             action_purpose=action_purpose,
             carrier_name=carrier_name,
             body=body,
+            issuer_logo=issuer_logo,
+            giro_code=giro_code.payload(),
         )
 
     def payload(self) -> dict[str, object]:
-        return {
-            "schemaVersion": DONATION_PLEDGE_DOCUMENT_SCHEMA_VERSION,
+        payload: dict[str, object] = {
+            "schemaVersion": self.schema_version,
             "donationId": str(self.donation_id),
             "number": self.number,
             "issuedAt": self.issued_at.isoformat(),
@@ -817,11 +861,17 @@ class DonationPledgeDocument:
             "carrierName": self.carrier_name,
             "body": self.body.payload(),
         }
+        if self.schema_version >= 2:
+            payload["issuerLogo"] = (
+                self.issuer_logo.payload() if self.issuer_logo is not None else None
+            )
+            payload["giroCode"] = self.giro_code
+        return payload
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> DonationPledgeDocument:
         version = payload.get("schemaVersion")
-        if version != DONATION_PLEDGE_DOCUMENT_SCHEMA_VERSION:
+        if version not in SUPPORTED_PLEDGE_DOCUMENT_SCHEMA_VERSIONS:
             raise DomainInvariantError(
                 "donation_pledge_document_schema_unsupported",
                 f"Dokumentschema {version} wird nicht unterstützt.",
@@ -833,6 +883,7 @@ class DonationPledgeDocument:
                 "donation_pledge_document_payload_invalid",
                 "Der Snapshot der Spendenzusage ist ungültig.",
             )
+        giro_code = payload.get("giroCode")
         return cls(
             donation_id=UUID(str(payload["donationId"])),
             number=str(payload["number"]),
@@ -844,4 +895,7 @@ class DonationPledgeDocument:
             action_purpose=str(payload["actionPurpose"]),
             carrier_name=str(payload["carrierName"]),
             body=ReceivingBody.from_payload(body),
+            issuer_logo=DocumentLogo.optional_from_payload(payload.get("issuerLogo")),
+            giro_code=str(giro_code) if giro_code is not None else None,
+            schema_version=int(str(version)),
         )

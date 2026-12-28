@@ -16,6 +16,7 @@ from leonaid.domain.commitments import (
     Money,
 )
 from leonaid.domain.calendar import local_day
+from leonaid.domain.document_logos import DocumentLogo
 from leonaid.domain.errors import DomainInvariantError
 
 INVOICE_NUMBER = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,31}$")
@@ -83,6 +84,9 @@ class InvoiceIssuerSnapshot:
     country_code: str
     tax_identifier: str
     email: str
+    # The club's logo on the document; fixed with the snapshot, so a later
+    # logo never changes an issued document. None: no logo, as before.
+    logo: DocumentLogo | None = None
 
     def __post_init__(self) -> None:
         for field, code, label in (
@@ -116,8 +120,8 @@ class InvoiceIssuerSnapshot:
                 "Die E-Mail des Rechnungsausstellers ist ungültig.",
             )
 
-    def payload(self) -> dict[str, str]:
-        return {
+    def payload(self) -> dict[str, object]:
+        payload: dict[str, object] = {
             "legalName": self.legal_name,
             "streetLine1": self.street_line_1,
             "postalCode": self.postal_code,
@@ -126,6 +130,11 @@ class InvoiceIssuerSnapshot:
             "taxIdentifier": self.tax_identifier,
             "email": self.email,
         }
+        # Only with a logo: snapshots without one stay byte for byte as
+        # they were before logos existed.
+        if self.logo is not None:
+            payload["logo"] = self.logo.payload()
+        return payload
 
     @classmethod
     def from_payload(cls, payload: dict[str, object]) -> InvoiceIssuerSnapshot:
@@ -137,6 +146,7 @@ class InvoiceIssuerSnapshot:
             country_code=str(payload["countryCode"]),
             tax_identifier=str(payload["taxIdentifier"]),
             email=str(payload["email"]),
+            logo=DocumentLogo.optional_from_payload(payload.get("logo")),
         )
 
 

@@ -9,7 +9,9 @@ import pytest
 
 from leonaid.adapters.typst.donation_receipt_renderer import (
     RECEIPT_RENDER_VERSION,
+    RECEIPT_V1_RENDER_VERSION,
     receipt_render_payload,
+    receipt_template,
 )
 from leonaid.application.donation_receipts import receipt_mail
 from leonaid.domain.commitments import Money
@@ -119,6 +121,38 @@ def test_numbers_outside_the_range_are_refused(value: int) -> None:
 )
 def test_the_amount_is_spelled_with_cents_as_a_fraction(minor: int, words: str) -> None:
     assert amount_in_words(Money(minor, "EUR")) == words
+
+
+@pytest.mark.parametrize(
+    ("minor", "words"),
+    (
+        (0, "null Euro"),
+        (1, "null Euro ein Cent"),
+        (100, "ein Euro"),
+        (1_100, "elf Euro"),
+        (1_600, "sechzehn Euro"),
+        (1_700, "siebzehn Euro"),
+        (2_100, "einundzwanzig Euro"),
+        (10_000, "einhundert Euro"),
+        (10_100, "einhunderteins Euro"),
+        (100_000, "eintausend Euro"),
+        (100_100, "eintausendeins Euro"),
+        (100_000_000, "eine Million Euro"),
+        (12_550, "einhundertfünfundzwanzig Euro fünfzig Cent"),
+        (101, "ein Euro ein Cent"),
+        (111, "ein Euro elf Cent"),
+        (1_617, "sechzehn Euro siebzehn Cent"),
+        (2_121, "einundzwanzig Euro einundzwanzig Cent"),
+        (99, "null Euro neunundneunzig Cent"),
+        (
+            123_456_789,
+            "eine Million zweihundertvierunddreißigtausend"
+            "fünfhundertsiebenundsechzig Euro neunundachtzig Cent",
+        ),
+    ),
+)
+def test_the_new_layout_spells_the_cents_too(minor: int, words: str) -> None:
+    assert amount_in_words(Money(minor, "EUR"), cents_in_words=True) == words
 
 
 def test_only_euro_amounts_are_spelled() -> None:
@@ -243,7 +277,7 @@ def test_a_receipt_signed_by_hand_is_marked_so() -> None:
 def test_the_snapshot_refuses_unknown_versions() -> None:
     payload = document().payload()
     with pytest.raises(DomainInvariantError) as error:
-        DonationReceiptDocument.from_payload({**payload, "schemaVersion": 2})
+        DonationReceiptDocument.from_payload({**payload, "schemaVersion": 3})
     assert code_of(error) == "donation_receipt_document_schema_unsupported"
     with pytest.raises(DomainInvariantError) as error:
         DonationReceiptDocument.from_payload({**payload, "donor": None})
@@ -309,8 +343,12 @@ def test_the_receipt_pdf_follows_the_official_sample() -> None:
         "im Sinne des § 10b des Einkommensteuergesetzes"
     )
     assert payload["amount"] == "1.234,56 €"
+    # Schema 2 (the new layout) spells the cents as well.
     assert payload["amountInWords"] == (
-        "eintausendzweihundertvierunddreißig Euro 56/100"
+        "eintausendzweihundertvierunddreißig Euro sechsundfünfzig Cent"
+    )
+    assert payload["waiverQuestion"] == (
+        "Es handelt sich um den Verzicht auf Erstattung von Aufwendungen:"
     )
     assert payload["receivedOn"] == "12.11.2026"
     assert payload["noWaiver"] == (
@@ -355,3 +393,38 @@ def test_the_receipt_mail_names_number_amount_and_day() -> None:
     assert "Zuwendungsbestätigung ZB26-0001 für Ihre Steuererklärung" in text
     assert "ohne Unterschrift gültig" in text
     assert text.endswith("Förderverein Lions Club Musterstadt e. V.")
+
+
+def test_the_new_layout_has_checkboxes_and_a_footer_with_the_account() -> None:
+    presentation = receipt_render_payload(document(donation=paid(12_550)))
+    assert presentation["amountInWords"] == (
+        "einhundertfünfundzwanzig Euro fünfzig Cent"
+    )
+    assert presentation["issuerLogo"] is None and presentation["bodyLogo"] is None
+    footer = presentation["footer"]
+    assert isinstance(footer, dict)
+    assert footer["address"] == (
+        "Förderverein Lions Club Musterstadt e. V. · Marktplatz 1 · 12345 Musterstadt"
+    )
+    assert footer["bank"] == (
+        "Spendenkonto: Förderverein Lions Club Musterstadt e. V. · "
+        "IBAN DE02 1203 0000 0000 2020 51 · BIC BYLADEM1001"
+    )
+
+
+def test_version_1_receipts_keep_their_template_and_fraction() -> None:
+    current = document(donation=paid(123_456))
+    old_payload = {
+        key: value for key, value in current.payload().items() if key != "issuerLogo"
+    }
+    old = DonationReceiptDocument.from_payload({**old_payload, "schemaVersion": 1})
+    assert old.schema_version == 1 and old.issuer_logo is None
+    assert old.payload() == {**old_payload, "schemaVersion": 1}
+    assert receipt_template(old) == ("donation-receipt-v1", RECEIPT_V1_RENDER_VERSION)
+    presentation = receipt_render_payload(old)
+    assert presentation["renderVersion"] == RECEIPT_V1_RENDER_VERSION
+    assert presentation["amountInWords"] == (
+        "eintausendzweihundertvierunddreißig Euro 56/100"
+    )
+    for key in ("footer", "waiverQuestion", "issuerLogo", "bodyLogo"):
+        assert key not in presentation

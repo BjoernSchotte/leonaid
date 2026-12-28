@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from leonaid.adapters.postgres.document_logos import issuer_logo_of_version
 from leonaid.adapters.postgres.document_series import allocate_document_number
 from leonaid.adapters.postgres.donation_receipts import load_receipts
 from leonaid.adapters.postgres.documents import AsyncpgGeneratedDocumentRepository
@@ -208,6 +209,7 @@ async def insert_donation(
         action_name=str(action["name"]),
         action_purpose=str(action["purpose"]),
         carrier_name=str(action["carrier_name"]),
+        issuer_logo=await issuer_logo_of_version(connection, version_id),
     )
     await connection.execute(
         """

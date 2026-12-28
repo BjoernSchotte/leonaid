@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.rendered_documents import (
+    DocumentLogoContents,
     DocumentRendering,
     RenderedDocument,
 )
@@ -15,7 +17,11 @@ from leonaid.domain.invoice_cancellation_documents import InvoiceCancellationDoc
 
 
 class InvoiceCancellationPdfRenderer(Protocol):
-    def render(self, document: InvoiceCancellationDocument) -> RenderedDocument: ...
+    def render(
+        self,
+        document: InvoiceCancellationDocument,
+        logos: Mapping[str, bytes] | None = None,
+    ) -> RenderedDocument: ...
 
 
 class InvoiceCancellationDocumentReader(Protocol):
@@ -32,9 +38,11 @@ class InvoiceCancellationDocumentSource:
         *,
         documents: InvoiceCancellationDocumentReader,
         renderer: InvoiceCancellationPdfRenderer,
+        logos: DocumentLogoContents,
     ) -> None:
         self._documents = documents
         self._renderer = renderer
+        self._logos = logos
 
     async def render(self, document: GeneratedDocument) -> DocumentRendering:
         if document.invoice_id is None:
@@ -44,8 +52,9 @@ class InvoiceCancellationDocumentSource:
         )
         if snapshot is None:
             raise RuntimeError("Die Stornorechnung des Dokuments wurde nicht gefunden.")
+        logos = await self._logos.logo_contents((snapshot.issuer.logo,))
         # Typst runs as a blocking subprocess; keep the worker event loop free.
-        rendered = await asyncio.to_thread(self._renderer.render, snapshot)
+        rendered = await asyncio.to_thread(self._renderer.render, snapshot, logos)
         return DocumentRendering(
             rendered=rendered,
             storage_path=(

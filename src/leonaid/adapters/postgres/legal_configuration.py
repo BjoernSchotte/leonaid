@@ -9,6 +9,10 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from leonaid.adapters.postgres.document_logos import (
+    issuer_logo_of_version,
+    require_registered_logos,
+)
 from leonaid.adapters.postgres.invoice_profiles import ensure_invoice_profiles
 from leonaid.application.errors import Conflict, ResourceNotFound
 from leonaid.domain.donations import ReceivingBody
@@ -74,6 +78,15 @@ class AsyncpgLegalConfigurationRepository:
             async with connection.transaction():
                 state = await self._locked_state(connection)
                 self._require_revision(state, expected_revision)
+                await require_registered_logos(
+                    connection,
+                    (
+                        configuration.issuer.logo,
+                        configuration.donations.logo
+                        if configuration.donations is not None
+                        else None,
+                    ),
+                )
                 version = int(
                     await connection.fetchval(
                         "SELECT COALESCE(MAX(version), 0) + 1 "
@@ -101,14 +114,15 @@ class AsyncpgLegalConfigurationRepository:
                         imprint_vat_id, imprint_content_responsible_name,
                         imprint_content_responsible_address,
                         privacy_policy_text, member_privacy_notice_text,
-                        legal_form, donations, imprint_email
+                        legal_form, donations, imprint_email,
+                        issuer_logo_sha256
                     )
                     VALUES (
                         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
                         $13, $14, $15, $16, $17, $18, $19, $20, $21, $22,
                         $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33,
                         $34, $35, $36, $37, $38, $39, $40, $41, $42, $43,
-                        $44::jsonb, $45
+                        $44::jsonb, $45, $46
                     )
                     """,
                     version_id,
@@ -168,6 +182,11 @@ class AsyncpgLegalConfigurationRepository:
                         else None
                     ),
                     configuration.imprint_email,
+                    (
+                        configuration.issuer.logo.sha256
+                        if configuration.issuer.logo is not None
+                        else None
+                    ),
                 )
                 revision = await self._update_state(
                     connection,
@@ -428,6 +447,11 @@ class AsyncpgLegalConfigurationRepository:
                 country_code=str(row["country_code"]),
                 tax_identifier=str(row["tax_identifier"]),
                 email=str(row["issuer_email"]),
+                logo=(
+                    await issuer_logo_of_version(connection, row["id"])
+                    if row["issuer_logo_sha256"] is not None
+                    else None
+                ),
             ),
             bank_account_holder=str(row["bank_account_holder"]),
             iban=str(row["iban"]),

@@ -26,6 +26,7 @@ from leonaid.adapters.feature_flags.openfeature import (
 from leonaid.adapters.http_readiness import HttpReadinessProbe
 from leonaid.adapters.mail.secure_payload import SecureMailPayload
 from leonaid.application.order_mails import OrderMailLinkResolver
+from leonaid.adapters.postgres.document_logos import AsyncpgDocumentLogoRepository
 from leonaid.adapters.postgres.acquisition import (
     AsyncpgAcquisitionPolicyRepository,
 )
@@ -126,6 +127,7 @@ from leonaid.application.donations import DonationService
 from leonaid.application.invoice_settlements import InvoiceSettlementService
 from leonaid.application.invoices import InvoiceService
 from leonaid.application.invitations import InvitationService
+from leonaid.application.document_logos import DocumentLogoService
 from leonaid.application.legal_configuration import LegalConfigurationService
 from leonaid.adapters.operations import (
     ApiMetrics,
@@ -494,6 +496,9 @@ def create_app(configured_settings: Settings | None = None) -> FastAPI:
         application.state.document_service = GeneratedDocumentService(
             repository=document_repository,
             storage=object_storage,
+        )
+        application.state.document_logo_service = DocumentLogoService(
+            AsyncpgDocumentLogoRepository(pool, object_storage)
         )
         (
             application.state.survey_service,

@@ -17,6 +17,7 @@ from leonaid.adapters.postgres.retry import (
     serialization_pause,
 )
 from leonaid.adapters.postgres.delivery import lock_configuration
+from leonaid.adapters.postgres.document_logos import issuer_logo_of_version
 from leonaid.adapters.postgres.document_series import (
     allocate_document_number,
     peek_next_serial,
@@ -397,6 +398,13 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                 "Das Rechnungsprofil entspricht nicht der aktiven "
                 "Träger- und Steuerkonfiguration.",
             )
+        # The club's logo of the active version goes into the issuer
+        # snapshot: the invoice keeps it, whatever logo comes later.
+        issuer_logo = await issuer_logo_of_version(
+            connection, active_legal_configuration_id
+        )
+        if issuer_logo is not None:
+            profile = replace(profile, issuer=replace(profile.issuer, logo=issuer_logo))
         line_rows = await connection.fetch(
             """
             SELECT

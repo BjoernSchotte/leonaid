@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from datetime import date, datetime
 from pathlib import Path
 
+from leonaid.adapters.typst.document_assets import DocumentAssetError, place_logo
 from leonaid.application.invoice_documents import InvoiceDocumentSnapshot
 from leonaid.application.rendered_documents import RenderedDocument
 
@@ -17,6 +20,11 @@ TYPST_VERSION = "0.13.1"
 TEMPLATE_VERSION = "invoice-v2"
 RENDER_VERSION = f"{TEMPLATE_VERSION}+typst-{TYPST_VERSION}"
 DEFAULT_TEMPLATE = Path(__file__).with_name("templates") / "invoice-v2.typ"
+# Files next to the template: lower case, no directories.
+ASSET_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}\.(?:png|jpg|svg)$")
+# The club's logo in the header of an invoice: about 20 mm high.
+ISSUER_LOGO_HEIGHT_MM = 20.0
+ISSUER_LOGO_MAX_WIDTH_MM = 80.0
 
 UNIT_LABELS = {
     "box": ("Box", "Boxen"),
@@ -52,10 +60,18 @@ def _iban_label(value: str) -> str:
     return " ".join(value[index : index + 4] for index in range(0, len(value), 4))
 
 
-def render_payload(snapshot: InvoiceDocumentSnapshot) -> dict[str, object]:
-    """Create renderer-only presentation data from the immutable snapshot."""
+def render_payload(
+    snapshot: InvoiceDocumentSnapshot,
+    *,
+    issuer_logo: dict[str, object] | None = None,
+) -> dict[str, object]:
+    """Create renderer-only presentation data from the immutable snapshot.
 
-    return {
+    ``issuer_logo`` is the placement from ``place_logo``; without a logo the
+    data stays exactly what it was before logos existed.
+    """
+
+    payload: dict[str, object] = {
         "renderVersion": RENDER_VERSION,
         "number": snapshot.number,
         "title": f"Rechnung {snapshot.number}",
@@ -89,6 +105,9 @@ def render_payload(snapshot: InvoiceDocumentSnapshot) -> dict[str, object]:
         "taxNote": snapshot.tax_note,
         "paymentReference": snapshot.payment_reference,
     }
+    if issuer_logo is not None:
+        payload["issuerLogo"] = issuer_logo
+    return payload
 
 
 class TypstCompiler:
@@ -140,14 +159,24 @@ class TypstCompiler:
         payload: dict[str, object],
         created_at: datetime,
         label: str,
+        assets: Mapping[str, bytes] | None = None,
     ) -> bytes:
-        """``label`` names the document in errors, for example "Rechnung X"."""
+        """``label`` names the document in errors, for example "Rechnung X".
+
+        ``assets`` are further files next to the template (logos, the
+        GiroCode); the template reads only those its data names.
+        """
 
         self._verify_runtime()
         if not template.is_file():
             raise TypstRenderError(
                 f"Die versionierte Vorlage {template_version} fehlt."
             )
+        files = dict(assets or {})
+        if any(
+            ASSET_NAME.fullmatch(name) is None or name == data_name for name in files
+        ):
+            raise TypstRenderError(f"{label} nennt eine ungültige Zusatzdatei.")
         creation_timestamp = int(created_at.timestamp())
         with tempfile.TemporaryDirectory(prefix="leonaid-typst-") as temporary:
             work = Path(temporary)
@@ -163,6 +192,8 @@ class TypstCompiler:
                 ),
                 encoding="utf-8",
             )
+            for name, content in sorted(files.items()):
+                (work / name).write_bytes(content)
             environment = {
                 "HOME": temporary,
                 "PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin"),
@@ -217,14 +248,30 @@ class TypstInvoiceRenderer:
     def render(
         self,
         snapshot: InvoiceDocumentSnapshot,
+        logos: Mapping[str, bytes] | None = None,
     ) -> RenderedDocument:
+        """``logos`` holds the logo files by SHA-256 (``DocumentLogoContents``)."""
+
+        assets: dict[str, bytes] = {}
+        try:
+            issuer_logo = place_logo(
+                snapshot.issuer.logo,
+                role="issuer",
+                contents=logos or {},
+                assets=assets,
+                max_width_mm=ISSUER_LOGO_MAX_WIDTH_MM,
+                max_height_mm=ISSUER_LOGO_HEIGHT_MM,
+            )
+        except DocumentAssetError as error:
+            raise TypstRenderError(str(error)) from error
         content = self._compiler.compile(
             template=self._template,
             template_version=TEMPLATE_VERSION,
             data_name="invoice.json",
-            payload=render_payload(snapshot),
+            payload=render_payload(snapshot, issuer_logo=issuer_logo),
             created_at=snapshot.issued_at,
             label=f"Rechnung {snapshot.number}",
+            assets=assets,
         )
         return RenderedDocument.create(
             content=content,

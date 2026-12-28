@@ -13,7 +13,16 @@ from typing import Annotated, Literal, cast
 from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Query, Request, Response, status
+from fastapi import (
+    APIRouter,
+    File,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
 
 from fastapi.responses import PlainTextResponse
 
@@ -185,6 +194,7 @@ from leonaid.application.identity import (
     RoleAssignmentChange,
 )
 from leonaid.application.invitations import InvitationService
+from leonaid.application.document_logos import DocumentLogoService
 from leonaid.application.legal_configuration import LegalConfigurationService
 from leonaid.application.operations import OperationsService, RequestDiagnostics
 from leonaid.entrypoints.fastapi.prometheus import render_operations_metrics
@@ -263,6 +273,7 @@ from leonaid.domain.invoice_settlements import (
     PaymentReversal,
 )
 from leonaid.domain.privacy import ConsentRecord, PrivacySubjectReport
+from leonaid.domain.document_logos import MAX_LOGO_BYTES, DocumentLogo
 from leonaid.domain.legal_configuration import (
     EInvoiceDecision,
     LegalConfigurationDraft,
@@ -411,6 +422,7 @@ from leonaid.entrypoints.fastapi.schemas import (
     LegalConfigurationStateResponse,
     LegalConfigurationValuesResponse,
     LegalConfigurationVersionResponse,
+    DocumentLogoReference,
     LegalIssuerResponse,
     LegalRetentionResponse,
     CancelInvoiceRequest,
@@ -3389,6 +3401,7 @@ async def save_legal_configuration_draft(
                 country_code=issuer.country_code,
                 tax_identifier=issuer.tax_identifier,
                 email=issuer.email,
+                logo=document_logo(issuer.logo),
             ),
             bank_account_holder=body.bank_account_holder,
             iban=body.iban,
@@ -3432,9 +3445,10 @@ async def save_legal_configuration_draft(
             donations=(
                 ReceivingBody(
                     **{
-                        **body.donations.model_dump(),
+                        **body.donations.model_dump(exclude={"logo"}),
                         "notice_kind": ExemptionNoticeKind(body.donations.notice_kind),
                         "signing": ReceiptSigning(body.donations.signing),
+                        "logo": document_logo(body.donations.logo),
                     }
                 )
                 if body.donations is not None
@@ -3443,14 +3457,110 @@ async def save_legal_configuration_draft(
         ),
         expected_revision=body.expected_revision,
         request_id=request_id(request),
-        omitted_fields=frozenset(
-            type(body).model_fields.keys() - body.model_fields_set
+        omitted_fields=frozenset(type(body).model_fields.keys() - body.model_fields_set)
+        | (
+            frozenset({"issuer.logo"})
+            if "logo" not in body.issuer.model_fields_set
+            else frozenset()
+        )
+        | (
+            frozenset({"donations.logo"})
+            if body.donations is not None
+            and "logo" not in body.donations.model_fields_set
+            else frozenset()
         ),
     )
     response.headers["Cache-Control"] = "no-store"
     return legal_configuration_state_response(
         state,
         production=service.production,
+    )
+
+
+def document_logo(reference: DocumentLogoReference | None) -> DocumentLogo | None:
+    if reference is None:
+        return None
+    return DocumentLogo(
+        sha256=reference.sha256,
+        media_type=reference.media_type,
+        width=reference.width,
+        height=reference.height,
+        size_bytes=reference.size_bytes,
+    )
+
+
+def document_logo_service(request: Request) -> DocumentLogoService:
+    return cast(DocumentLogoService, request.app.state.document_logo_service)
+
+
+@router.post(
+    "/api/v1/admin/legal/logos",
+    operation_id="uploadLegalLogo",
+    response_model=DocumentLogoReference,
+    responses=AUTHENTICATED_ERROR_RESPONSES,
+    tags=["legal-configuration"],
+)
+async def upload_legal_logo(
+    request: Request,
+    response: Response,
+    file: UploadFile = File(
+        description="PNG or JPEG, at most 2 MiB and 4000 × 4000 px."
+    ),
+) -> DocumentLogoReference:
+    """Stores a logo for the legal configuration. It is printed only once a
+    draft names it and that version is approved and activated."""
+
+    actor = await identity_service(request).authenticate_fresh(session_token(request))
+    form = await request.form()
+    names = [key for key, _value in form.multi_items()]
+    if names != ["file"]:
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("body",),
+                    "type": "value_error",
+                    "msg": "Erwartet wird genau ein Feld „file“.",
+                }
+            ]
+        )
+    # One byte more than allowed is enough to reject a too large file (422).
+    content = await file.read(MAX_LOGO_BYTES + 1)
+    logo = await document_logo_service(request).upload(
+        actor, content, request_id=request_id(request)
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return DocumentLogoReference.model_validate(logo)
+
+
+@router.get(
+    "/api/v1/admin/legal/logos/{sha256}",
+    operation_id="getLegalLogo",
+    response_class=Response,
+    responses={
+        **AUTHENTICATED_ERROR_RESPONSES,
+        200: {
+            "content": {
+                "image/png": {"schema": {"type": "string", "format": "binary"}},
+                "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+            },
+            "description": "The stored logo file.",
+        },
+    },
+    tags=["legal-configuration"],
+)
+async def get_legal_logo(sha256: str, request: Request) -> Response:
+    """The stored logo, for the preview in the legal configuration."""
+
+    actor = await identity_service(request).authenticate(session_token(request))
+    logo, content = await document_logo_service(request).download(actor, sha256)
+    return Response(
+        content=content,
+        media_type=logo.media_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'inline; filename="logo.{logo.extension}"',
+        },
     )
 
 
