@@ -913,12 +913,17 @@ of this push, `vulnerability-scan.json`, to the edge pre-release while the
 edge tag is still this commit; the `edge` job removes the previous build's
 record when it publishes ([Vulnerability gate](#vulnerability-gate)).
 
-Staging follows edge with `leonaid-auto-upgrade.timer` (every minute, only
-with `LEONAID_UPGRADE_CHANNEL=edge` in `/etc/leonaid/upgrade.env`), so a
-merge reaches staging without a release. An idle run downloads only the
-edge `release-images.env` (a release download URL, no REST API rate limit),
-logs one line and ends within seconds; systemd and the stack lock rule out
-overlapping runs.
+Staging is the edge stack on the homelab cluster: the `edge` job writes the
+build to the branch `deploy/edge`, and Argo CD deploys it within minutes.
+
+`upgrade-rehearsal` (after `edge`, only when that run published edge) does
+what the staging VM did: it installs the newest release from its published
+images and files, adds data, runs `./leonaid upgrade --channel edge` to this
+push's build (the edge job's release files as an artifact, so a newer push
+cannot swap them) and checks that the installation serves and kept its data
+(`tools/upgrade_rehearsal/rehearse.sh`). `./leonaid release` and
+`release.yml` require it green on the release commit; it is outside the CI
+gate.
 
 `ghcr-cleanup.yml` deletes, weekly, image versions older than 30 days whose
 tags are all `inputs-*`/`branch-inputs-*`/`tree-*`/`sha-*`. A version that a release or `main` also tags is

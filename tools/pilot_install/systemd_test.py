@@ -276,77 +276,8 @@ def check_crm_repair(root: Path) -> None:
                 raise UnitError("a full run must end before the next one is due")
 
 
-def check_auto_upgrade(root: Path) -> None:
-    """Staging auto-upgrade: upgrade --follow (edge or stable) every few minutes."""
-    directory = root / "infra/pilot/systemd"
-    environment = read_env(directory / "upgrade.env.example")
-    backup_environment = read_env(directory / "backup.env.example")
-    for key, value in environment.items():
-        if not value.startswith("/"):
-            raise UnitError(f"upgrade.env.example {key} must be an absolute path")
-    for key, value in backup_environment.items():
-        if environment.get(key) != value:
-            raise UnitError(f"upgrade.env.example must repeat {key} of backup.env")
-    cli = (root / "leonaid").read_text(encoding="utf-8")
-    body = cli.split("\nupgrade_to_release() {\n", 1)[1].split("\n}\n", 1)[0]
-    read = set(re.findall(r'upgrade_setting "[^"]*" (LEONAID_[A-Z_]+)\)', body))
-    unread = set(environment) - {"LEONAID_CHECKOUT"} - read
-    if unread:
-        raise UnitError(
-            f"upgrade.env.example names settings ./leonaid upgrade ignores: {sorted(unread)}"
-        )
-    name = "leonaid-auto-upgrade.service"
-    service = parse_unit(directory / name, "service")
-    require_docker(service, name)
-    settings = service.get("Service", {})
-    require_hardening(settings, name, "/etc/leonaid/upgrade.env")
-    if exec_words(settings, name) != [
-        "./leonaid",
-        "upgrade",
-        "--follow",
-        "--config",
-        "/etc/leonaid/upgrade.env",
-    ]:
-        raise UnitError(f"{name}: ExecStart must run ./leonaid upgrade --follow")
-    # Production never upgrades by itself: only an explicit opt-in starts a run.
-    if settings.get("ExecCondition") != (
-        """/bin/sh -c 'case "$$LEONAID_UPGRADE_CHANNEL" in edge|stable) ;; *) exit 1 ;; esac'"""
-    ):
-        raise UnitError(
-            f"{name} must run only with LEONAID_UPGRADE_CHANNEL=edge or stable"
-        )
-    if "LEONAID_UPGRADE_CHANNEL" in environment:
-        raise UnitError("upgrade.env.example must not opt in to a channel")
-    if settings.get("Environment") != "LEONAID_STACK_LOCK_BUSY=skip":
-        raise UnitError(f"{name} must skip quietly while the stack lock is held")
-    # Every minute: an idle run logs its one line, not systemd's info lines.
-    if (
-        settings.get("SyslogLevel") != "notice"
-        or settings.get("LogLevelMax") != "notice"
-    ):
-        raise UnitError(
-            f"{name} must log at notice and drop systemd's info lines "
-            "(SyslogLevel=notice, LogLevelMax=notice)"
-        )
-    timer = parse_unit(directory / "leonaid-auto-upgrade.timer", "timer")
-    schedule = timer.get("Timer", {})
-    if schedule.get("Unit") != name:
-        raise UnitError(f"leonaid-auto-upgrade.timer must start {name}")
-    # A catch-up run after boot would race the backup timer's own catch-up.
-    if schedule.get("Persistent") != "false":
-        raise UnitError(
-            "leonaid-auto-upgrade.timer must not catch up (Persistent=false)"
-        )
-    match = re.fullmatch(r"\*-\*-\* \*:00/(\d+):00", schedule.get("OnCalendar", ""))
-    if not match or not 1 <= int(match.group(1)) <= 15:
-        raise UnitError("leonaid-auto-upgrade.timer must run every 1 to 15 minutes")
-    if timer.get("Install", {}).get("WantedBy") != "timers.target":
-        raise UnitError("leonaid-auto-upgrade.timer must be wanted by timers.target")
-
-
 def check(root: Path) -> None:
     check_crm_repair(root)
-    check_auto_upgrade(root)
     directory = root / "infra/pilot/systemd"
     service = parse_unit(directory / "leonaid-backup.service", "service")
     timer = parse_unit(directory / "leonaid-backup.timer", "timer")
@@ -557,55 +488,10 @@ def main() -> None:
             "LEONAID_CHECKOUT=/opt/leonaid",
             "LEONAID_CHECKOUT=/opt/leonaid\nLEONAID_UNUSED=/tmp",
         ),
-        "auto-upgrade to a fixed version": (
-            "leonaid-auto-upgrade.service",
-            "exec ./leonaid upgrade --follow",
-            "exec ./leonaid upgrade v2026.12.4",
-        ),
-        "auto-upgrade catch-up after boot": (
-            "leonaid-auto-upgrade.timer",
-            "\nPersistent=false\n",
-            "\nPersistent=true\n",
-        ),
-        "auto-upgrade without the opt-in": (
-            "leonaid-auto-upgrade.service",
-            """ExecCondition=/bin/sh -c 'case "$$LEONAID_UPGRADE_CHANNEL" in edge|stable) ;; *) exit 1 ;; esac'\n""",
-            "",
-        ),
-        "auto-upgrade fails while locked": (
-            "leonaid-auto-upgrade.service",
-            "Environment=LEONAID_STACK_LOCK_BUSY=skip\n",
-            "",
-        ),
         "backup fails while locked": (
             "leonaid-backup.service",
             "Environment=LEONAID_STACK_LOCK_BUSY=skip\n",
             "",
-        ),
-        "example opts in to edge": (
-            "upgrade.env.example",
-            "LEONAID_CHECKOUT=/opt/leonaid",
-            "LEONAID_CHECKOUT=/opt/leonaid\nLEONAID_UPGRADE_CHANNEL=/edge",
-        ),
-        "hourly auto-upgrade": (
-            "leonaid-auto-upgrade.timer",
-            "*:00/1:00",
-            "*:00/60:00",
-        ),
-        "noisy idle auto-upgrade": (
-            "leonaid-auto-upgrade.service",
-            "LogLevelMax=notice\n",
-            "",
-        ),
-        "auto-upgrade as root": (
-            "leonaid-auto-upgrade.service",
-            "User=leonaid",
-            "User=root",
-        ),
-        "auto-upgrade setting nobody reads": (
-            "upgrade.env.example",
-            "LEONAID_CHECKOUT=/opt/leonaid",
-            "LEONAID_CHECKOUT=/opt/leonaid\nLEONAID_UNUSED=/tmp",
         ),
     }
     for label, mutation in mutations.items():
@@ -613,7 +499,7 @@ def main() -> None:
     print(
         "pilot-systemd-test: OK: backup units match pilot-backup and the 26-hour "
         "window; CRM repair units match pilot-repair-crm-match-keys and cover "
-        "every gap; the staging auto-upgrade follows its channel; "
+        "every gap; "
         f"{len(mutations)} unsafe mutations rejected"
     )
 
