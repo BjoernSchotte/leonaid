@@ -4,8 +4,8 @@ description: Für eine bezahlte Spende die Zuwendungsbestätigung ausstellen, un
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
+contentRevision: 3
+reviewedRevision: 3
 verifiedAgainst: 026a2d563f8c79f01ba6f77016dbcf7334a4d602
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -48,6 +48,23 @@ nennt die empfangende Körperschaft, den Spender, den Betrag in Ziffern und in
 Buchstaben, den Tag der Zuwendung, den Bescheid, die begünstigten Zwecke und
 den Haftungshinweis. Die Liste zeigt die Spende danach in der Ansicht
 **Bestätigt**.
+
+Das Layout folgt dem Papierformular nach dem amtlichen Muster:
+
+- oben in der Mitte das **Logo des Zuwendungsempfängers**, oben links klein
+  das **Logo des Vereins**, wenn unter **Rechtliches** Logos hinterlegt sind;
+- der Aussteller mit Anschrift, darunter der Spender in einem Rahmen;
+- eine Tabelle mit dem Betrag in Ziffern, dem Betrag in Buchstaben mit den
+  Cent, zum Beispiel „einhundertfünfundzwanzig Euro fünfzig Cent“, und dem
+  Tag der Zuwendung;
+- die Frage nach dem Verzicht auf Erstattung von Aufwendungen mit den
+  Kästchen **Ja** und **Nein**; angekreuzt ist immer **Nein**, denn LeonAid
+  bestätigt nur Geldspenden;
+- Bescheid, Zwecke, Ort und Datum, Unterschrift und Haftungshinweis;
+- in der Fußzeile Anschrift, Spendenkonto und Finanzamt der Körperschaft.
+
+Zuwendungsbestätigungen von vor dieser Version behalten ihr bisheriges Layout,
+auch wenn du sie später erneut herunterlädst.
 
 Zu einer Spende gibt es immer nur eine gültige Zuwendungsbestätigung.
 

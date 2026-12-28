@@ -4,8 +4,8 @@ description: Eine Spende erfassen, die Spendenzusage senden, den Zahlungseingang
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: 72207916006de2ceab6bafc415460a2b6acb0879
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -97,6 +97,18 @@ Ansicht **Dokumente**.
 Die Spendenzusage zeigt Name, Anschrift, Finanzamt, Steuernummer und Konto
 der empfangenden Körperschaft, nicht die des Rechnungsausstellers. Sie ist
 keine Rechnung und enthält keine Steuerzeilen.
+
+Sind unter **Rechtliches** Logos hinterlegt, steht das **Logo des Vereins**
+oben links und das **Logo des Zuwendungsempfängers** oben rechts.
+
+Im Abschnitt **Überweisung** steht ein **GiroCode**: ein QR-Code nach dem
+europäischen Standard für Überweisungen (EPC). Der Spender scannt ihn mit
+seiner Banking-App, und die Überweisung ist ausgefüllt: Empfänger, IBAN,
+BIC, Betrag und der Verwendungszweck **Spende** mit der Nummer, zum Beispiel
+**Spende SP26-0007**. Daneben stehen dieselben Angaben zum Abtippen. Der Code
+wird beim Erfassen festgelegt und ändert sich nicht, auch wenn später ein
+anderes Spendenkonto eingetragen wird. Spendenzusagen von vor dieser Version
+haben keinen GiroCode und bleiben unverändert.
 
 Wähle im Bereich **Versand der Spendenzusage** die Schaltfläche
 **Spendenzusage senden**, sobald das PDF bereitsteht. Die E-Mail geht mit dem

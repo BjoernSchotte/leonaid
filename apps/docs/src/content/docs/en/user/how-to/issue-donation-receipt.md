@@ -4,8 +4,8 @@ description: Issue the donation receipt for a paid donation, sign or send it, an
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
+contentRevision: 3
+reviewedRevision: 3
 verifiedAgainst: 026a2d563f8c79f01ba6f77016dbcf7334a4d602
 reviewer: Claude Code (review by Björn Schotte pending)
 ---
@@ -45,6 +45,24 @@ the date of the day. The PDF is produced shortly after. It names the
 receiving body, the donor, the amount in figures and in words, the day of the
 donation, the notice, the privileged purposes and the liability note. The
 list then shows the donation in the view **Bestätigt**.
+
+The layout follows the paper form after the official sample:
+
+- the **Logo des Zuwendungsempfängers** (the receiving body's logo) at the
+  top centre and, smaller at the top left, the **Logo des Vereins** (the
+  club's logo), if logos are stored under **Rechtliches**;
+- the issuer with its address, below it the donor in a frame;
+- a table with the amount in figures, the amount in words including the
+  cents, for example "einhundertfünfundzwanzig Euro fünfzig Cent", and the
+  day of the donation;
+- the question about waiving the reimbursement of expenses with the boxes
+  **Ja** and **Nein**; **Nein** is always ticked, because LeonAid confirms
+  money donations only;
+- notice, purposes, place and date, signature and liability note;
+- in the footer the body's address, donation account and tax office.
+
+Donation receipts from before this version keep their previous layout, also
+when you download them again later.
 
 A donation has only one valid donation receipt at a time.
 

@@ -4,8 +4,8 @@ description: Create, approve and activate the § 5 DDG details and the texts of 
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 5
-reviewedRevision: 5
+contentRevision: 6
+reviewedRevision: 6
 verifiedAgainst: 8fe6057e8a6c717cdcd73671a2706289d748fb7c
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -121,6 +121,34 @@ off. Without this area no donation can be recorded in any action.
 
 Donations already recorded keep the data of the version that was active when
 they were recorded.
+
+## Logos for invoices and donation documents
+
+Two logos are possible, both optional:
+
+- **Logo des Vereins** (the club's logo) in the area **Träger & Anschrift**:
+  at the top of invoices, cancellation invoices, donation pledges and
+  donation receipts. Without a logo, invoices show the LeonAid mark as
+  before.
+- **Logo des Zuwendungsempfängers** (the receiving body's logo) in the area
+  **Spenden**: at the top right of donation pledges and at the top centre of
+  donation receipts.
+
+1. Choose **Neuen Entwurf beginnen** and open the area.
+2. Choose a file for the logo. PNG and JPEG up to 2 MiB and 4000 × 4000
+   pixels are allowed. On upload LeonAid removes metadata such as camera
+   data, author or thumbnails and shows a preview.
+3. A JPEG that is turned only by its camera data is refused: save it turned
+   upright and upload it again. CMYK JPEGs are refused as well; save the logo
+   as RGB or PNG.
+4. **Logo entfernen** removes the logo from the draft.
+5. Save the draft. Like every other change, a new logo applies only after a
+   second person approved and activated the version.
+
+On paper a logo is about 2 cm high and keeps its aspect ratio; a very wide
+logo is limited by its width. Every document remembers the logo that applied
+when it was issued. A logo changed later changes no invoice and no donation
+document already issued.
 
 ## Approve and activate
 
