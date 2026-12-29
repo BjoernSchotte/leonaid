@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 4
 reviewedRevision: 4
 verifiedAgainst: 1098635f282c7ab89dbaf25be05f645248026ddd
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Role:** every active account. Open **Aufgaben** (tasks) in the back office

@@ -7,7 +7,7 @@ diataxis: reference
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: 428f51fa79a89c432e294c6688f5e2059f8e9d0d
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 | Area        | Local                                                | Pilot/production                                                  |

@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: 559635ce1de15ec66e346d116ef95b9805106f05
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** Charity-Admin der Aktion. Öffne im Backoffice die Aktion und wähle

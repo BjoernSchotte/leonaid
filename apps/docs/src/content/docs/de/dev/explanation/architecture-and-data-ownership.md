@@ -7,7 +7,7 @@ diataxis: explanation
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: e2e199217b9b0d23fc0ad225051cfc36fe01daf5
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 Der FastAPI Core besitzt Authentifizierung, Autorisierung und sämtliche

@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: f597c8157b5d35c2d6d1bbb3b401bee4726fe22c
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 Ohne Auswahl steht oben, was zuerst fällig ist. So sieht die Liste aus, bis du

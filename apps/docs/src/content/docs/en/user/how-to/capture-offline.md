@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: 0a840abef544ca6c79841ab9e4acd677567159f1
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Role:** acquirer of a campaign in the acquisition app. Offline capture is

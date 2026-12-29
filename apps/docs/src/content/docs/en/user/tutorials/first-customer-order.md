@@ -7,7 +7,7 @@ diataxis: tutorial
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: 625bbfb87f7406f8811245356849f830b4321ab7
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 In this tutorial you act as an acquirer and capture a synthetic order for an

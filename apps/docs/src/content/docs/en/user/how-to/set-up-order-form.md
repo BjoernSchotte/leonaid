@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: 559635ce1de15ec66e346d116ef95b9805106f05
-reviewer: Claude Code (review by Björn Schotte pending)
+reviewer: Björn Schotte
 ---
 
 **Role:** Charity admin of the campaign. Open the campaign in the back office

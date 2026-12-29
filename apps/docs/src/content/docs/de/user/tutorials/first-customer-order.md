@@ -7,7 +7,7 @@ diataxis: tutorial
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: 625bbfb87f7406f8811245356849f830b4321ab7
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 In diesem Lernweg erfasst du als Akquisiteur eine synthetische Bestellung für

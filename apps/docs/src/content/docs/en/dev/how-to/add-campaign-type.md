@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 2
 reviewedRevision: 2
 verifiedAgainst: 8fe6057e8a6c717cdcd73671a2706289d748fb7c
-reviewer: Claude Code (review by Björn Schotte pending)
+reviewer: Björn Schotte
 ---
 
 Core never branches on a campaign name. Behaviour follows the **capabilities**

@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 12
 reviewedRevision: 12
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 This guide takes an empty virtual server to a running LeonAid installation for
