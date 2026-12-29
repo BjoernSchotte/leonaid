@@ -16,7 +16,7 @@
   },
   {
     "path": "tests/e2e/invoices-bulk-faults.spec.mjs",
-    "sha256": "171b014710bacec49a3cbb0c435d83c7869b77181b67d90e207f3e94dc938510",
+    "sha256": "e8a6ba442863475664ae835f70de585f8d2ad46fb7b9d0a31812324593a4ee8a",
     "reason": "Let one real invoice-issue request reach the API and commit, then abort its first successful answer once (connectionreset), so the bulk release must stop and the retry must replay the same idempotency key; every other request and response passes unchanged from the real API."
   },
   {
