@@ -788,7 +788,8 @@
         "Feststellungsbescheid nach § 60a AO",
         "Logo des Vereins",
         "Logo des Zuwendungsempfängers",
-        "Logo entfernen"
+        "Logo entfernen",
+        "Zusatz zur Bezeichnung"
       ]
     },
     {
@@ -1091,7 +1092,11 @@
     },
     {
       "file": "src/leonaid/adapters/typst/templates/donation-pledge-v2.typ",
-      "contains": ["girocode-transfer(data.giroCode, [Überweisung]"]
+      "contains": [
+        "girocode-transfer(data.giroCode, [Überweisung]",
+        "Empfänger der Spende",
+        "data.body.legalNameAddition"
+      ]
     },
     {
       "file": "src/leonaid/adapters/typst/templates/leonaid-blocks.typ",
@@ -1139,7 +1144,8 @@
       "contains": [
         "– in Buchstaben –",
         "Ja #checkbox(false)",
-        "Nein #checkbox(true)"
+        "Nein #checkbox(true)",
+        "data.body.legalNameAddition"
       ]
     },
     {

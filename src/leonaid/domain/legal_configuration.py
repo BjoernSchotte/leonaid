@@ -51,9 +51,12 @@ LATER_OPTIONAL_FIELDS = frozenset(
         "donations",
     }
 )
-# The logos inside the issuer and the part "Spenden" (migration 0073),
+# Fields added inside the issuer and the part "Spenden" later: the logos
+# (migration 0073) and the receiving body's "Zusatz zur Bezeichnung",
 # carried over the same way when a client does not send them.
-LATER_OPTIONAL_LOGOS = frozenset({"issuer.logo", "donations.logo"})
+LATER_OPTIONAL_NESTED_FIELDS = frozenset(
+    {"issuer.logo", "donations.logo", "donations.legal_name_addition"}
+)
 # Template texts mark what the club must still fill in as [[...]].
 TEMPLATE_PLACEHOLDER = "[["
 PRIVACY_POLICY_LIMITS = (200, 60_000)

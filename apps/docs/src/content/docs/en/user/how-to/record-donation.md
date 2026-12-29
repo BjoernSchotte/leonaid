@@ -4,10 +4,10 @@ description: Record a donation, send the donation pledge, book or take back the 
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 5
-reviewedRevision: 5
-verifiedAgainst: 72207916006de2ceab6bafc415460a2b6acb0879
-reviewer: Björn Schotte
+contentRevision: 6
+reviewedRevision: 6
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** charity admin of the action or global `finance_manager`. Only the
@@ -89,8 +89,9 @@ then view and download it. It is also listed under **Rechnungen** in the view
 **Dokumente**.
 
 The donation pledge shows name, address, tax office, tax number and account
-of the receiving body, not those of the invoice issuer. It is not an invoice
-and has no tax lines.
+of the receiving body, not those of the invoice issuer. A stored **Zusatz zur
+Bezeichnung** (addition to the name) is shown below the name in the block
+**Empfänger der Spende**. It is not an invoice and has no tax lines.
 
 If logos are stored under **Rechtliches**, the **Logo des Vereins** (the
 club's logo) is at the top left and the **Logo des Zuwendungsempfängers**

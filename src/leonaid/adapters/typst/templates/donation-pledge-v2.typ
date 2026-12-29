@@ -153,6 +153,10 @@
     #linebreak()
     #data.body.legalName
     #linebreak()
+    #if data.body.at("legalNameAddition", default: none) != none [
+      #data.body.legalNameAddition
+      #linebreak()
+    ]
     #address-lines(
       data.body.streetLine1,
       data.body.postalCode,

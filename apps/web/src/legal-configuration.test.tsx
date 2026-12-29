@@ -861,6 +861,13 @@ describe("LegalConfigurationPage part Spenden", () => {
     expect(field("donationMachineNotifiedOn")).toBeNull();
 
     set("donationLegalName", " Förderverein Lions Club Musterstadt e. V. ");
+    expect(
+      (field("donationLegalNameAddition") as HTMLInputElement).maxLength,
+    ).toBe(200);
+    set(
+      "donationLegalNameAddition",
+      " das Hilfswerk des Lions Clubs Musterstadt ",
+    );
     set("donationLegalForm", "registered_association");
     set("donationStreetLine1", "Marktplatz 1");
     set("donationPostalCode", "12345");
@@ -906,7 +913,8 @@ describe("LegalConfigurationPage part Spenden", () => {
       iban: "DE02 1203 0000 0000 2020 51",
       legalForm: "registered_association",
       legalName: "Förderverein Lions Club Musterstadt e. V.",
-      // Always sent: an omitted logo would keep the stored one.
+      // Always sent: an omitted value would keep the stored one.
+      legalNameAddition: "das Hilfswerk des Lions Clubs Musterstadt",
       logo: null,
       machineNotifiedOn: "2025-04-01",
       noticeDate: "2025-03-15",
@@ -957,7 +965,35 @@ describe("LegalConfigurationPage part Spenden", () => {
     );
     expect(
       client.saveLegalConfigurationDraft.mock.calls[0]?.[0].donations,
-    ).toEqual({ ...receivingBody, assessmentPeriodTo: 2024, logo: null });
+    ).toEqual({
+      ...receivingBody,
+      assessmentPeriodTo: 2024,
+      // A stored body without the addition sends null: no line.
+      legalNameAddition: null,
+      logo: null,
+    });
+  });
+
+  it("keeps a stored addition to the name and clears an emptied one", async () => {
+    const client = await startDraft({
+      ...receivingBody,
+      legalNameAddition: "das Hilfswerk des Lions Clubs Musterstadt",
+    });
+    expect(field("donationLegalNameAddition")!.value).toBe(
+      "das Hilfswerk des Lions Clubs Musterstadt",
+    );
+    expect(
+      screen.getAllByText("Zusatz zur Bezeichnung").length,
+    ).toBeGreaterThan(0);
+    set("donationLegalNameAddition", "   ");
+    save();
+    await waitFor(() =>
+      expect(client.saveLegalConfigurationDraft).toHaveBeenCalledTimes(1),
+    );
+    const donations =
+      client.saveLegalConfigurationDraft.mock.calls[0]?.[0].donations;
+    expect(donations).toHaveProperty("legalNameAddition", null);
+    expect(donations).toHaveProperty("legalName", receivingBody.legalName);
   });
 
   it("shows a club without donations as such", async () => {

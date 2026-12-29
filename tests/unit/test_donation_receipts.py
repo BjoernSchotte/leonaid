@@ -412,6 +412,27 @@ def test_the_new_layout_has_checkboxes_and_a_footer_with_the_account() -> None:
     )
 
 
+def test_the_receipt_names_the_legal_name_addition_under_the_name() -> None:
+    plain = receipt_render_payload(document())
+    assert isinstance(plain["body"], dict)
+    assert plain["body"]["legalNameAddition"] is None
+    added = receipt_render_payload(
+        document(
+            body=body(legal_name_addition="das Hilfswerk des Lions Clubs Musterstadt")
+        )
+    )
+    issuer = added["body"]
+    assert isinstance(issuer, dict)
+    assert issuer["legalName"] == "Förderverein Lions Club Musterstadt e. V."
+    assert issuer["legalNameAddition"] == "das Hilfswerk des Lions Clubs Musterstadt"
+    # The footer keeps the legal name alone.
+    footer = added["footer"]
+    assert isinstance(footer, dict)
+    assert str(footer["address"]).startswith(
+        "Förderverein Lions Club Musterstadt e. V. · "
+    )
+
+
 def test_version_1_receipts_keep_their_template_and_fraction() -> None:
     current = document(donation=paid(123_456))
     old_payload = {
@@ -428,3 +449,5 @@ def test_version_1_receipts_keep_their_template_and_fraction() -> None:
     )
     for key in ("footer", "waiverQuestion", "issuerLogo", "bodyLogo"):
         assert key not in presentation
+    assert isinstance(presentation["body"], dict)
+    assert "legalNameAddition" not in presentation["body"]

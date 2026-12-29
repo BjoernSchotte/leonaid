@@ -87,6 +87,8 @@ def error_code(response: httpx.Response) -> str:
 # The part "Spenden": the body that receives donations (ADR-0016).
 RECEIVING_BODY: dict[str, object] = {
     "legalName": "Förderverein Pilot 044 e. V.",
+    # A line under the name on pledges and receipts; the name stays.
+    "legalNameAddition": "das Hilfswerk des Pilot 044",
     "streetLine1": "Marktplatz 1",
     "postalCode": "12345",
     "city": "Musterstadt",
@@ -569,6 +571,11 @@ async def act() -> None:
             != (RECEIVING_BODY["legalName"])
         ):
             raise ContractFailure("The active version lost the receiving body")
+        if (
+            final["active"]["values"]["donations"].get("legalNameAddition")
+            != RECEIVING_BODY["legalNameAddition"]
+        ):
+            raise ContractFailure("The active version lost the name addition")
 
 
 async def assert_result(connection: asyncpg.Connection[Any]) -> None:
@@ -638,7 +645,8 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
     versions = await connection.fetch(
         """
         SELECT version, e_invoice_decision, e_invoice_evidence_id,
-               donations ->> 'pledgePrefix' AS pledge_prefix
+               donations ->> 'pledgePrefix' AS pledge_prefix,
+               donations ->> 'legalNameAddition' AS legal_name_addition
         FROM legal_configuration_version
         ORDER BY version
         """
@@ -649,11 +657,18 @@ async def assert_result(connection: asyncpg.Connection[Any]) -> None:
             str(row["e_invoice_decision"]),
             row["e_invoice_evidence_id"],
             row["pledge_prefix"],
+            row["legal_name_addition"],
         )
         for row in versions
     ] != [
-        (1, "pending", None, None),
-        (2, "not_required", "ERECHNUNG-PILOT-044", "SP26-"),
+        (1, "pending", None, None, None),
+        (
+            2,
+            "not_required",
+            "ERECHNUNG-PILOT-044",
+            "SP26-",
+            RECEIVING_BODY["legalNameAddition"],
+        ),
     ]:
         raise ContractFailure("Versions are incomplete or were changed")
 

@@ -32,6 +32,7 @@ from leonaid.domain.legal_configuration import (
     LegalConfigurationVersion,
 )
 
+from leonaid.entrypoints.fastapi.routes import omitted_draft_fields
 from leonaid.entrypoints.fastapi.schemas import (
     ApproveLegalConfigurationRequest,
     SaveLegalConfigurationDraftRequest,
@@ -160,7 +161,62 @@ async def test_sent_empty_values_clear_the_fields() -> None:
 
 
 def test_the_route_reports_omitted_fields_not_null_ones() -> None:
-    body = {
+    body = draft_request_body()
+    request = SaveLegalConfigurationDraftRequest.model_validate(body)
+    omitted = set(type(request).model_fields) - request.model_fields_set
+    assert "imprint_phone" in omitted
+    assert "privacy_policy_text" in omitted
+    assert "imprint_vat_id" not in omitted
+
+
+def receiving_body_request(**changes: object) -> dict[str, object]:
+    value = receiving_body()
+    payload = {
+        key: value
+        for key, value in value.payload().items()
+        if key not in {"logo", "legalNameAddition"}
+    }
+    return {**payload, **changes}
+
+
+@pytest.mark.parametrize(
+    ("donations", "expected"),
+    (
+        # An admin app from before the field: keep the previous line.
+        (receiving_body_request(), {"donations.legal_name_addition"}),
+        # Sent as null or as a value: the client decides.
+        (receiving_body_request(legalNameAddition=None), set()),
+        (receiving_body_request(legalNameAddition="das Hilfswerk"), set()),
+    ),
+)
+def test_the_route_reports_an_omitted_legal_name_addition(
+    donations: dict[str, object], expected: set[str]
+) -> None:
+    request = SaveLegalConfigurationDraftRequest.model_validate(
+        {**draft_request_body(), "donations": donations}
+    )
+    omitted = omitted_draft_fields(request)
+    assert "donations.logo" in omitted and "issuer.logo" in omitted
+    assert omitted & {"donations.legal_name_addition"} == expected
+    assert request.donations is not None
+    if "legalNameAddition" in donations:
+        assert request.donations.legal_name_addition == donations["legalNameAddition"]
+
+
+def test_the_legal_name_addition_is_at_most_200_characters() -> None:
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        SaveLegalConfigurationDraftRequest.model_validate(
+            {
+                **draft_request_body(),
+                "donations": receiving_body_request(legalNameAddition="x" * 201),
+            }
+        )
+
+
+def draft_request_body() -> dict[str, object]:
+    return {
         "expectedRevision": 2,
         "issuer": {
             "legalName": "Lions Hilfswerk Augsburg e.V.",
@@ -195,11 +251,6 @@ def test_the_route_reports_omitted_fields_not_null_ones() -> None:
         # Sent explicitly as null: clear it.
         "imprintVatId": None,
     }
-    request = SaveLegalConfigurationDraftRequest.model_validate(body)
-    omitted = set(type(request).model_fields) - request.model_fields_set
-    assert "imprint_phone" in omitted
-    assert "privacy_policy_text" in omitted
-    assert "imprint_vat_id" not in omitted
 
 
 def logo(seed: str) -> DocumentLogo:
@@ -294,6 +345,43 @@ async def test_a_new_draft_refuses_an_iban_with_a_wrong_check_digit(
     assert repository.saved is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sent", "omitted", "kept"),
+    (
+        # An admin app from before the field: the previous line stays.
+        (None, frozenset({"donations.legal_name_addition"}), "das Hilfswerk"),
+        # Sent: replaced; sent as null or empty: removed.
+        ("die Stiftung", frozenset(), "die Stiftung"),
+        (None, frozenset(), None),
+        ("  ", frozenset(), None),
+    ),
+)
+async def test_the_legal_name_addition_is_carried_only_when_omitted(
+    sent: str | None, omitted: frozenset[str], kept: str | None
+) -> None:
+    previous = replace(
+        valid_draft(), donations=receiving_body(legal_name_addition="das Hilfswerk")
+    )
+    repository = Repository(previous)
+    service = LegalConfigurationService(repository, production=False)  # type: ignore[arg-type]
+
+    await service.save_draft(
+        admin(),
+        configuration=replace(
+            valid_draft(), donations=receiving_body(legal_name_addition=sent)
+        ),
+        expected_revision=2,
+        request_id="req-legal-name-addition",
+        omitted_fields=omitted,
+    )
+
+    saved = repository.saved
+    assert saved is not None and saved.donations is not None
+    assert saved.donations.legal_name_addition == kept
+    assert saved.donations.legal_name == previous.donations.legal_name  # type: ignore[union-attr]
+
+
 def test_the_route_reports_omitted_logos() -> None:
     from leonaid.entrypoints.fastapi.schemas import (
         LegalIssuerRequest,
@@ -302,6 +390,7 @@ def test_the_route_reports_omitted_logos() -> None:
 
     assert "logo" in LegalIssuerRequest.model_fields
     assert "logo" in ReceivingBodyRequest.model_fields
+    assert "legal_name_addition" in ReceivingBodyRequest.model_fields
 
 
 class DraftRepository:

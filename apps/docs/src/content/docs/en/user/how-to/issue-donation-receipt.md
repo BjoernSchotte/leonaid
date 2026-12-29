@@ -4,10 +4,10 @@ description: Issue the donation receipt for a paid donation, sign or send it, an
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
-verifiedAgainst: 026a2d563f8c79f01ba6f77016dbcf7334a4d602
-reviewer: Björn Schotte
+contentRevision: 4
+reviewedRevision: 4
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** charity admin of the action or global `finance_manager`. Only the
@@ -51,7 +51,9 @@ The layout follows the paper form after the official sample:
 - the **Logo des Zuwendungsempfängers** (the receiving body's logo) at the
   top centre and, smaller at the top left, the **Logo des Vereins** (the
   club's logo), if logos are stored under **Rechtliches**;
-- the issuer with its address, below it the donor in a frame;
+- the issuer with its address and, below the name, the **Zusatz zur
+  Bezeichnung** (addition to the name) if one is stored; below it the donor
+  in a frame;
 - a table with the amount in figures, the amount in words including the
   cents, for example "einhundertfünfundzwanzig Euro fünfzig Cent", and the
   day of the donation;

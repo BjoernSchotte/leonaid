@@ -4,10 +4,10 @@ description: Eine Spende erfassen, die Spendenzusage senden, den Zahlungseingang
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 5
-reviewedRevision: 5
-verifiedAgainst: 72207916006de2ceab6bafc415460a2b6acb0879
-reviewer: Björn Schotte
+contentRevision: 6
+reviewedRevision: 6
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler
@@ -95,8 +95,10 @@ ansehen und herunterladen. Es steht außerdem unter **Rechnungen** in der
 Ansicht **Dokumente**.
 
 Die Spendenzusage zeigt Name, Anschrift, Finanzamt, Steuernummer und Konto
-der empfangenden Körperschaft, nicht die des Rechnungsausstellers. Sie ist
-keine Rechnung und enthält keine Steuerzeilen.
+der empfangenden Körperschaft, nicht die des Rechnungsausstellers. Ein
+hinterlegter **Zusatz zur Bezeichnung** steht im Block **Empfänger der
+Spende** unter dem Namen. Sie ist keine Rechnung und enthält keine
+Steuerzeilen.
 
 Sind unter **Rechtliches** Logos hinterlegt, steht das **Logo des Vereins**
 oben links und das **Logo des Zuwendungsempfängers** oben rechts.

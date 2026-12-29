@@ -214,6 +214,25 @@ def test_a_feststellung_and_a_signature_by_hand_are_valid() -> None:
     assert ReceivingBody.from_payload(value.payload()) == value
 
 
+def test_the_legal_name_addition_is_an_optional_line_beside_the_name() -> None:
+    value = body(legal_name_addition="  das Hilfswerk des Lions Clubs   Musterstadt ")
+    assert value.legal_name_addition == "das Hilfswerk des Lions Clubs Musterstadt"
+    # The legal name, the tax-relevant one, stays as it is.
+    assert value.legal_name == "Förderverein Lions Club Musterstadt e. V."
+    assert value.payload()["legalNameAddition"] == value.legal_name_addition
+    assert ReceivingBody.from_payload(value.payload()) == value
+    assert value.legal_name_addition in value.texts()
+    assert value.same_entity(body())
+    # Empty means no line; a body without it keeps its exact snapshot form.
+    assert body(legal_name_addition="   ").legal_name_addition is None
+    assert "legalNameAddition" not in body().payload()
+    assert ReceivingBody.from_payload(body().payload()).legal_name_addition is None
+    assert body(legal_name_addition="x" * 200).legal_name_addition == "x" * 200
+    with pytest.raises(DomainInvariantError) as error:
+        body(legal_name_addition="x" * 201)
+    assert code_of(error) == "donation_body_legal_name_addition_invalid"
+
+
 # --- the part "Spenden" of the legal configuration ---------------------------
 
 
@@ -569,6 +588,25 @@ def test_the_pledge_pdf_shows_the_receiving_body_and_is_no_invoice() -> None:
     without_notice = {key: value for key, value in payload.items() if key != "notice"}
     assert "Rechnung" not in str(without_notice)
     assert "Umsatzsteuer" not in str(payload)
+
+
+def test_the_pledge_names_the_legal_name_addition_under_the_name() -> None:
+    plain = pledge_render_payload(pledge_document())
+    assert isinstance(plain["body"], dict)
+    assert plain["body"]["legalNameAddition"] is None
+    document = DonationPledgeDocument.issue(
+        pledged(),
+        body=body(legal_name_addition="das Hilfswerk des Lions Clubs Musterstadt"),
+        action_name="Krapfentaxi 2026",
+        action_purpose="Erlös für die Jugendarbeit im Ort",
+        carrier_name="Lions Club Musterstadt",
+    )
+    body_block = pledge_render_payload(document)["body"]
+    assert isinstance(body_block, dict)
+    assert body_block["legalName"] == "Förderverein Lions Club Musterstadt e. V."
+    assert body_block["legalNameAddition"] == (
+        "das Hilfswerk des Lions Clubs Musterstadt"
+    )
 
 
 def test_the_pledge_mail_names_number_amount_and_body() -> None:

@@ -16964,6 +16964,19 @@
             "title": "Legalname",
             "type": "string"
           },
+          "legalNameAddition": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Zusatz zur Bezeichnung: a line printed under the legal name on pledges and receipts, e.g. \"das Hilfswerk des Lions Clubs …\". The legal name stays unchanged. Null or empty: no line. Omitted by a client from before this field: the previous value is kept.",
+            "title": "Legalnameaddition"
+          },
           "logo": {
             "anyOf": [
               {
@@ -17175,6 +17188,17 @@
           "legalName": {
             "title": "Legalname",
             "type": "string"
+          },
+          "legalNameAddition": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legalnameaddition"
           },
           "logo": {
             "anyOf": [

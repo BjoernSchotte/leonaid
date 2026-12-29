@@ -3470,24 +3470,30 @@ async def save_legal_configuration_draft(
         ),
         expected_revision=body.expected_revision,
         request_id=request_id(request),
-        omitted_fields=frozenset(type(body).model_fields.keys() - body.model_fields_set)
-        | (
-            frozenset({"issuer.logo"})
-            if "logo" not in body.issuer.model_fields_set
-            else frozenset()
-        )
-        | (
-            frozenset({"donations.logo"})
-            if body.donations is not None
-            and "logo" not in body.donations.model_fields_set
-            else frozenset()
-        ),
+        omitted_fields=omitted_draft_fields(body),
     )
     response.headers["Cache-Control"] = "no-store"
     return legal_configuration_state_response(
         state,
         production=service.production,
     )
+
+
+def omitted_draft_fields(body: SaveLegalConfigurationDraftRequest) -> frozenset[str]:
+    """The request fields the client did not send, nested ones as
+    ``issuer.logo``, ``donations.logo`` and ``donations.legal_name_addition``.
+    An explicit null is sent, not omitted."""
+
+    omitted = set(type(body).model_fields.keys() - body.model_fields_set)
+    if "logo" not in body.issuer.model_fields_set:
+        omitted.add("issuer.logo")
+    if body.donations is not None:
+        omitted.update(
+            f"donations.{name}"
+            for name in ("logo", "legal_name_addition")
+            if name not in body.donations.model_fields_set
+        )
+    return frozenset(omitted)
 
 
 def document_logo(reference: DocumentLogoReference | None) -> DocumentLogo | None:
