@@ -7,7 +7,7 @@ diataxis: reference
 contentRevision: 24
 reviewedRevision: 24
 verifiedAgainst: 7425865669f0e487ad78293e8be3c472ccb69914
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 | Dienst                        | Aufgabe                                      | Führende Persistenz                     |

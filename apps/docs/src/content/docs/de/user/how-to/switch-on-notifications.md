@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: 987e6a1964c6f231d02ec0df045dff3716d0af22
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** Mitglied mit Zugang zur Akquise-App. Benachrichtigungen gibt es

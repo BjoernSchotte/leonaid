@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: e61f18a07a9f9aaa59f7e91e19008a6c185dd136
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 :::caution[Preview]

@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: 0c9e003061a39fbf6edd78daa8351c9a4e461b69
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 The export holds exactly the rows the list shows right now. View, filters,

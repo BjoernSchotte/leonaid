@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 7
 reviewedRevision: 7
 verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Role:** system admin. You can create, review and activate a draft on your

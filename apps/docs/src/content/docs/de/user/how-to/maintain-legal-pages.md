@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 7
 reviewedRevision: 7
 verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** System-Admin. Du kannst einen Entwurf allein anlegen, prüfen und

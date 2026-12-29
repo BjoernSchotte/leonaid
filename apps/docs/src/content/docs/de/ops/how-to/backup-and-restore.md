@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 6
 reviewedRevision: 6
 verifiedAgainst: 8f8a9d97013f152061fb5d5281561624dfd6d6ec
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 Benötigt werden ein externes Restic-Ziel, eine Passwortdatei und optional eine

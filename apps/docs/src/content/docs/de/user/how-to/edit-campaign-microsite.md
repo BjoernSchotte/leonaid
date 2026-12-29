@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 4
 reviewedRevision: 4
 verifiedAgainst: b18d63d1299216eefe09dee710699a4337cceeec
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 Du brauchst die Rolle Charity-Admin für die Aktion. Der Microsite-Editor

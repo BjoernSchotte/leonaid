@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: 11720893881db3a1ebc4374a04d57e09a4fc61ec
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 LeonAid verwendet Magic Links und sechsstellige Einmalcodes statt eines

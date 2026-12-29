@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 17
 reviewedRevision: 17
 verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 ## Review pins and vulnerability findings

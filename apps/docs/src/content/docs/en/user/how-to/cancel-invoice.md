@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 1
 reviewedRevision: 1
 verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
-reviewer: Claude Code (review by Björn Schotte pending)
+reviewer: Björn Schotte
 ---
 
 **Role:** charity admin of the action or global `finance_manager`. Only the

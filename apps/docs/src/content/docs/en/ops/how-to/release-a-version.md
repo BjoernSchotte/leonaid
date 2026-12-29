@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 5
 reviewedRevision: 5
 verifiedAgainst: 79ca0c235cd333c3ac2ab5616d42a9b958d8afdd
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 LeonAid versions use CalVer. A release is `vYYYY.M.N`: the UTC year and month

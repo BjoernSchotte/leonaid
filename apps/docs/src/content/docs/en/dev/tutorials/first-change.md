@@ -7,7 +7,7 @@ diataxis: tutorial
 contentRevision: 2
 reviewedRevision: 2
 verifiedAgainst: 2043b72b7c5453b37978f2a58436243dbc378a00
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 You need Git, Docker with Compose v2, and at least 5 GiB of free space.
