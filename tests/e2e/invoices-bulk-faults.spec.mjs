@@ -181,15 +181,23 @@ test.afterAll(async () => {
   await context?.close();
 });
 
+/** The service date a bulk release row shows, as "2026-11-20". */
+async function rowServiceOn(dialog, commitmentId) {
+  const shown = await dialog
+    .locator(`[data-release-id="${commitmentId}"]`)
+    .getByTestId("bulk-release-row-service-on")
+    .textContent();
+  return shown.trim().split(".").reverse().join("-");
+}
+
 test("a lost bulk answer is sent again with the same key and stays one invoice", async () => {
   const lost = await dropFirstAnswer(page, orders.fuenf);
   await page.goto(`${baseUrl}/admin/orders?action=${actionId}&view=all`);
   await checkOrders(page, ["Sammel Vier KG", "Sammel Fünf KG"]);
   await page.getByTestId("bulk-release-open").click();
   const dialog = page.getByRole("dialog", { name: "Rechnungen freigeben" });
-  const serviceOn = await dialog
-    .getByTestId("bulk-release-service-on")
-    .inputValue();
+  const serviceOn = await rowServiceOn(dialog, orders.fuenf);
+  expect(await rowServiceOn(dialog, orders.vier)).toBe(serviceOn);
 
   // Newest first: Fünf's answer is lost, so the run stops before Vier.
   await dialog
@@ -254,13 +262,11 @@ test("a key already sent with another date is refused while the others are issue
   await page.unrouteAll({ behavior: "wait" });
 
   // Without a reload Sechs still looks review-ready; release it in bulk
-  // with the default date together with Sieben.
+  // with its delivery day together with Sieben.
   await checkOrders(page, ["Sammel Sechs KG", "Sammel Sieben KG"]);
   await page.getByTestId("bulk-release-open").click();
   const dialog = page.getByRole("dialog", { name: "Rechnungen freigeben" });
-  const serviceOn = await dialog
-    .getByTestId("bulk-release-service-on")
-    .inputValue();
+  const serviceOn = await rowServiceOn(dialog, orders.sechs);
   expect(serviceOn).not.toBe(firstDay);
   await dialog
     .getByRole("button", { name: "2 Rechnungen verbindlich ausstellen" })

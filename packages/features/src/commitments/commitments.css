@@ -945,6 +945,7 @@
   font-weight: var(--fw-semibold);
 }
 .bulk-release__skipped,
+.bulk-release__service-note,
 .bulk-release__progress {
   margin: 0;
   color: var(--text-2);

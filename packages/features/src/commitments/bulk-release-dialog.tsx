@@ -19,6 +19,7 @@ import {
 } from "./bulk-release";
 import {
   berlinDate,
+  defaultServiceOn,
   euro,
   snapshotWindowLabel,
   type OrderRow,
@@ -31,7 +32,10 @@ export interface BulkReleaseDialogProps {
   readonly actionId: string;
   readonly selection: ReleaseSelection;
   readonly context: InvoiceContextResponse;
-  /** Date carried over from a run that stopped for the fresh sign-in. */
+  /**
+   * Date for orders without a delivery window, carried over from a run that
+   * stopped for the fresh sign-in.
+   */
   readonly initialServiceOn?: string;
   /** Invoices that run issued before it stopped for the sign-in. */
   readonly issuedBefore?: readonly IssuedBefore[];
@@ -59,7 +63,9 @@ function freshLogin() {
 }
 
 /**
- * Review and issue several invoices with one service date. Every order goes
+ * Review and issue several invoices. Each invoice's service date is its
+ * order's delivery day; one date entered here covers orders without a
+ * delivery window. Every order goes
  * through the existing single issue call with its own idempotency key, one
  * after the other, so a retry or a double click never issues twice.
  */
@@ -76,8 +82,13 @@ export function BulkReleaseDialog({
   const formId = useId();
   const records = selection.eligible;
   const byId = new Map(records.map((row) => [row.commitment.id, row]));
-  const [serviceOn, setServiceOn] = useState(
+  const [fallbackOn, setFallbackOn] = useState(
     initialServiceOn ?? context.endsOn,
+  );
+  const serviceOnFor = (row: OrderRow) =>
+    defaultServiceOn(row.commitment, context, fallbackOn);
+  const withoutWindow = records.filter(
+    (row) => defaultServiceOn(row.commitment, context, "") === "",
   );
   const [phase, setPhase] = useState<Phase>("review");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -104,7 +115,10 @@ export function BulkReleaseDialog({
     try {
       const run = await runRelease(
         ids,
-        (id) => issue(id, serviceOn),
+        (id) => {
+          const row = byId.get(id);
+          return issue(id, row ? serviceOnFor(row) : fallbackOn);
+        },
         (done, partial) => {
           setProgress({ done, total: ids.length });
           setOutcomes(new Map([...previous, ...partial]));
@@ -129,7 +143,7 @@ export function BulkReleaseDialog({
         });
         savePendingRelease(actionId, {
           ids: ids.filter((id) => merged.get(id)?.kind !== "issued"),
-          serviceOn,
+          serviceOn: fallbackOn,
           issued: [...issuedBefore, ...issuedNow],
         });
         onFinished({ outcomes: merged, stop: run.stop });
@@ -258,7 +272,12 @@ export function BulkReleaseDialog({
                 verbindlich bestätigt sein.
               </StatusMessage>
             ) : null}
-            <ReleaseTable currency={currency} records={records} total={total} />
+            <ReleaseTable
+              currency={currency}
+              records={records}
+              serviceOnFor={serviceOnFor}
+              total={total}
+            />
             {selection.skipped.length ? (
               <p className="bulk-release__skipped">
                 Nicht dabei:{" "}
@@ -271,26 +290,37 @@ export function BulkReleaseDialog({
                 .
               </p>
             ) : null}
-            <div className="commitment-field">
-              <label htmlFor={`${formId}-service-on`}>Leistungsdatum</label>
-              <small id={`${formId}-service-help`}>
-                Gilt für alle {invoiceCount(records.length)}: der Tag, an dem
-                die Leistung für diese Charity-Aktion erbracht wurde.
-              </small>
-              <input
-                aria-describedby={`${formId}-service-help`}
-                data-testid="bulk-release-service-on"
-                disabled={phase === "running"}
-                id={`${formId}-service-on`}
-                max={context.endsOn}
-                min={context.startsOn}
-                name="serviceOn"
-                onChange={(event) => setServiceOn(event.target.value)}
-                required
-                type="date"
-                value={serviceOn}
-              />
-            </div>
+            {withoutWindow.length ? (
+              <div className="commitment-field">
+                <label htmlFor={`${formId}-service-on`}>Leistungsdatum</label>
+                <small id={`${formId}-service-help`}>
+                  Gilt für {invoiceCount(withoutWindow.length)} ohne
+                  Lieferfenster in der Aktionszeit: der Tag, an dem die Leistung
+                  erbracht wurde.
+                  {withoutWindow.length < records.length
+                    ? " Die übrigen erhalten den Liefertag ihrer Bestellung."
+                    : ""}
+                </small>
+                <input
+                  aria-describedby={`${formId}-service-help`}
+                  data-testid="bulk-release-service-on"
+                  disabled={phase === "running"}
+                  id={`${formId}-service-on`}
+                  max={context.endsOn}
+                  min={context.startsOn}
+                  name="serviceOn"
+                  onChange={(event) => setFallbackOn(event.target.value)}
+                  required
+                  type="date"
+                  value={fallbackOn}
+                />
+              </div>
+            ) : (
+              <p className="bulk-release__service-note">
+                Jede Rechnung erhält als Leistungsdatum den Liefertag ihrer
+                Bestellung.
+              </p>
+            )}
             <div className="commitment-invoice-review__warning">
               <strong>Das Ausstellen ist verbindlich.</strong>
               <span>
@@ -320,10 +350,12 @@ export function BulkReleaseDialog({
 function ReleaseTable({
   currency,
   records,
+  serviceOnFor,
   total,
 }: {
   readonly currency: string;
   readonly records: readonly OrderRow[];
+  readonly serviceOnFor: (row: OrderRow) => string;
   readonly total: number;
 }) {
   return (
@@ -340,6 +372,7 @@ function ReleaseTable({
             <th scope="col">Bestellung</th>
             <th scope="col">Positionen</th>
             <th scope="col">Lieferfenster</th>
+            <th scope="col">Leistungsdatum</th>
             <th className="num" scope="col">
               Betrag
             </th>
@@ -363,6 +396,9 @@ function ReleaseTable({
                     ? snapshotWindowLabel(commitment.deliveryWindowSnapshot)
                     : "–"}
                 </td>
+                <td className="num" data-testid="bulk-release-row-service-on">
+                  {serviceDate(serviceOnFor(row))}
+                </td>
                 <td className="num">
                   {euro(commitment.totalMinor, commitment.currency)}
                 </td>
@@ -372,7 +408,7 @@ function ReleaseTable({
         </tbody>
         <tfoot>
           <tr>
-            <th colSpan={4} scope="row">
+            <th colSpan={5} scope="row">
               Summe
             </th>
             <td className="num" data-testid="bulk-release-total">

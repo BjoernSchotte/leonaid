@@ -413,13 +413,22 @@ test("fresh login protects approval and finance role sees the invoice unchanged"
   }
 });
 
+/** The service date a bulk release row shows, as "2026-11-20". */
+async function rowServiceOn(dialog, commitmentId) {
+  const shown = await dialog
+    .locator(`[data-release-id="${commitmentId}"]`)
+    .getByTestId("bulk-release-row-service-on")
+    .textContent();
+  return shown.trim().split(".").reverse().join("-");
+}
+
 const bulkOrders = {
   eins: "80000000-0000-4000-8000-0000000000b1",
   zwei: "80000000-0000-4000-8000-0000000000b2",
   drei: "80000000-0000-4000-8000-0000000000b3",
 };
 
-test("bulk release issues several invoices with one service date and never twice", async ({
+test("bulk release issues each invoice with its delivery day and never twice", async ({
   browser,
 }) => {
   // A finance reader cannot issue: no bulk release on the orders page.
@@ -473,9 +482,19 @@ test("bulk release issues several invoices with one service date and never twice
     await expect(dialog).toContainText(
       "Doppelkontakt AG (Rechnungsadresse fehlt)",
     );
-    const dateField = dialog.getByTestId("bulk-release-service-on");
-    const serviceOn = await dateField.inputValue();
-    const firstDay = await dateField.getAttribute("min");
+    // All three share the browser delivery window: each invoice takes its
+    // order's delivery day, so no date has to be entered.
+    await expect(dialog.getByTestId("bulk-release-service-on")).toHaveCount(0);
+    const serviceOn = await rowServiceOn(dialog, bulkOrders.eins);
+    for (const id of Object.values(bulkOrders))
+      expect(await rowServiceOn(dialog, id)).toBe(serviceOn);
+    const firstDay = (
+      await (
+        await page.request.get(
+          `${baseUrl}/api/v1/actions/${actionId}/invoice-context`,
+        )
+      ).json()
+    ).startsOn;
     expect(serviceOn).not.toBe(firstDay);
     const accessibility = await analyzeAccessibility(page, {
       include: ".bulk-release",
@@ -503,7 +522,7 @@ test("bulk release issues several invoices with one service date and never twice
     await page.getByTestId("complete-login").click();
     await page.waitForURL(/\/admin\/orders\?/);
     await expect(dialog.locator("[data-release-id]")).toHaveCount(3);
-    await expect(dateField).toHaveValue(serviceOn);
+    expect(await rowServiceOn(dialog, bulkOrders.eins)).toBe(serviceOn);
 
     // Meanwhile another manager issues "Drei" with the first day.
     const elsewhere = await page.request.post(

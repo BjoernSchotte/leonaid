@@ -33,6 +33,7 @@ import {
   berlinDateTime,
   capturedOffline,
   configuredWindowLabel,
+  defaultServiceOn,
   detailsMissing,
   euro,
   lineLabel,
@@ -354,15 +355,19 @@ function InvoiceReview({
             Leistungsdatum
           </label>
           <small id={`invoice-service-help-${commitment.id}`}>
-            Tag, an dem die Leistung für diese Charity-Aktion erbracht wurde.
+            {defaultServiceOn(commitment, context, "")
+              ? "Tag, an dem die Leistung erbracht wurde: vorbelegt mit dem Liefertag der Bestellung."
+              : "Tag, an dem die Leistung für diese Charity-Aktion erbracht wurde. Die Bestellung hat kein Lieferfenster in der Aktionszeit: bitte prüfen."}
           </small>
           <div className="commitment-invoice-review__date">
             <Icon icon={Calendar} />
             <input
               aria-describedby={`invoice-service-help-${commitment.id}`}
               data-testid="invoice-service-on"
-              defaultValue={context.endsOn}
+              defaultValue={defaultServiceOn(commitment, context)}
               id={`invoice-service-on-${commitment.id}`}
+              // A new order gets a fresh field, not the last order's date.
+              key={commitment.id}
               max={context.endsOn}
               min={context.startsOn}
               name="serviceOn"
