@@ -71,6 +71,15 @@ def pledge_render_payload(
         "€" if document.amount.currency == "EUR" else document.amount.currency,
     )
     _template_version, render_version = pledge_template(document)
+    body_payload: dict[str, object] = {
+        "legalName": body.legal_name,
+        "streetLine1": body.street_line_1,
+        "postalCode": body.postal_code,
+        "city": body.city,
+        "countryCode": body.country_code,
+        "taxOffice": body.tax_office,
+        "taxNumber": body.tax_number,
+    }
     payload: dict[str, object] = {
         "renderVersion": render_version,
         "number": document.number,
@@ -94,15 +103,7 @@ def pledge_render_payload(
             "city": document.donor.city,
             "countryCode": document.donor.country_code,
         },
-        "body": {
-            "legalName": body.legal_name,
-            "streetLine1": body.street_line_1,
-            "postalCode": body.postal_code,
-            "city": body.city,
-            "countryCode": body.country_code,
-            "taxOffice": body.tax_office,
-            "taxNumber": body.tax_number,
-        },
+        "body": body_payload,
         "bank": {
             "accountHolder": body.bank_account_holder,
             "iban": _iban_label(body.iban),
@@ -122,6 +123,11 @@ def pledge_render_payload(
     payload["giroCode"] = girocode_presentation(document.giro_code, amount_label=amount)
     payload["issuerLogo"] = issuer_logo
     payload["bodyLogo"] = body_logo
+    # "Zusatz zur Bezeichnung": a line under the legal name; None: none.
+    payload["body"] = {
+        **body_payload,
+        "legalNameAddition": body.legal_name_addition,
+    }
     return payload
 
 

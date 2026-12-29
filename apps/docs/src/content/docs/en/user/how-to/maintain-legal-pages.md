@@ -4,10 +4,10 @@ description: Create, review and activate the § 5 DDG details and the texts of t
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 7
-reviewedRevision: 7
-verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
-reviewer: Björn Schotte
+contentRevision: 8
+reviewedRevision: 8
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** system admin. You can create, review and activate a draft on your
@@ -102,7 +102,12 @@ a club without donations leaves **Der Club nimmt Spenden entgegen** switched
 off. Without this area no donation can be recorded in any action.
 
 1. Switch on **Der Club nimmt Spenden entgegen**.
-2. **Empfangende Körperschaft:** name, legal form and address.
+2. **Empfangende Körperschaft:** name, legal form and address. The
+   **Zusatz zur Bezeichnung** (addition to the name) is optional, at most
+   200 characters, for example "das Hilfswerk des Lions Clubs Musterstadt".
+   The donation pledge and the donation receipt show it on a line of its own
+   below the name. The name itself stays unchanged: it is the name the tax
+   notice states. Empty means: no line.
 3. **Finanzamt und Bescheid:** tax office, tax number, kind and date of the
    notice. **Freistellungsbescheid** and **Anlage zum
    Körperschaftsteuerbescheid** need the assessment period,

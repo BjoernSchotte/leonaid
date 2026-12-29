@@ -572,6 +572,16 @@ class ReceivingBodyRequest(TransportModel):
             + _LOGO_FIELD_DESCRIPTION
         ),
     )
+    legal_name_addition: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "Zusatz zur Bezeichnung: a line printed under the legal name on "
+            'pledges and receipts, e.g. "das Hilfswerk des Lions Clubs …". '
+            "The legal name stays unchanged. Null or empty: no line. Omitted "
+            "by a client from before this field: the previous value is kept."
+        ),
+    )
 
 
 class ReceivingBodyResponse(TransportModel):
@@ -601,6 +611,7 @@ class ReceivingBodyResponse(TransportModel):
     pledge_text: str
     receipt_liability_text: str
     logo: DocumentLogoReference | None = None
+    legal_name_addition: str | None = None
 
 
 class SaveLegalConfigurationDraftRequest(TransportModel):

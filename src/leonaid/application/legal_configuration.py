@@ -16,7 +16,7 @@ from leonaid.domain.identity import IdentityPrincipal
 from leonaid.domain.legal_configuration import (
     EVIDENCE_ID,
     LATER_OPTIONAL_FIELDS,
-    LATER_OPTIONAL_LOGOS,
+    LATER_OPTIONAL_NESTED_FIELDS,
     LegalConfigurationDraft,
     LegalConfigurationState,
     LegalConfigurationVersion,
@@ -107,7 +107,8 @@ class LegalConfigurationService:
         fields added after the first contract an omission means "keep the
         previous version's value" (an admin app from before the update), not
         "clear it"; the previous version is the open draft, else the active one.
-        The logos are named ``issuer.logo`` and ``donations.logo`` there.
+        Nested ones are named ``issuer.logo``, ``donations.logo`` and
+        ``donations.legal_name_addition`` there.
         """
         require_system_admin(actor)
         if expected_revision < 1:
@@ -116,8 +117,8 @@ class LegalConfigurationService:
                 "Bitte laden Sie die Konfiguration neu und versuchen Sie es erneut.",
             )
         carried = omitted_fields & LATER_OPTIONAL_FIELDS
-        logos = omitted_fields & LATER_OPTIONAL_LOGOS
-        if carried or logos:
+        nested = omitted_fields & LATER_OPTIONAL_NESTED_FIELDS
+        if carried or nested:
             state = await self._repository.state()
             previous = state.draft or state.active
             if previous is not None:
@@ -128,8 +129,8 @@ class LegalConfigurationService:
                         for name in sorted(carried)
                     },
                 )
-                configuration = _carry_logos(
-                    configuration, previous.configuration, logos
+                configuration = _carry_nested(
+                    configuration, previous.configuration, nested
                 )
         _require_iban_checksums(configuration)
         return await self._repository.save_draft(
@@ -216,28 +217,31 @@ class LegalConfigurationService:
         )
 
 
-def _carry_logos(
+def _carry_nested(
     configuration: LegalConfigurationDraft,
     previous: LegalConfigurationDraft,
     omitted: frozenset[str],
 ) -> LegalConfigurationDraft:
-    """Keeps the previous logos a client did not send (an admin app from
-    before logos existed); an explicit null removes a logo."""
+    """Keeps the previous nested values a client did not send (an admin app
+    from before the field existed): the logos and the receiving body's
+    "Zusatz zur Bezeichnung". An explicit null removes the value."""
 
     if "issuer.logo" in omitted:
         configuration = replace(
             configuration,
             issuer=replace(configuration.issuer, logo=previous.issuer.logo),
         )
-    if (
-        "donations.logo" in omitted
-        and configuration.donations is not None
-        and previous.donations is not None
-    ):
-        configuration = replace(
-            configuration,
-            donations=replace(configuration.donations, logo=previous.donations.logo),
-        )
+    if configuration.donations is not None and previous.donations is not None:
+        carried = {
+            name: getattr(previous.donations, name)
+            for name in ("logo", "legal_name_addition")
+            if f"donations.{name}" in omitted
+        }
+        if carried:
+            configuration = replace(
+                configuration,
+                donations=replace(configuration.donations, **carried),
+            )
     return configuration
 
 

@@ -4,10 +4,10 @@ description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz a
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 7
-reviewedRevision: 7
-verifiedAgainst: 97a5ddd96038dace595acf93b1f22ccee8756f79
-reviewer: Björn Schotte
+contentRevision: 8
+reviewedRevision: 8
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** System-Admin. Du kannst einen Entwurf allein anlegen, prüfen und
@@ -110,7 +110,12 @@ Angaben. Der Bereich ist freiwillig: Ein Club ohne Spenden lässt
 in keiner Aktion eine Spende erfasst werden.
 
 1. Schalte **Der Club nimmt Spenden entgegen** ein.
-2. **Empfangende Körperschaft:** Name, Rechtsform und Anschrift.
+2. **Empfangende Körperschaft:** Name, Rechtsform und Anschrift. Der
+   **Zusatz zur Bezeichnung** ist freiwillig, höchstens 200 Zeichen, zum
+   Beispiel „das Hilfswerk des Lions Clubs Musterstadt“. Er steht auf
+   Spendenzusage und Zuwendungsbestätigung in einer eigenen Zeile unter dem
+   Namen. Der Name selbst bleibt unverändert: Er ist der steuerlich
+   maßgebliche Name laut Bescheid. Leer bedeutet: keine Zeile.
 3. **Finanzamt und Bescheid:** Finanzamt, Steuernummer, Art und Datum des
    Bescheids. Bei **Freistellungsbescheid** und **Anlage zum
    Körperschaftsteuerbescheid** gehört der Veranlagungszeitraum dazu, bei

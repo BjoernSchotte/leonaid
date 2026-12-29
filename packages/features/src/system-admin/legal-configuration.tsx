@@ -123,6 +123,8 @@ interface LegalBaseForm {
 interface DonationsForm {
   donationsEnabled: string;
   donationLegalName: string;
+  /** "Zusatz zur Bezeichnung": a line under the name; "" without. */
+  donationLegalNameAddition: string;
   donationStreetLine1: string;
   donationPostalCode: string;
   donationCity: string;
@@ -166,6 +168,7 @@ const emptyDonations: DonationsForm = {
   donationIban: "",
   donationLegalForm: "",
   donationLegalName: "",
+  donationLegalNameAddition: "",
   donationLogo: "",
   donationMachineNotifiedOn: "",
   donationNoticeDate: "",
@@ -204,6 +207,7 @@ function donationsFormFromValues(
     donationIban: body.iban,
     donationLegalForm: body.legalForm,
     donationLegalName: body.legalName,
+    donationLegalNameAddition: body.legalNameAddition ?? "",
     donationLogo: logoValue(body.logo),
     donationMachineNotifiedOn: body.machineNotifiedOn ?? "",
     donationNoticeDate: body.noticeDate,
@@ -250,6 +254,7 @@ function donationsRequest(form: LegalForm): ReceivingBodyRequest | null {
     iban: form.donationIban.trim(),
     legalForm: form.donationLegalForm as ReceivingBodyRequest["legalForm"],
     legalName: form.donationLegalName.trim(),
+    legalNameAddition: optionalText(form.donationLegalNameAddition),
     logo: parseLogo(form.donationLogo),
     machineNotifiedOn: donationsMachineSigned(form)
       ? form.donationMachineNotifiedOn
@@ -574,6 +579,7 @@ interface FieldSpec {
   readonly placeholder?: string;
   readonly min?: number;
   readonly max?: number;
+  readonly maxLength?: number;
   readonly step?: string;
   readonly rows?: number;
   readonly wide?: boolean;
@@ -617,6 +623,15 @@ const DONATION_FIELDS: readonly FieldSpec[] = [
     label: "Name der Körperschaft",
     hint: "Der vollständige Name der steuerbegünstigten Körperschaft, die Spenden empfängt und Zuwendungsbestätigungen unterschreibt.",
     placeholder: "z. B. Förderverein Lions Club Musterstadt e. V.",
+    wide: true,
+  }),
+  donationField("Empfangende Körperschaft", {
+    key: "donationLegalNameAddition",
+    label: "Zusatz zur Bezeichnung",
+    hint: "Erscheint auf Spendenzusagen und Zuwendungsbestätigungen in einer eigenen Zeile unter dem Namen, z. B. „das Hilfswerk des Lions Clubs Musterstadt“. Der Name der Körperschaft bleibt unverändert. Leer: keine Zeile.",
+    maxLength: 200,
+    optional: true,
+    placeholder: "z. B. das Hilfswerk des Lions Clubs Musterstadt",
     wide: true,
   }),
   donationField("Empfangende Körperschaft", {
@@ -2072,6 +2087,7 @@ function LegalField({
           {...common}
           autoComplete="off"
           max={spec.max}
+          maxLength={spec.maxLength}
           min={spec.min}
           placeholder={spec.placeholder}
           step={spec.step}

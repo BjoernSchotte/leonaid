@@ -4,10 +4,10 @@ description: Für eine bezahlte Spende die Zuwendungsbestätigung ausstellen, un
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
-verifiedAgainst: 026a2d563f8c79f01ba6f77016dbcf7334a4d602
-reviewer: Björn Schotte
+contentRevision: 4
+reviewedRevision: 4
+verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler
@@ -53,7 +53,9 @@ Das Layout folgt dem Papierformular nach dem amtlichen Muster:
 
 - oben in der Mitte das **Logo des Zuwendungsempfängers**, oben links klein
   das **Logo des Vereins**, wenn unter **Rechtliches** Logos hinterlegt sind;
-- der Aussteller mit Anschrift, darunter der Spender in einem Rahmen;
+- der Aussteller mit Anschrift, unter dem Namen der **Zusatz zur
+  Bezeichnung**, wenn einer hinterlegt ist; darunter der Spender in einem
+  Rahmen;
 - eine Tabelle mit dem Betrag in Ziffern, dem Betrag in Buchstaben mit den
   Cent, zum Beispiel „einhundertfünfundzwanzig Euro fünfzig Cent“, und dem
   Tag der Zuwendung;

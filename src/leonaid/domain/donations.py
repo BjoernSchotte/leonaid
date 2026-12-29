@@ -35,6 +35,7 @@ ORDER_DONATION_MINIMUM_MINOR = 100
 ORDER_DONATION_MAXIMUM_MINOR = 1_000_000
 REASON_MINIMUM = 8
 TAX_NUMBER = re.compile(r"^[0-9][0-9 /]{5,24}[0-9]$")
+LEGAL_NAME_ADDITION_MAX = 200
 
 
 def _line(value: str | None) -> str | None:
@@ -116,6 +117,10 @@ class ReceivingBody:
     receipt_liability_text: str
     # "Logo des Zuwendungsempfängers" on pledges and receipts; None: none.
     logo: DocumentLogo | None = None
+    # "Zusatz zur Bezeichnung": a line printed under the legal name, e.g.
+    # "das Hilfswerk des Lions Clubs …". Not part of the legal name, which
+    # stays the tax-relevant name. None: no line.
+    legal_name_addition: str | None = None
 
     def __post_init__(self) -> None:
         for name, label, minimum, maximum in (
@@ -141,6 +146,14 @@ class ReceivingBody:
                     maximum=maximum,
                 ),
             )
+        addition = _line(self.legal_name_addition)
+        if addition is not None and len(addition) > LEGAL_NAME_ADDITION_MAX:
+            raise DomainInvariantError(
+                "donation_body_legal_name_addition_invalid",
+                "Der Zusatz zur Bezeichnung der empfangenden Körperschaft ist "
+                f"zu lang (höchstens {LEGAL_NAME_ADDITION_MAX} Zeichen).",
+            )
+        object.__setattr__(self, "legal_name_addition", addition)
         if not re.fullmatch(r"^[A-Z]{2}$", self.country_code):
             raise DomainInvariantError(
                 "donation_body_country_invalid",
@@ -257,6 +270,7 @@ class ReceivingBody:
 
         return (
             self.legal_name,
+            *((self.legal_name_addition,) if self.legal_name_addition else ()),
             self.street_line_1,
             self.city,
             self.tax_office,
@@ -303,6 +317,8 @@ class ReceivingBody:
         # Only with a logo: older snapshots keep their exact form.
         if self.logo is not None:
             payload["logo"] = self.logo.payload()
+        if self.legal_name_addition is not None:
+            payload["legalNameAddition"] = self.legal_name_addition
         return payload
 
     @classmethod
@@ -316,6 +332,7 @@ class ReceivingBody:
 
         notified = payload.get("machineNotifiedOn")
         bic = payload.get("bic")
+        addition = payload.get("legalNameAddition")
         return cls(
             legal_name=text("legalName"),
             street_line_1=text("streetLine1"),
@@ -345,6 +362,7 @@ class ReceivingBody:
             pledge_text=text("pledgeText"),
             receipt_liability_text=text("receiptLiabilityText"),
             logo=DocumentLogo.optional_from_payload(payload.get("logo")),
+            legal_name_addition=str(addition) if addition is not None else None,
         )
 
 

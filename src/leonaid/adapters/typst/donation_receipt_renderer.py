@@ -75,6 +75,13 @@ def receipt_render_payload(
     body = document.body
     machine = document.signed_by_machine
     _template_version, render_version = receipt_template(document)
+    body_payload: dict[str, object] = {
+        "legalName": body.legal_name,
+        "streetLine1": body.street_line_1,
+        "postalCode": body.postal_code,
+        "city": body.city,
+        "countryCode": body.country_code,
+    }
     payload: dict[str, object] = {
         "renderVersion": render_version,
         "number": document.number,
@@ -111,13 +118,7 @@ def receipt_render_payload(
             "city": document.donor.city,
             "countryCode": document.donor.country_code,
         },
-        "body": {
-            "legalName": body.legal_name,
-            "streetLine1": body.street_line_1,
-            "postalCode": body.postal_code,
-            "city": body.city,
-            "countryCode": body.country_code,
-        },
+        "body": body_payload,
     }
     if document.schema_version == 1:
         return payload
@@ -129,6 +130,11 @@ def receipt_render_payload(
     )
     payload["issuerLogo"] = issuer_logo
     payload["bodyLogo"] = body_logo
+    # "Zusatz zur Bezeichnung": a line under the legal name; None: none.
+    payload["body"] = {
+        **body_payload,
+        "legalNameAddition": body.legal_name_addition,
+    }
     payload["footer"] = {
         "address": (
             f"{body.legal_name} · {body.street_line_1} · {body.postal_code} {body.city}"

@@ -79,6 +79,10 @@
 #linebreak()
 #text(size: 11pt, weight: "bold")[#data.body.legalName]
 #linebreak()
+#if data.body.at("legalNameAddition", default: none) != none [
+  #text(size: 10pt)[#data.body.legalNameAddition]
+  #linebreak()
+]
 #address-lines(data.body.streetLine1, data.body.postalCode, data.body.city)
 
 #v(7mm)
