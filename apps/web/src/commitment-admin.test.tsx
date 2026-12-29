@@ -110,6 +110,27 @@ function order(
   };
 }
 
+/** Each bulk release row's order id and the service date it shows. */
+const serviceDates = (dialog: HTMLElement) =>
+  Object.fromEntries(
+    [...dialog.querySelectorAll("[data-release-id]")].map((row) => [
+      row.getAttribute("data-release-id"),
+      row.querySelector('[data-testid="bulk-release-row-service-on"]')
+        ?.textContent,
+    ]),
+  );
+
+/** An order's stored delivery window, starting at the given instant. */
+const deliveryWindow = (startsAt: string): Partial<CommitmentResponse> => ({
+  deliveryWindowId: "w1",
+  deliveryWindowSnapshot: {
+    windowId: "w1",
+    startsAt,
+    endsAt: new Date(Date.parse(startsAt) + 2 * 3_600_000).toISOString(),
+    timezone: "Europe/Berlin",
+  },
+});
+
 const rows = [
   order("c1", "Musterwerk GmbH", "review_ready"),
   order("c2", "Bäckerei Kern", "draft", { invoiceRecipient: null }),
@@ -336,6 +357,65 @@ describe("orders list", () => {
     expect(screen.queryByTestId("invoice-review")).toBeNull();
   });
 
+  it("starts the service date on the order's delivery day, not the action's end", async () => {
+    // Regression: the review used to start on the action's last day, so an
+    // unchanged field put a wrong service date on a binding invoice.
+    const client = fakeClient();
+    client.listCommitments = vi.fn(async () => ({
+      ...list,
+      // 00:30 in Berlin on the 20th is still the 19th in UTC.
+      items: [
+        order(
+          "c1",
+          "Musterwerk GmbH",
+          "review_ready",
+          deliveryWindow("2026-11-19T23:30:00+00:00"),
+        ),
+        ...rows.slice(1),
+      ],
+    })) as unknown as typeof client.listCommitments;
+    await renderPage(`?invoice=c1&action=${actionId}`, client);
+    const review = await screen.findByTestId("invoice-review");
+    const field = within(review).getByTestId(
+      "invoice-service-on",
+    ) as HTMLInputElement;
+    expect(field.value).toBe("2026-11-20");
+    expect(review.textContent).toContain("vorbelegt mit dem Liefertag");
+    fireEvent.click(within(review).getByTestId("issue-invoice"));
+    await screen.findByText("Rechnung KT26-0004 ist verbindlich freigegeben.");
+    expect(client.issueInvoice).toHaveBeenCalledWith(
+      actionId,
+      "c1",
+      { serviceOn: "2026-11-20" },
+      expect.anything(),
+    );
+  });
+
+  it("falls back to the action's end when the delivery day lies outside the run", async () => {
+    const client = fakeClient();
+    client.listCommitments = vi.fn(async () => ({
+      ...list,
+      items: [
+        order(
+          "c1",
+          "Musterwerk GmbH",
+          "review_ready",
+          deliveryWindow("2026-12-05T09:00:00+00:00"),
+        ),
+        ...rows.slice(1),
+      ],
+    })) as unknown as typeof client.listCommitments;
+    await renderPage(`?invoice=c1&action=${actionId}`, client);
+    const review = await screen.findByTestId("invoice-review");
+    expect(
+      (within(review).getByTestId("invoice-service-on") as HTMLInputElement)
+        .value,
+    ).toBe("2026-11-30");
+    expect(review.textContent).toContain(
+      "kein Lieferfenster in der Aktionszeit",
+    );
+  });
+
   it("opens the review from the pane's next step and closes it with the pane", async () => {
     await renderPage("?open=c1");
     fireEvent.click(await screen.findByTestId("review-invoice"));
@@ -514,6 +594,102 @@ describe("bulk invoice release", () => {
         // A hanging request ends instead of locking the dialog.
         signal: expect.any(AbortSignal),
       },
+    );
+  });
+
+  it("issues each invoice with its own order's delivery day", async () => {
+    // Regression: one date used to go to every order of a bulk release.
+    const client = fakeClient();
+    client.listCommitments = vi.fn(async () => ({
+      ...list,
+      items: [
+        order(
+          "c1",
+          "Musterwerk GmbH",
+          "review_ready",
+          deliveryWindow("2026-11-19T23:30:00+00:00"),
+        ),
+        rows[1]!,
+        rows[2]!,
+        order("c4", "Café Mitte", "review_ready", {
+          source: "public_form",
+          ...deliveryWindow("2026-11-12T09:00:00+00:00"),
+        }),
+      ],
+    })) as unknown as typeof client.listCommitments;
+    await renderPage("?view=all", client);
+    for (const name of ["Musterwerk GmbH", "Café Mitte"])
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: new RegExp(`^${name} ·`) }),
+      );
+    fireEvent.click(await screen.findByTestId("bulk-release-open"));
+    const dialog = await screen.findByTestId("bulk-release");
+    expect(within(dialog).queryByTestId("bulk-release-service-on")).toBeNull();
+    expect(serviceDates(dialog)).toEqual({
+      c1: "20.11.2026",
+      c4: "12.11.2026",
+    });
+    fireEvent.click(screen.getByTestId("bulk-release-submit"));
+    await screen.findByRole("heading", { name: "Ergebnis der Freigabe" });
+    expect(client.issueInvoice).toHaveBeenCalledTimes(2);
+    expect(client.issueInvoice).toHaveBeenCalledWith(
+      actionId,
+      "c1",
+      { serviceOn: "2026-11-20" },
+      expect.anything(),
+    );
+    expect(client.issueInvoice).toHaveBeenCalledWith(
+      actionId,
+      "c4",
+      { serviceOn: "2026-11-12" },
+      expect.anything(),
+    );
+  });
+
+  it("asks for a date only for orders without a delivery window", async () => {
+    const client = fakeClient();
+    client.listCommitments = vi.fn(async () => ({
+      ...list,
+      items: [
+        order(
+          "c1",
+          "Musterwerk GmbH",
+          "review_ready",
+          deliveryWindow("2026-11-19T23:30:00+00:00"),
+        ),
+        rows[1]!,
+        rows[2]!,
+        rows[3]!,
+      ],
+    })) as unknown as typeof client.listCommitments;
+    await renderPage("?view=all", client);
+    for (const name of ["Musterwerk GmbH", "Café Mitte"])
+      fireEvent.click(
+        screen.getByRole("checkbox", { name: new RegExp(`^${name} ·`) }),
+      );
+    fireEvent.click(await screen.findByTestId("bulk-release-open"));
+    const dialog = await screen.findByTestId("bulk-release");
+    expect(dialog.textContent).toContain("Gilt für 1 Rechnung ohne");
+    fireEvent.change(within(dialog).getByLabelText("Leistungsdatum"), {
+      target: { value: "2026-11-25" },
+    });
+    expect(serviceDates(dialog)).toEqual({
+      c1: "20.11.2026",
+      c4: "25.11.2026",
+    });
+    fireEvent.click(screen.getByTestId("bulk-release-submit"));
+    await screen.findByRole("heading", { name: "Ergebnis der Freigabe" });
+    expect(client.issueInvoice).toHaveBeenCalledWith(
+      actionId,
+      "c1",
+      { serviceOn: "2026-11-20" },
+      expect.anything(),
+    );
+    expect(client.issueInvoice).toHaveBeenCalledWith(
+      actionId,
+      "c4",
+      { serviceOn: "2026-11-25" },
+      expect.anything(),
     );
   });
 

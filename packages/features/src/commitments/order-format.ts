@@ -91,6 +91,20 @@ export function configuredWindowLabel(
   return `${weekdayDay(window.deliveryOn)} · ${clock(window.startsAt)}–${clock(window.endsAt)} Uhr`;
 }
 
+/** "2027-02-03": the calendar day of an instant in the given zone. */
+function zonedDay(date: Date, zone: string) {
+  return new Intl.DateTimeFormat("de-DE", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    timeZone: zone,
+  })
+    .format(date)
+    .split(".")
+    .reverse()
+    .join("-");
+}
+
 /** Label from an order's stored window snapshot (the window may be gone). */
 export function snapshotWindowLabel(snapshot: Record<string, string>) {
   const zone = snapshot.timezone ?? "Europe/Berlin";
@@ -98,17 +112,41 @@ export function snapshotWindowLabel(snapshot: Record<string, string>) {
   const end = new Date(snapshot.endsAt ?? "");
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()))
     return "Lieferfenster";
-  const part = (date: Date, options: Intl.DateTimeFormatOptions) =>
-    new Intl.DateTimeFormat("de-DE", { ...options, timeZone: zone }).format(
-      date,
-    );
-  const day = part(start, { year: "numeric", month: "2-digit", day: "2-digit" })
-    .split(".")
-    .reverse()
-    .join("-");
   const time = (date: Date) =>
-    clock(part(date, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }));
-  return `${weekdayDay(day)} · ${time(start)}–${time(end)} Uhr`;
+    clock(
+      new Intl.DateTimeFormat("de-DE", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hourCycle: "h23",
+        timeZone: zone,
+      }).format(date),
+    );
+  return `${weekdayDay(zonedDay(start, zone))} · ${time(start)}–${time(end)} Uhr`;
+}
+
+/**
+ * The delivery day of an order ("2027-02-03"), read from its window snapshot
+ * in the window's own zone, or undefined when the order has no window.
+ */
+export function deliveryDay(commitment: CommitmentResponse) {
+  const snapshot = commitment.deliveryWindowSnapshot;
+  const start = new Date(snapshot?.startsAt ?? "");
+  if (!snapshot || Number.isNaN(start.getTime())) return undefined;
+  return zonedDay(start, snapshot.timezone ?? "Europe/Berlin");
+}
+
+/**
+ * The service date an invoice starts with: the order's delivery day, as
+ * that is when the service is rendered. Without a window, or with a day
+ * outside the action's run the server would refuse, the given fallback.
+ */
+export function defaultServiceOn(
+  commitment: CommitmentResponse,
+  action: { readonly startsOn: string; readonly endsOn: string },
+  fallback: string = action.endsOn,
+) {
+  const day = deliveryDay(commitment);
+  return day && day >= action.startsOn && day <= action.endsOn ? day : fallback;
 }
 
 /** Core's receive time and the device's capture time differ by more. */
