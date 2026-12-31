@@ -2057,6 +2057,10 @@ class InvoiceDeliveryResponse(TransportModel):
     kind: Literal["invoice", "invoice_cancellation"] = Field(
         description="Which document of the invoice this delivery carries.",
     )
+    requested_by_display_name: str | None = Field(
+        default=None,
+        description="Who requested this delivery.",
+    )
 
 
 class InvoicePaymentReversalResponse(TransportModel):
@@ -2128,6 +2132,10 @@ class InvoiceCancellationResponse(TransportModel):
 class InvoiceRecordResponse(TransportModel):
     invoice: InvoiceResponse
     buyer_display_name: str
+    approved_by_display_name: str | None = Field(
+        default=None,
+        description="Who approved and thereby issued the invoice.",
+    )
     # Remainder still to be received: total minus active payment entries.
     open_minor: int = Field(ge=0)
     payment: InvoicePaymentResponse | None = Field(

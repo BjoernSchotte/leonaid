@@ -26,6 +26,7 @@ import {
   cn,
   DetailProps,
   DetailSection,
+  DetailTimeline,
   Icon,
   NextStep,
   StatusLabel,
@@ -42,6 +43,7 @@ import {
   relativeDay,
   shortDate,
 } from "./invoice-format";
+import { invoiceHistory } from "./invoice-history";
 import {
   cancellationDeliveryCommandStorageKey,
   cancellationDocumentCommandStorageKey,
@@ -398,6 +400,10 @@ export function InvoiceDetail({
                 ]
               : []),
             { label: "Ausgestellt", value: shortDate(invoice.issuedAt, today) },
+            {
+              label: "Freigegeben",
+              value: `${record.approvedByDisplayName ?? "Berechtigte Rolle"}, ${formatDateTime(invoice.issuedAt)}`,
+            },
             { label: "Leistungsdatum", value: formatDate(invoice.serviceOn) },
             {
               label: "Fällig",
@@ -587,6 +593,12 @@ export function InvoiceDetail({
           record={record}
         />
       ) : null}
+
+      <DetailSection title="Verlauf">
+        <div data-testid="invoice-history">
+          <DetailTimeline items={invoiceHistory(record)} />
+        </div>
+      </DetailSection>
 
       <DetailSection title="Rechnungssteller bei Ausstellung">
         <div data-testid={`invoice-payment-details-${invoice.id}`}>

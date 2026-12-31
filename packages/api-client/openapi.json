@@ -10506,6 +10506,18 @@
             "title": "Requestedat",
             "type": "string"
           },
+          "requestedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested this delivery.",
+            "title": "Requestedbydisplayname"
+          },
           "sentAt": {
             "anyOf": [
               {
@@ -10985,6 +10997,18 @@
       "InvoiceRecordResponse": {
         "additionalProperties": false,
         "properties": {
+          "approvedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved and thereby issued the invoice.",
+            "title": "Approvedbydisplayname"
+          },
           "buyerDisplayName": {
             "title": "Buyerdisplayname",
             "type": "string"

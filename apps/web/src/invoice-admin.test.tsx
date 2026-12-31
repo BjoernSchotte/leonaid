@@ -772,6 +772,41 @@ describe("InvoiceAdminPage", () => {
     );
   });
 
+  it("shows who approved the invoice and what happened to it, newest first", async () => {
+    const paid = settled("i-hist", "KT26-0020", [
+      entry("p-hist", 14_400, "2026-10-04"),
+    ]);
+    await renderPage({
+      items: [
+        {
+          ...paid,
+          approvedByDisplayName: "Frieda Freigabe",
+          deliveries: [
+            {
+              ...sentDelivery("i-hist"),
+              requestedByDisplayName: "Klara Kern",
+            },
+          ],
+        },
+      ],
+      url: `/admin/invoices?action=${actionId}&view=all`,
+    });
+    const pane = await openRow("KT26-0020");
+    expect(pane.getByText(/^Frieda Freigabe, 01\.10\.2026/)).toBeTruthy();
+    const history = within(pane.getByTestId("invoice-history"))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(history).toHaveLength(4);
+    expect(history[0]).toMatch(/^Zahlung über 144,00\s€ erfasst/);
+    expect(history[1]).toMatch(/^Rechnung versendet/);
+    expect(history[2]).toMatch(
+      /^Versand der Rechnung an einkauf@example\.org beauftragt.* · Klara Kern$/,
+    );
+    expect(history[3]).toMatch(
+      /^Rechnung freigegeben und ausgestellt.* · Frieda Freigabe$/,
+    );
+  });
+
   it("offers to send the cancellation invoice when the invoice was sent", async () => {
     const sent = invoice("i-sent", "KT26-0012", {
       deliveries: [sentDelivery("i-sent")],

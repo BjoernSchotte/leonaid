@@ -145,6 +145,7 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                 SELECT
                     invoice.*,
                     commitment.customer_snapshot,
+                    approver.display_name AS approved_by_display_name,
                     {CANCELLATION_LIST_COLUMNS},
                     cancellation_actor.display_name
                       AS cancellation_requested_by_display_name,
@@ -152,6 +153,8 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                       AS cancellation_refund_settled_by_display_name
                 FROM invoice
                 JOIN commitment ON commitment.id = invoice.commitment_id
+                JOIN user_account AS approver
+                  ON approver.id = invoice.approved_by_user_id
                 LEFT JOIN invoice_cancellation AS cancellation
                   ON cancellation.invoice_id = invoice.id
                 LEFT JOIN user_account AS cancellation_actor
@@ -168,6 +171,7 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                 SELECT
                     delivery.*,
                     document.document_type,
+                    requester.display_name AS requested_by_display_name,
                     event.status AS outbox_status,
                     event.attempts,
                     event.last_error_code,
@@ -179,6 +183,8 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                   ON document.id = delivery.generated_document_id
                 JOIN outbox_event AS event
                   ON event.id = delivery.outbox_event_id
+                LEFT JOIN user_account AS requester
+                  ON requester.id = delivery.requested_by_user_id
                 LEFT JOIN mail_delivery AS mail
                   ON mail.outbox_event_id = event.id
                 WHERE delivery.action_id = $1
@@ -927,6 +933,7 @@ class AsyncpgInvoiceRepository(InvoiceRepository):
                 if item.kind is InvoiceDeliveryKind.INVOICE_CANCELLATION
             ),
             payments=payments,
+            approved_by_display_name=str(row["approved_by_display_name"]),
         )
         # The open amount is the remainder of the active payment entries.
         return replace(record, open_amount=record.balance.open_amount)
