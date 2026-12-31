@@ -341,7 +341,11 @@ describe("orders list", () => {
     });
   });
 
-  it("tells a role without order access why nothing is listed", () => {
+  it.each([
+    ["finance_reader", "Kein Zugriff auf Bestellungen"],
+    ["finance_manager", "Noch keine Charity-Aktion"],
+    ["system_admin", "Noch keine Charity-Aktion"],
+  ] as const)("tells %s why no order is listed", (role, title) => {
     window.history.replaceState(null, "", "/admin/orders");
     const client = fakeClient();
     render(
@@ -353,17 +357,14 @@ describe("orders list", () => {
               identity={{
                 ...identity,
                 actionMemberships: [],
-                globalRoles: ["finance_reader"],
-                invoiceActions: [{ actionId, actionName: "Krapfentaxi" }],
+                globalRoles: [role],
               }}
             />
           </HotkeyProvider>
         </ToastProvider>
       </QueryClientProvider>,
     );
-    expect(
-      screen.getByRole("heading", { name: "Kein Zugriff auf Bestellungen" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
     expect(client.listCommitments).not.toHaveBeenCalled();
   });
 

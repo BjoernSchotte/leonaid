@@ -63,7 +63,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@leonaid/api-client";
 import type {
@@ -1370,19 +1370,27 @@ export function CommitmentAdminPage({
     [deliveryEnabled],
   );
 
+  const orderSearchText = useCallback(
+    (row: OrderRow) => searchText(row, deliveryEnabled),
+    [deliveryEnabled],
+  );
+
   const euroTotal = commitments.data?.currencyTotals.find(
     (item) => item.currency === "EUR",
   );
   const status = !actionId
     ? "ready"
-    : commitments.isPending
+    : // The status of an order depends on whether the action delivers.
+      commitments.isPending || deliveryConfiguration.isPending
       ? "loading"
       : commitments.isError
         ? "error"
         : "ready";
 
-  // Not an empty list: the account may not read orders at all.
+  // Not an empty list: there is no action whose orders could be shown,
+  // because none exists yet or because the account may not read any.
   if (!memberships.length) {
+    const mayReadOrders = systemAdmin || financeManager;
     return (
       <div data-zone="orders">
         <header className="page-header">
@@ -1391,10 +1399,18 @@ export function CommitmentAdminPage({
           </div>
         </header>
         <EmptyState
-          description="Bestellungen sehen die Leitung einer Charity-Aktion und die Rolle „Finanzen verwalten“. Ihr Konto hat dieses Recht für keine Aktion."
+          description={
+            mayReadOrders
+              ? "Sobald eine Charity-Aktion angelegt ist, erscheinen ihre Bestellungen hier."
+              : "Bestellungen sehen die Leitung einer Charity-Aktion und die Rolle „Finanzen verwalten“. Ihr Konto hat dieses Recht für keine Aktion."
+          }
           headingLevel={2}
           icon={ShoppingBasket}
-          title="Kein Zugriff auf Bestellungen"
+          title={
+            mayReadOrders
+              ? "Noch keine Charity-Aktion"
+              : "Kein Zugriff auf Bestellungen"
+          }
         />
       </div>
     );
@@ -1545,7 +1561,7 @@ export function CommitmentAdminPage({
           />
         )}
         rows={rows}
-        searchText={(row) => searchText(row, deliveryEnabled)}
+        searchText={orderSearchText}
         sorts={sorts}
         status={status}
         title="Bestellungen"

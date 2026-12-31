@@ -623,7 +623,7 @@ function MatchResult({
 
   // Without an exact match the CRM may know the company with another legal
   // form ("… KG"). Only the acquirer can tell whether it is the same one.
-  const similar = match.similarCandidates;
+  const similar = match.similarCandidates ?? [];
   const options = [...match.candidates, ...similar];
   const selected = options.find(
     (candidate) => candidate.twentyId === selectedId,
@@ -868,9 +868,10 @@ function NewSponsor({
   const resolve = useMutation({
     mutationFn: async () => {
       if (!draft || !match || !commandId) throw new Error("missing-match");
-      const selected = [...match.candidates, ...match.similarCandidates].find(
-        (candidate) => candidate.twentyId === selectedId,
-      );
+      const selected = [
+        ...match.candidates,
+        ...(match.similarCandidates ?? []),
+      ].find((candidate) => candidate.twentyId === selectedId);
       const request = {
         commandId,
         // Only the acquirer's own tick confirms a shared assignment.

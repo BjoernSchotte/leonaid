@@ -216,4 +216,8 @@ def test_similar_companies_differ_only_in_the_legal_form() -> None:
     assert similar("Mueller") == ["Müller GmbH", "Mueller OHG"]
     assert similar("Müller GmbH") == ["Müller", "Mueller OHG"]
     assert similar("Baeckerei Sonnenseite") == ["Bäckerei Sonnenseite KG"]
+    assert similar("Sonnenseite Bäckerei UG (haftungsbeschränkt)") == []
+    assert similar("Bäckerei Sonnenseite UG (haftungsbeschränkt)") == [
+        "Bäckerei Sonnenseite KG"
+    ]
     assert similar("Meier") == []

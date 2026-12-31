@@ -234,8 +234,9 @@ async def find_similar_companies(
             base_key,
             correlation_id=f"{correlation_id}:form",
         ),
+        # Without the legal form, which may be the longest word of the name.
         crm.search_companies(
-            candidate_company_query(company_name),
+            candidate_company_query(base_key),
             correlation_id=f"{correlation_id}:name",
         ),
     )

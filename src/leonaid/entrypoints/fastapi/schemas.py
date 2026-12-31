@@ -2799,10 +2799,11 @@ class SponsorMatchResponse(TransportModel):
     input: SponsorDraftResponse
     candidates: list[SponsorMatchCandidateResponse]
     similar_candidates: list[SponsorMatchCandidateResponse] = Field(
+        default_factory=list,
         description=(
             "Only without an exact match: companies whose name differs in the "
             "legal form. Select one, or create the sponsor without a selection."
-        )
+        ),
     )
 
 
