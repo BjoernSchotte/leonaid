@@ -233,13 +233,21 @@
 
 .acq-admin-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
 }
 
 .acq-admin-toolbar .acq-tabs {
+  max-width: 100%;
+  grid-auto-columns: minmax(max-content, 1fr);
   overflow-x: auto;
+}
+
+/* Whole words: a narrow screen scrolls the tabs instead. */
+.acq-admin-toolbar .acq-tabs button {
+  white-space: nowrap;
 }
 
 .acq-admin-toolbar .acq-search {
@@ -315,10 +323,11 @@
   color: var(--text);
 }
 
-.acq-admin-table-wrap tbody th,
-.acq-admin-table-wrap tbody td:last-child {
-  display: grid;
-  gap: 0.22rem;
+/* The cells stay table cells, so the row lines meet. */
+.acq-admin-table-wrap tbody th > span,
+.acq-admin-table-wrap tbody td:last-child > .acq-admin-due {
+  display: flex;
+  margin-block-start: 0.22rem;
 }
 
 .acq-admin-table-wrap tbody th span,
@@ -330,7 +339,6 @@
 
 /* The sponsor name opens the assignment's detail. */
 .acq-admin-open {
-  justify-self: start;
   padding: 0;
   border: 0;
   color: inherit;
