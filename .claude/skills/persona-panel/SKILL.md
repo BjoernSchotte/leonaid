@@ -29,8 +29,10 @@ independently and anything a persona could reach that its role must not.
 - each app persona signed in with its own golden-data account (code from the
   instance's Mailpit), so every persona sees exactly what its role sees; the
   agent never sees a code or cookie;
-- each browser locked at network level to its persona's host, so a clicked
-  link or redirect cannot leave the app;
+- each browser aborts requests to other hosts than its persona's; redirects
+  are not covered, so the merge step flags addresses outside the app;
+- each browser trusts exactly the verified certificate chain of the stack
+  (SPKI pins), with no blanket certificate-error override;
 - each window sized to the persona's device.
 
 A PreToolUse hook on the Workflow tool, registered in this skill's
@@ -38,7 +40,9 @@ frontmatter, adds the sheets as the file stands and the prepared sessions to
 the arguments and answers "ask", so every run waits for the person's approval
 and shows which personas it carries.
 
-Needs `playwright-cli` (`npm i -g @playwright/cli`), `docker` and `python3`.
+Needs `playwright-cli` (`npm i -g @playwright/cli`), Google Chrome at
+`/opt/google/chrome/chrome` (or `LEONAID_PERSONA_CHROME`), `openssl`,
+`docker` and `python3`.
 In a session that was open before these files arrived, run `/reload-skills`
 or start a new session.
 

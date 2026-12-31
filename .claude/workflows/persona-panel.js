@@ -19,7 +19,8 @@ export const meta = {
 // playwright-cli commands in its own prepared browser session and read their snapshots
 // (tools/persona_panel/hooks.py guard-bash, guard-read), so it sees the running app and
 // nothing of the repository. Each session is signed in with the persona's own golden-data
-// account and locked to the persona's host at network level by
+// account and limited to the persona's host (requests to other origins are aborted;
+// redirects are not covered and the merge step flags them) by
 // tools/persona_panel/sign_in.py. A final Opus step writes one report per persona and a
 // synthesis.
 //

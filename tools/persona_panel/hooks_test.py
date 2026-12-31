@@ -2,6 +2,7 @@
 """Persona panel: sheets, golden accounts and the hook guards."""
 
 import json
+import shlex
 from pathlib import Path
 import sys
 import tempfile
@@ -132,7 +133,23 @@ class HookTests(unittest.TestCase):
             "playwright-cli --session=persona-pub mousewheel 0 600",
         ):
             with self.subTest(command=command):
-                guard_bash(bash(command), self.root)
+                answer = guard_bash(bash(command), self.root)
+                rewritten = answer["hookSpecificOutput"]["updatedInput"]["command"]
+                self.assertEqual(shlex.split(rewritten), shlex.split(command))
+
+    def test_shell_expansion_stays_literal(self) -> None:
+        for command, literal in (
+            (
+                "playwright-cli --session=persona-kla snapshot {--filename=/tmp/x,}",
+                "'{--filename=/tmp/x,}'",
+            ),
+            ("playwright-cli --session=persona-kla type *", "'*'"),
+            ("playwright-cli --session=persona-kla type ~", "'~'"),
+        ):
+            with self.subTest(command=command):
+                answer = guard_bash(bash(command), self.root)
+                rewritten = answer["hookSpecificOutput"]["updatedInput"]["command"]
+                self.assertTrue(rewritten.endswith(" " + literal), rewritten)
 
     def test_everything_else_is_refused(self) -> None:
         for command in (

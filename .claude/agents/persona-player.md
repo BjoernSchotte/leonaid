@@ -34,7 +34,7 @@ else about the app: no code, no documentation, no expected result.
    `go-back`, `reload` or `open <address>`. Take a new snapshot after every
    action that changes the page: refs change with it.
 3. Stay in the app. Open only addresses of the app you were given; the
-   browser blocks every other host anyway.
+   browser refuses most other hosts anyway.
 4. Act the way your persona would: their goals are where you start, not a
    script. You may give up where they would give up.
 5. Number each action as you take it (1 of N, 2 of N, …). `snapshot`,

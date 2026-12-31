@@ -6,8 +6,9 @@
     sign_in.py stop
 
 `start` gives every selected persona its own playwright-cli session
-(`persona-<id>`, an isolated browser profile), locked at network level to the
-persona's host (PLAYWRIGHT_MCP_ALLOWED_ORIGINS), sized to its device. An app
+(`persona-<id>`, an isolated browser profile) that requests only the
+persona's host (PLAYWRIGHT_MCP_ALLOWED_ORIGINS, a guard rail, not a security
+boundary: Playwright does not apply it to redirects), sized to its device. An app
 persona is signed in the real way: sign-in mail, code from the instance's
 Mailpit at /mail/, completion through the API, and the session cookie handed
 to its browser. The persona agent never sees a code or a cookie. The run
@@ -18,17 +19,21 @@ state for the hooks goes to .local/persona-panel/sessions.json.
 Only for a local or LAN dev instance: every host must resolve to a loopback,
 private or Tailscale address, and the instance must serve Mailpit at /mail/.
 The HTTPS calls trust the Caddy root of the local proxy container that
-publishes the port (or --ca-file) besides the system store.
+publishes the port (or --ca-file) besides the system store; each browser
+accepts only the server key verified that way (SPKI pin), never any
+certificate error.
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import socket
 import ssl
@@ -50,6 +55,8 @@ LOGIN_SUBJECT = "LeonAid-Login"
 CODE = re.compile(r"\bCode ([0-9]{6})\b")
 TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
 CADDY_ROOT = "/data/caddy/pki/authorities/local/root.crt"
+# The Chrome that playwright-cli uses by default (channel "chrome").
+CHROME = "/opt/google/chrome/chrome"
 MAIL_WAIT_SECONDS = 90
 
 
@@ -220,17 +227,70 @@ class Instance:
         return tokens[0]
 
 
-def browser(session: str, *args: str, allowed_origin: str | None = None) -> str:
+def spki_pins(origin: str, tls: ssl.SSLContext) -> str:
+    """SPKI pins of the certificate chain `origin` serves, verified by `tls`.
+
+    Chromium does not trust the stack's Caddy CA. Instead of ignoring
+    certificate errors, the persona browser accepts exactly the keys of this
+    chain, which was just verified against the Caddy root (or the system
+    store). The Caddy intermediate stays valid when the short-lived leaf
+    certificate is renewed during a run.
+    """
+    parts = urllib.parse.urlsplit(origin)
+    host, port = parts.hostname or "", parts.port or 443
+    try:
+        with socket.create_connection((host, port), timeout=20) as raw:
+            with tls.wrap_socket(raw, server_hostname=host) as secure:
+                chain = list(secure.get_verified_chain())
+    except (OSError, ssl.SSLError) as error:
+        raise Failure(f"no verified TLS to {origin}: {error}") from error
+    if not chain:
+        raise Failure(f"{origin} sent no certificate")
+    pins = []
+    for der in chain:
+        data = der
+        for step in (
+            ["openssl", "x509", "-inform", "der", "-pubkey", "-noout"],
+            ["openssl", "pkey", "-pubin", "-outform", "der"],
+            ["openssl", "dgst", "-sha256", "-binary"],
+        ):
+            result = subprocess.run(step, input=data, capture_output=True, timeout=30)
+            if result.returncode != 0:
+                raise Failure(f"openssl failed: {result.stderr.decode()[-200:]}")
+            data = result.stdout
+        pins.append(base64.b64encode(data).decode())
+    return ",".join(pins)
+
+
+def browser(
+    session: str,
+    *args: str,
+    allowed_origin: str | None = None,
+    pin: str | None = None,
+) -> str:
     """Run one playwright-cli command in a persona session."""
     env = dict(os.environ)
     if allowed_origin is not None:
-        # Read when the session's browser starts; it then blocks every
-        # request to another origin, clicked links and redirects included.
+        # Read when the session's browser starts; it then aborts requests to
+        # other origins. Redirects are not covered: the merge step flags any
+        # address outside the app from the persona's visited list.
         env["PLAYWRIGHT_MCP_ALLOWED_ORIGINS"] = allowed_origin
-        # Chromium does not trust the stack's Caddy CA. The origin is a
-        # loopback or LAN host (require_dev_host) and the cookie handoff
-        # itself goes over verified TLS (Instance).
-        env["PLAYWRIGHT_MCP_IGNORE_HTTPS_ERRORS"] = "true"
+    if pin is not None:
+        # playwright-cli passes no launch arguments to its session daemon, so
+        # the browser starts through a wrapper that adds the pin.
+        chrome = os.environ.get("LEONAID_PERSONA_CHROME", CHROME)
+        if not Path(chrome).is_file():
+            raise Failure(f"no Chrome at {chrome}; set LEONAID_PERSONA_CHROME")
+        wrapper = STATE.parent / f"chrome-{session}.sh"
+        wrapper.parent.mkdir(parents=True, exist_ok=True)
+        wrapper.write_text(
+            "#!/bin/sh\n"
+            f"exec {shlex.quote(chrome)} "
+            f'--ignore-certificate-errors-spki-list={shlex.quote(pin)} "$@"\n',
+            encoding="utf-8",
+        )
+        wrapper.chmod(0o700)
+        env["PLAYWRIGHT_MCP_EXECUTABLE_PATH"] = str(wrapper)
     result = subprocess.run(
         ["playwright-cli", f"--session={session}", *args],
         cwd=ROOT,
@@ -242,7 +302,9 @@ def browser(session: str, *args: str, allowed_origin: str | None = None) -> str:
     )
     output = result.stdout + result.stderr
     if result.returncode != 0 or "### Error" in output:
-        raise Failure(f"playwright-cli {args[0]} in {session} failed: {output[-400:]}")
+        # Playwright's call log can echo request headers: never print a cookie.
+        shown = re.sub(r"(leonaid_session=)[^;\s\"']+", r"\1<redacted>", output)
+        raise Failure(f"playwright-cli {args[0]} in {session} failed: {shown[-400:]}")
     return output
 
 
@@ -257,9 +319,11 @@ def discard_session(session: str) -> None:
         )
 
 
-def prepare(sheet: Sheet, origin: str, instance: Instance | None) -> None:
+def prepare(
+    sheet: Sheet, origin: str, instance: Instance | None, pin: str | None
+) -> None:
     discard_session(sheet.session)
-    browser(sheet.session, "open", origin + "/", allowed_origin=origin)
+    browser(sheet.session, "open", origin + "/", allowed_origin=origin, pin=pin)
     browser(sheet.session, "resize", *map(str, sheet.viewport))
     if sheet.account is None or instance is None:
         return
@@ -275,9 +339,10 @@ def prepare(sheet: Sheet, origin: str, instance: Instance | None) -> None:
     check = (
         "async page => {"
         f" await page.context().addCookies([{json.dumps(cookie)}]);"
-        f" const me = await page.request.get({json.dumps(origin + '/api/v1/identity/me')});"
         f" await page.goto({json.dumps(origin + '/')});"
-        " return me.status();"
+        # In the page, so the request goes through the browser and its pin.
+        " return await page.evaluate(async () =>"
+        " (await fetch('/api/v1/identity/me', {credentials: 'same-origin'})).status);"
         " }"
     )
     output = browser(sheet.session, "run-code", check)
@@ -310,11 +375,23 @@ def start(
         if status >= 400:
             raise Failure(f"the public host {public_origin} answered {status}")
     prepared: dict[str, dict[str, Any]] = {}
+    pins: dict[str, str | None] = {}
     try:
         for sheet in sheets:
             persona_origin = origin if sheet.host == "app" else public_origin
             assert persona_origin is not None
-            prepare(sheet, persona_origin, instance if sheet.account else None)
+            if persona_origin not in pins:
+                pins[persona_origin] = (
+                    spki_pins(persona_origin, instance.tls)
+                    if persona_origin.startswith("https://")
+                    else None
+                )
+            prepare(
+                sheet,
+                persona_origin,
+                instance if sheet.account else None,
+                pins[persona_origin],
+            )
             prepared[sheet.id] = {
                 "session": sheet.session,
                 "origin": persona_origin,

@@ -11,7 +11,7 @@ the persona-panel workflow, so no model copies a sheet. It answers "ask": the
 person approves every run and sees which personas it carries.
 
 guard-bash lets a persona agent run nothing but browser commands of a
-prepared persona session; guard-read lets it read nothing but the snapshots
+prepared persona session, rewritten to exactly the checked argv; guard-read lets it read nothing but the snapshots
 and screenshots those commands write to .playwright-cli/.
 
 Exit code 2 refuses the call with the message on stderr; any failure inside a
@@ -145,7 +145,7 @@ def workflow_args(payload: dict[str, Any], root: Path) -> dict[str, Any] | None:
     }
 
 
-def guard_bash(payload: dict[str, Any], root: Path) -> None:
+def guard_bash(payload: dict[str, Any], root: Path) -> dict[str, Any]:
     command = str((payload.get("tool_input") or {}).get("command") or "")
     if SHELL_SYNTAX & set(command):
         raise Refusal("only one plain playwright-cli command, no shell syntax")
@@ -170,6 +170,18 @@ def guard_bash(payload: dict[str, Any], root: Path) -> None:
             rest[0] == origin or rest[0].startswith((origin + "/", origin + "?"))
         ):
             raise Refusal(f"open only addresses under {origin}")
+    # The shell must run exactly the argv checked above: re-quoting keeps
+    # braces, globs and tildes literal, so `{--filename=/x,}` stays one word.
+    return {
+        "hookSpecificOutput": {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow",
+            "updatedInput": {
+                **(payload.get("tool_input") or {}),
+                "command": shlex.join(argv),
+            },
+        }
+    }
 
 
 def guard_read(payload: dict[str, Any], root: Path) -> None:
@@ -192,7 +204,7 @@ def main(argv: list[str]) -> int:
             if answer is not None:
                 print(json.dumps(answer, ensure_ascii=False))
         elif argv[0] == "guard-bash":
-            guard_bash(payload, root)
+            print(json.dumps(guard_bash(payload, root), ensure_ascii=False))
         else:
             guard_read(payload, root)
     except (Refusal, SheetError) as error:
