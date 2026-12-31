@@ -118,6 +118,9 @@ python_lane() {
   docker run --rm --network none \
     -v "$root:/workspace:ro" "$PYTHON_IMAGE" \
     python /workspace/tools/persona_panel/hooks_test.py /workspace
+  docker run --rm --network none \
+    -v "$root:/workspace:ro" "$PYTHON_IMAGE" \
+    python /workspace/tools/persona_panel/film_test.py
   # Leitsystem only: no Hugeicons, Base UI or old token aliases.
   docker run --rm --network none \
     -v "$root:/workspace:ro" "$PYTHON_IMAGE" \

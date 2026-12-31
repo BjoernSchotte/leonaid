@@ -249,7 +249,7 @@ ${JSON.stringify(got, null, 1)}
 ${missing.length ? `Personas that returned no report: ${missing.join(", ")}. Say so in the synthesis.` : ""}
 
 Change no file except the ones below. Write in ${language}. Do this:
-1. For each report write ${out}/<ID>.md: a first line that says the report is synthetic, then the persona's words as they are (tried, liked, disliked, got lost, created, verdict), each point with its evidence. Do not improve or soften the persona's words.
+1. For each report write ${out}/<ID>.json with the report JSON exactly as given (it feeds the film of the session), and ${out}/<ID>.md: a first line that says the report is synthetic, then the persona's words as they are (tried, liked, disliked, got lost, created, verdict), each point with its evidence. Do not improve or soften the persona's words.
 2. Check each report's "visited" list. Any address outside ${origins.join(" or ")} means the agent left the app: flag it at the top of that report and of the synthesis. Flag the same way a report whose actionsUsed exceeds ${maxActions}.
 3. Write ${out}/synthesis.md:
    - one line that the results are synthetic;

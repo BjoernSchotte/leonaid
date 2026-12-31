@@ -14,9 +14,11 @@ Mailpit at /mail/, completion through the API, and the session cookie handed
 to its browser. The persona agent never sees a code or a cookie. The run
 state for the hooks goes to .local/persona-panel/sessions.json.
 
-Every session is filmed at its persona's viewport. `stop --collect DIR` saves
-each persona's video (<ID>.webm) and a final screenshot (<ID>-final.png) to
-DIR, the run's report folder; `stop` alone discards them. Either way it closes
+Every session is filmed at its persona's viewport and traced. `stop --collect
+DIR` saves each persona's video (<ID>.webm), final screenshot
+(<ID>-final.png), Playwright trace (<ID>-trace.jsonl) and command log
+(<ID>-actions.jsonl) to DIR, the run's report folder; `stop` alone discards
+them. Either way it closes
 and deletes the sessions and the state.
 
 Only for a local or LAN dev instance: every host must resolve to a loopback,
@@ -54,6 +56,8 @@ from tools.persona_panel.sheets import Sheet, SheetError, load, select
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / ".local" / "persona-panel" / "sessions.json"
 RECORDINGS = STATE.parent / "recordings"
+# Written by hooks.py guard-bash: every persona command with its description.
+ACTIONS = STATE.parent / "actions"
 SESSION_COOKIE = "__Host-leonaid_session"
 LOGIN_SUBJECT = "LeonAid-Login"
 CODE = re.compile(r"\bCode ([0-9]{6})\b")
@@ -280,6 +284,9 @@ def browser(
         recordings.mkdir(parents=True)
         env["PLAYWRIGHT_MCP_OUTPUT_DIR"] = str(recordings)
         env["PLAYWRIGHT_MCP_SAVE_VIDEO"] = f"{viewport[0]}x{viewport[1]}"
+        # The trace gives every action's time, click point and key, so a film
+        # can be composed from the video (tools/persona_panel/film.py).
+        env["PLAYWRIGHT_MCP_SAVE_TRACE"] = "true"
     if allowed_origin is not None:
         # Read when the session's browser starts; it then aborts requests to
         # other origins. Redirects are not covered: the merge step flags any
@@ -333,6 +340,7 @@ def prepare(
     sheet: Sheet, origin: str, instance: Instance | None, pin: str | None
 ) -> None:
     discard_session(sheet.session)
+    (ACTIONS / f"{sheet.session}.jsonl").unlink(missing_ok=True)
     browser(
         sheet.session,
         "open",
@@ -462,11 +470,20 @@ def stop(out: Path | None = None) -> int:
         if out is not None:
             saved[sheet_id] = collect(sheet_id, persona["session"], out)
         discard_session(persona["session"])
-        videos = sorted((RECORDINGS / persona["session"]).glob("videos/*.webm"))
-        if out is not None and videos:
-            target = out / f"{sheet_id}.webm"
-            shutil.move(videos[-1], target)
-            saved[sheet_id].append(target.name)
+        recordings = RECORDINGS / persona["session"]
+        videos = sorted(recordings.glob("videos/*.webm"))
+        traces = sorted(recordings.glob("traces/*.trace"))
+        actions = ACTIONS / f"{persona['session']}.jsonl"
+        if out is not None:
+            for found, name in (
+                (videos, f"{sheet_id}.webm"),
+                (traces, f"{sheet_id}-trace.jsonl"),
+                ([actions] if actions.exists() else [], f"{sheet_id}-actions.jsonl"),
+            ):
+                if found:
+                    shutil.move(found[-1], out / name)
+                    saved[sheet_id].append(name)
+        actions.unlink(missing_ok=True)
     STATE.unlink()
     shutil.rmtree(RECORDINGS, ignore_errors=True)
     print(f"closed {len(personas)} persona sessions")

@@ -42,6 +42,14 @@ else about the app: no code, no documentation, no expected result.
    other action and return the report. Stop earlier when you are done or
    stuck.
 
+## Subtitles
+
+Your session is filmed. Give every Bash call a `description`: one short
+sentence in the language of your report, first person and in your persona's
+voice, saying what you do and why, for example "Ich öffne die Bestellungen,
+um die neuesten zu sehen." It becomes the subtitle of the film. No action
+counters, refs or technical terms in it.
+
 ## Hard rules
 
 - Never delete, cancel, approve, release, send, invite, record a payment,

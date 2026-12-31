@@ -26,6 +26,7 @@ import os
 from pathlib import Path
 import shlex
 import sys
+import time
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -175,6 +176,16 @@ def guard_bash(payload: dict[str, Any], root: Path) -> dict[str, Any]:
             rest[0] == origin or rest[0].startswith((origin + "/", origin + "?"))
         ):
             raise Refusal(f"open only addresses under {origin}")
+    # The command log gives the film its subtitles (tools/persona_panel/film.py).
+    log = root / ".local" / "persona-panel" / "actions" / f"{session}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    entry = {
+        "wallMs": round(time.time() * 1000),
+        "verb": verb,
+        "description": str((payload.get("tool_input") or {}).get("description") or ""),
+    }
+    with log.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
     # The shell must run exactly the argv checked above: re-quoting keeps
     # braces, globs and tildes literal, so `{--filename=/x,}` stays one word.
     return {

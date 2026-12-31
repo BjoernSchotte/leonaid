@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Persona panel film: compose input from trace, command log and report."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+from typing import Any
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.persona_panel.film import (  # noqa: E402
+    FilmError,
+    attach_captions,
+    compose,
+    trace_events,
+)
+from tools.persona_panel.sheets import parse  # noqa: E402
+
+WALL0 = 1_798_732_279_195
+SHEET = """## ABC: Tester
+
+Ada Beispiel, 30, tests things.
+
+**Account:** none
+
+**Device:** phone
+
+**Host:** public
+
+**Scenario:** Ada wants to order. Then she leaves.
+
+**Worries:** None.
+"""
+TRACE: list[dict[str, Any]] = [
+    {"type": "context-options", "wallTime": WALL0, "monotonicTime": 690.0},
+    {"type": "before", "callId": "c1", "method": "goto", "startTime": 707.0,
+     "params": {"url": "https://app.invalid/"}},
+    {"type": "after", "callId": "c1", "endTime": 730.0},
+    {"type": "before", "callId": "c2", "method": "fill", "startTime": 964.0,
+     "params": {"selector": "aria-ref=e3", "value": "Ada Beispiel"}},
+    {"type": "input", "callId": "c2", "inputSnapshot": "input@c2"},
+    {"type": "after", "callId": "c2", "endTime": 976.0},
+    {"type": "before", "callId": "c3", "method": "click", "startTime": 2050.0,
+     "params": {"selector": "aria-ref=e4"}},
+    {"type": "input", "callId": "c3", "point": {"x": 238.42, "y": 76.93}},
+    {"type": "after", "callId": "c3", "endTime": 2078.0},
+    {"type": "before", "callId": "c4", "method": "keyboardPress", "startTime": 3157.0,
+     "params": {"key": "Enter"}},
+    {"type": "after", "callId": "c4", "endTime": 3159.0},
+    {"type": "before", "callId": "c5", "method": "ariaSnapshot", "startTime": 3200.0,
+     "params": {}},
+    {"type": "before", "callId": "c6", "method": "click", "startTime": 3300.0,
+     "params": {}},
+]  # fmt: skip
+ACTIONS: list[dict[str, Any]] = [
+    {"wallMs": WALL0 + 250, "verb": "fill", "description": "Ich trage ein. (2 of 40)"},
+    {"wallMs": WALL0 + 1300, "verb": "snapshot", "description": "Ich schaue."},
+    {"wallMs": WALL0 + 1340, "verb": "click", "description": "Ich klicke."},
+    {"wallMs": WALL0 + 2450, "verb": "press", "description": ""},
+]
+
+
+class FilmTests(unittest.TestCase):
+    def test_trace_becomes_events_without_typed_text(self) -> None:
+        wall0, _, events = trace_events(TRACE)
+        self.assertEqual(wall0, WALL0)
+        self.assertEqual(
+            [(e["kind"], e["atMs"]) for e in events],
+            [("navigate", 17), ("type", 274), ("click", 1360), ("key", 2467)],
+        )
+        self.assertEqual(events[1]["chars"], 12)
+        self.assertNotIn("Ada Beispiel", json.dumps(events))
+        self.assertEqual((events[2]["x"], events[2]["y"]), (238.4, 76.9))
+        self.assertEqual(events[3]["key"], "Enter")
+
+    def test_captions_follow_their_commands(self) -> None:
+        wall0, _, events = trace_events(TRACE)
+        attach_captions(events, ACTIONS, wall0)
+        self.assertEqual(
+            [e.get("caption") for e in events],
+            [None, "Ich trage ein.", "Ich klicke.", None],
+        )
+
+    def test_compose_input_for_a_session(self) -> None:
+        (sheet,) = parse(SHEET)
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            with self.assertRaises(FilmError):
+                compose(folder, sheet)
+            (folder / "ABC.webm").write_bytes(b"")
+            (folder / "ABC-trace.jsonl").write_text(
+                "\n".join(json.dumps(e) for e in TRACE), encoding="utf-8"
+            )
+            (folder / "ABC-actions.jsonl").write_text(
+                "\n".join(json.dumps(a) for a in ACTIONS), encoding="utf-8"
+            )
+            (folder / "ABC.json").write_text(
+                json.dumps({"verdict": "Gern wieder."}), encoding="utf-8"
+            )
+            result = compose(folder, sheet)
+        self.assertEqual(result["version"], 1)
+        self.assertEqual(result["title"], "Ada Beispiel, Tester")
+        self.assertEqual(result["question"], "Ada wants to order.")
+        self.assertEqual(result["result"], "Gern wieder.")
+        self.assertEqual(result["video"], "ABC.webm")
+        self.assertEqual(result["viewport"], {"width": 375, "height": 812})
+        self.assertEqual(len(result["events"]), 4)
+
+
+if __name__ == "__main__":
+    unittest.main(argv=sys.argv[:1])
