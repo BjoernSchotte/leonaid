@@ -5,7 +5,7 @@ images:
   - name: ghcr.io/bjoernschotte/leonaid/campaign-site
     digest: sha256:bcb470c451e21e0a0391a8f377e07e2bf4d6cb8e2e2c38f3d4bfb35a3022e03d
   - name: ghcr.io/bjoernschotte/leonaid/core
-    digest: sha256:f4783609b1375230df22f820cda525112ac1bf401776af58810afce0ae07f813
+    digest: sha256:22b3b104b2aecdd024682ce5890e9f727f0a95a756ce25ce810d9897725fe49f
   - name: ghcr.io/bjoernschotte/leonaid/proxy
     digest: sha256:a2859a60da0bc1aff4bfff0cae09ed8fdd615d66e720a2805543f5a2a9468af6
   - name: ghcr.io/bjoernschotte/leonaid/public
@@ -19,5 +19,5 @@ images:
 configMapGenerator:
   - name: leonaid-release
     literals:
-      - LEONAID_SERVICE_VERSION=edge-6faaff9
-      - LEONAID_RELEASE_COMMIT=6faaff97bf19f7ea3a10c1475f66ac140e38a320
+      - LEONAID_SERVICE_VERSION=edge-d84dc4d
+      - LEONAID_RELEASE_COMMIT=d84dc4d5dd63f48fd7643ded131669b33baa2012
