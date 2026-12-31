@@ -628,7 +628,7 @@ def test_member_directory_cursor_follows_stable_golden_sort_order() -> None:
         "Bernd Binder",
         "Carla Club",
     ]
-    assert total == 8
+    assert total == 12
     assert next_cursor is not None
 
     second_page, second_total, second_cursor = paginate_member_directory(
@@ -636,11 +636,11 @@ def test_member_directory_cursor_follows_stable_golden_sort_order() -> None:
         MemberDirectoryQuery(limit=3, cursor=next_cursor),
     )
     assert [item.display_name for item in second_page] == [
+        "Dana Datenschutz",
         "Felix Fremd",
         "Finn Finanzen",
-        "Gesa Gesperrt",
     ]
-    assert second_total == 8
+    assert second_total == 12
     assert second_cursor is not None
 
 
