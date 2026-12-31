@@ -73,6 +73,7 @@ import {
 } from "./delivery-shared";
 import { DriverNote, PhotoConsentNote } from "./driver-note";
 import { TourMap, type TourMapPin } from "./tour-map";
+import { useNow } from "./use-now";
 import { TourMapSlot } from "./tour-map-slot";
 import {
   callHref,
@@ -225,7 +226,12 @@ interface TourStop {
 /** In the map view: the sheet shows the dock's stop or a done stop. */
 type MapSheet =
   | { readonly kind: "stop" }
-  | { readonly kind: "done"; readonly id: string };
+  | {
+      readonly kind: "done";
+      readonly id: string;
+      /** The next stop's card was open before and returns on closing. */
+      readonly back: boolean;
+    };
 
 type MapStart = {
   readonly lat: number;
@@ -365,15 +371,6 @@ function homeTown(tour: DeliveryTourResponse | null) {
 const windowOfStop = (stops: ReadonlyMap<string, TourStop>, id: string) =>
   stops.get(id)?.window.windowId ?? "";
 
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
-
 function readFolded() {
   try {
     return window.sessionStorage.getItem(DOCK_FOLDED_KEY) === "1";
@@ -469,6 +466,19 @@ export function MyTourPage({
   const [sheet, setSheet] = useState<MapSheet | null>(
     mapView ? { kind: "stop" } : null,
   );
+  const dockHeading = useRef<HTMLHeadingElement | null>(null);
+  const mapTools = useRef<HTMLDivElement | null>(null);
+  // Opening and closing the card removes the button that did it.
+  const focusAfterSheet = useRef<"card" | "tools" | null>(null);
+  useEffect(() => {
+    const target = focusAfterSheet.current;
+    focusAfterSheet.current = null;
+    if (target === "card") dockHeading.current?.focus();
+    if (target === "tools")
+      mapTools.current
+        ?.querySelector<HTMLButtonElement>("button:last-child")
+        ?.focus();
+  }, [sheet]);
   /** The driver allowed the device location (this page view only). */
   const [locating, setLocating] = useState(false);
   const setMapView = (value: boolean) => {
@@ -488,7 +498,6 @@ export function MyTourPage({
     new Set(),
   );
   const [announcement, setAnnouncement] = useState("");
-  const dockHeading = useRef<HTMLHeadingElement | null>(null);
   const focusDock = useRef(false);
 
   const queryKey = ["my-tour", actionId, day] as const;
@@ -1227,7 +1236,14 @@ export function MyTourPage({
               tiles,
             }
       }
-      onClose={sheetMode ? () => setSheet(null) : undefined}
+      onClose={
+        sheetMode
+          ? () => {
+              focusAfterSheet.current = "tools";
+              setSheet(null);
+            }
+          : undefined
+      }
       onMark={(target) => {
         if (dockStop) mark(dockStop.drop, target);
       }}
@@ -1244,8 +1260,17 @@ export function MyTourPage({
   if (mapView && tiles) {
     // §7.2: numbered pins in effective order, the start point, a line
     // through the open stops; a tapped pin opens its stop as a sheet.
-    const selectedId =
-      sheet?.kind === "done" ? sheet.id : sheet ? dockId : nextId;
+    const doneSheet = sheet?.kind === "done" ? sheet : null;
+    const sheetStop = doneSheet ? model.stops.get(doneSheet.id) : undefined;
+    // A done stop that left the tour (other day, new plan) gives way to the
+    // next stop.
+    const cardOpen = sheet !== null && !sheetStop;
+    const closeDone = () => {
+      const back = doneSheet?.back ?? true;
+      focusAfterSheet.current = back ? "card" : "tools";
+      setSheet(back ? { kind: "stop" } : null);
+    };
+    const selectedId = sheetStop ? doneSheet!.id : cardOpen ? dockId : nextId;
     const pins: TourMapPin[] = order.flatMap((id, index) => {
       const stop = model.stops.get(id)!;
       if (stop.lat === null || stop.lon === null) return [];
@@ -1261,8 +1286,6 @@ export function MyTourPage({
         },
       ];
     });
-    const sheetStop =
-      sheet?.kind === "done" ? model.stops.get(sheet.id) : undefined;
     return frame(
       <>
         <div className="tour-mapview" data-testid="tour-mapview">
@@ -1278,7 +1301,11 @@ export function MyTourPage({
                 setShownId(id === nextId ? null : id);
                 setSheet({ kind: "stop" });
               } else {
-                setSheet({ kind: "done", id });
+                setSheet({
+                  back: doneSheet ? doneSheet.back : sheet !== null,
+                  id,
+                  kind: "done",
+                });
               }
             }}
             pins={pins}
@@ -1289,7 +1316,7 @@ export function MyTourPage({
           {pins.length ? null : (
             <p className="tour-mapview-empty">{copy.noPins}</p>
           )}
-          <div className="tour-mapview-tools">
+          <div className="tour-mapview-tools" ref={mapTools}>
             <Button
               aria-pressed={locating}
               icon={LocateFixed}
@@ -1299,9 +1326,10 @@ export function MyTourPage({
             >
               {copy.myLocation}
             </Button>
-            {sheet ? null : (
+            {sheet || !nextId ? null : (
               <Button
                 onClick={() => {
+                  focusAfterSheet.current = "card";
                   setShownId(null);
                   setSheet({ kind: "stop" });
                 }}
@@ -1313,13 +1341,13 @@ export function MyTourPage({
             )}
           </div>
         </div>
-        {sheet?.kind === "stop" ? dock(true) : null}
+        {cardOpen ? dock(true) : null}
         {sheetStop ? (
           <DoneSheet
             busy={setState.isPending || locked}
-            onClose={() => setSheet({ kind: "stop" })}
+            onClose={closeDone}
             onUndo={() => {
-              setSheet({ kind: "stop" });
+              closeDone();
               mark(sheetStop.drop, "open");
             }}
             position={order.indexOf(sheetStop.drop.commitmentId) + 1}

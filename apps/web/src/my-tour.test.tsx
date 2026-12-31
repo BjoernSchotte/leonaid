@@ -2105,11 +2105,13 @@ describe("Meine Tour", () => {
         within(dock()).getByRole("button", { name: "Stoppkarte schließen" }),
       );
       expect(screen.queryByTestId("tour-dock")).toBeNull();
-      // Closed for a full map, and back with one tap.
-      fireEvent.click(screen.getByRole("button", { name: "Nächster Stopp" }));
-      expect(
+      // Closed for a full map, and back with one tap; focus goes along.
+      const reopen = screen.getByRole("button", { name: "Nächster Stopp" });
+      expect(document.activeElement).toBe(reopen);
+      fireEvent.click(reopen);
+      expect(document.activeElement).toBe(
         within(card()).getByRole("heading", { name: "Bäckerei Kern" }),
-      ).toBeTruthy();
+      );
 
       fireEvent.click(toggle);
       expect(await screen.findAllByTestId("tour-stop")).toHaveLength(3);

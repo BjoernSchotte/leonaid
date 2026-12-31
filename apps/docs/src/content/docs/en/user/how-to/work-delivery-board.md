@@ -52,7 +52,8 @@ cannot be cancelled.
 
 1. Select **Fenster abschließen** (close window) on the window. For a past
    window, **Nächster Schritt** offers it too and names the deliveries that are
-   still open. A past window no longer asks for a driver.
+   still open. A past window no longer asks for a driver. If a later
+   window of the day still lacks a driver, that comes first.
 2. The dialog lists the deliveries that are not ticked yet. Confirm with **Mit …
    offenen abschließen** (close with … open) or **Abschließen** (close).
 

@@ -49,7 +49,8 @@ Bestellung lässt sich nicht stornieren.
 
 1. Wähle beim Fenster **Fenster abschließen**. Für ein vergangenes Fenster
    bietet **Nächster Schritt** das ebenfalls an und nennt die Lieferungen, die
-   noch offen sind. Einen Fahrer verlangt ein vergangenes Fenster nicht mehr.
+   noch offen sind. Einen Fahrer verlangt ein vergangenes Fenster nicht mehr. Fehlt in
+   einem späteren Fenster des Tages noch ein Fahrer, steht das zuerst da.
 2. Der Dialog nennt die Lieferungen, die noch nicht abgehakt sind. Bestätige mit
    **Mit … offenen abschließen** oder **Abschließen**.
 

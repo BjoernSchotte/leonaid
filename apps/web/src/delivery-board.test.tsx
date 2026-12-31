@@ -518,6 +518,42 @@ describe("delivery board", () => {
     );
   });
 
+  it("notices the end of a window while the page stays open", async () => {
+    vi.useFakeTimers({
+      now: new Date("2026-11-11T07:59:50Z"),
+      shouldAdvanceTime: true,
+    });
+    await renderBoard(fakeClient(board()));
+    expect(screen.getByTestId("delivery-next-assign")).toBeTruthy();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(31_000);
+    });
+    expect(screen.queryByTestId("delivery-next-assign")).toBeNull();
+    expect(screen.getByTestId("delivery-next-past")).toBeTruthy();
+  });
+
+  it("offers closing a past window with a stop nobody was at", async () => {
+    vi.setSystemTime(new Date("2026-11-12T08:00:00Z"));
+    const only = board().windows[0]!;
+    await renderBoard(
+      fakeClient(
+        board({
+          windows: [
+            {
+              ...only,
+              drops: [
+                drop("c1", "Bäckerei Kern", { state: "delivered" }),
+                drop("c2", "Autohaus Nord", { state: "missed" }),
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+    expect(screen.getByTestId("delivery-next-close")).toBeTruthy();
+    expect(screen.getByText(/alles abgehakt, 1 nicht zugestellt/)).toBeTruthy();
+  });
+
   it("offers closing a past window once everything is delivered", async () => {
     const client = fakeClient(
       board({

@@ -61,6 +61,7 @@ import {
   longDay,
   weekday,
 } from "./delivery-shared";
+import { useNow } from "./use-now";
 import { DriverNote, PhotoConsentNote } from "./driver-note";
 import {
   DeliveryViewSwitch,
@@ -344,6 +345,7 @@ function DeliveryListPage({
   const showError = (error: unknown) =>
     toast?.show({ title: errorText(error), tone: "error" });
 
+  const now = useNow(30_000).getTime();
   const data = board.data;
   const zone = data?.timezone ?? "Europe/Berlin";
   const manager = data?.manager ?? surface === "web";
@@ -547,7 +549,6 @@ function DeliveryListPage({
       (drop) => drop.state === "open" && deliverable(drop),
     ) ?? [];
 
-  const now = Date.now();
   const past = (window: DeliveryBoardWindowResponse) =>
     new Date(window.endsAt).getTime() < now;
   // A past window needs no driver any more, only its result.
@@ -592,10 +593,14 @@ function DeliveryListPage({
           past(group.window) &&
           group.window.drops.some(deliverable) &&
           group.window.drops.every(
-            (drop) => !deliverable(drop) || drop.state === "delivered",
+            (drop) => !deliverable(drop) || drop.state !== "open",
           ),
       )
     : undefined;
+  const missedToClose =
+    readyToClose?.window.drops.filter(
+      (drop) => deliverable(drop) && drop.state === "missed",
+    ).length ?? 0;
 
   const pastWithOpen = manager
     ? windows.flatMap((group) => {
@@ -845,7 +850,7 @@ function DeliveryListPage({
                   Fenster abschließen
                 </Button>
               }
-              consequence={`${readyToClose.label}: alles geliefert. Schließen Sie das Fenster ab, damit es als erledigt gilt.`}
+              consequence={`${readyToClose.label}: ${missedToClose ? `alles abgehakt, ${missedToClose} nicht zugestellt` : "alles geliefert"}. Schließen Sie das Fenster ab, damit es als erledigt gilt.`}
             />
           ) : null}
           {manager && unassigned.length && data?.drivers.length ? (

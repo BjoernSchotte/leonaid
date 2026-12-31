@@ -23,7 +23,9 @@ the flag, use **Auslieferung** (see
    open stop. It has **Zugestellt** (delivered) and **Nicht da** (not at home).
 3. **Karte** (map) at the top shows your stops on a large map. The next stop
    with its address and **Zugestellt** stays below it. If you close it, the
-   button **Nächster Stopp** brings it back.
+   button **Nächster Stopp** brings it back. Folded, it shows only the name,
+   the quantity and **Zugestellt**. In the list, a link at the small map opens
+   the place in OpenStreetMap.
 4. A **Hinweis für den Fahrer** from the customer shows on the next-stop block
    and on the stop row.
 

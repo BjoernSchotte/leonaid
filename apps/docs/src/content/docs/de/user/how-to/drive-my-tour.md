@@ -23,7 +23,9 @@ wenn das Feature-Flag `delivery.tours` an ist. Ohne Flag nutze
    Er hat **Zugestellt** und **Nicht da**.
 3. **Karte** oben zeigt deine Stopps auf einer großen Karte. Der nächste Stopp
    mit Adresse und **Zugestellt** bleibt darunter stehen. Schließt du ihn, holt
-   ihn der Knopf **Nächster Stopp** zurück.
+   ihn der Knopf **Nächster Stopp** zurück. Eingeklappt zeigt er nur Name,
+   Menge und **Zugestellt**. In der Liste öffnet ein Link am Kartenbild den Ort
+   in OpenStreetMap.
 4. Ein **Hinweis für den Fahrer** vom Kunden steht im Block „Nächster Stopp“
    und in der Stoppzeile.
 
