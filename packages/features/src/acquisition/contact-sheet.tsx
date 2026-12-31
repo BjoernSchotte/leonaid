@@ -80,20 +80,32 @@ function inThreeDays(now: Date = new Date()) {
   return localIsoDate(new Date(now.getTime() + 3 * 86_400_000));
 }
 
-function errorCopy(error: unknown) {
+type Surface = "pwa" | "web";
+
+/** The app says "du", the administration says "Sie". */
+function errorCopy(error: unknown, surface: Surface) {
+  const du = surface === "pwa";
   if (
     error instanceof ApiError &&
     error.detail.code === "assignment_revision_conflict"
   ) {
-    return "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfe deine Angaben und speichere erneut.";
+    return du
+      ? "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfe deine Angaben und speichere erneut."
+      : "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfen Sie Ihre Angaben und speichern Sie erneut.";
   }
   if (error instanceof ApiError && error.detail.code === "contact_suppressed") {
-    return "Dieser Kontaktweg ist für den Sponsor gesperrt. Wähle einen erlaubten Kontaktweg.";
+    return du
+      ? "Dieser Kontaktweg ist für den Sponsor gesperrt. Wähle einen erlaubten Kontaktweg."
+      : "Dieser Kontaktweg ist für den Sponsor gesperrt. Wählen Sie einen erlaubten Kontaktweg.";
   }
   if (error instanceof ApiError && error.status === 403) {
-    return "Du bist dieser Aktion nicht als Akquisiteur zugeordnet.";
+    return du
+      ? "Du bist dieser Aktion nicht als Akquisiteur zugeordnet."
+      : "Sie sind dieser Aktion nicht als Akquisiteur zugeordnet.";
   }
-  return "Der Kontakt konnte nicht gespeichert werden. Prüfe deine Verbindung; deine Eingaben bleiben erhalten.";
+  return du
+    ? "Der Kontakt konnte nicht gespeichert werden. Prüfe deine Verbindung; deine Eingaben bleiben erhalten."
+    : "Der Kontakt konnte nicht gespeichert werden. Prüfen Sie die Verbindung; Ihre Eingaben bleiben erhalten.";
 }
 
 /** The confirmation of §12.3: sent, kept on the device, or a decision. */
@@ -127,6 +139,7 @@ export function ContactSheet({
   onClose,
   open,
   returnFocus,
+  surface = "pwa",
 }: {
   readonly actionId: string;
   readonly client: LeonAidApiClient;
@@ -137,6 +150,7 @@ export function ContactSheet({
   readonly open: boolean;
   /** Takes the focus when the sheet closes ("Kontakt erfassen"). */
   readonly returnFocus?: RefObject<HTMLElement | null>;
+  readonly surface?: Surface;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const queries = useQueryClient();
@@ -174,6 +188,16 @@ export function ContactSheet({
     }
   }, [open]);
 
+  // The app's board, and the administration's board and detail.
+  const refresh = () =>
+    Promise.all(
+      [
+        "acquisition-activity-board",
+        "acquisition-admin-board",
+        "acquisition-assignment",
+      ].map((key) => queries.invalidateQueries({ queryKey: [key, actionId] })),
+    );
+
   const runtime = useOfflineRuntime();
   // Drain mode (flag off, entries left) sends old entries but queues none.
   const queue = runtime.enabled ? runtime.queue : null;
@@ -201,17 +225,11 @@ export function ContactSheet({
         request: body,
       });
     },
-    onError: () => {
-      void queries.invalidateQueries({
-        queryKey: ["acquisition-activity-board", actionId],
-      });
-    },
+    onError: () => void refresh(),
     onSuccess: async (outcome) => {
       toast?.show(queuedToast(outcome));
       setNote("");
-      await queries.invalidateQueries({
-        queryKey: ["acquisition-activity-board", actionId],
-      });
+      await refresh();
       onClose();
     },
   });
@@ -240,7 +258,7 @@ export function ContactSheet({
   return (
     <dialog
       aria-labelledby="contact-sheet-title"
-      className="pwa-sheet"
+      className={surface === "web" ? "pwa-sheet is-centered" : "pwa-sheet"}
       data-testid="contact-sheet"
       onCancel={(event) => {
         event.preventDefault();
@@ -360,7 +378,7 @@ export function ContactSheet({
           </Field>
           {record.isError ? (
             <StatusMessage tone="error">
-              {errorCopy(record.error)}
+              {errorCopy(record.error, surface)}
             </StatusMessage>
           ) : null}
           <Button
