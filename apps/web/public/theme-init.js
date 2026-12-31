@@ -40,7 +40,8 @@ addEventListener(
         "Bitte die Internetverbindung prüfen und die Seite neu laden.";
       const reload = document.createElement("button");
       reload.type = "button";
-      reload.style.cssText = "min-height:44px;padding:0 1rem;font:inherit";
+      reload.style.cssText =
+        "min-height:44px;margin-top:1rem;padding:0 1rem;font:inherit;color:inherit;background:none;border:1px solid;border-radius:6px";
       reload.textContent = "Neu laden";
       reload.addEventListener("click", () => location.reload());
       notice.append(title, text, reload);
