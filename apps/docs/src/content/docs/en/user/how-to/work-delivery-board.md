@@ -4,10 +4,10 @@ description: On the delivery day, assign drivers, tick off deliveries, close win
 docId: DOC-P046
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
-verifiedAgainst: 05e19df19f872cc5137477166450e97438ff8348
-reviewer: Björn Schotte
+contentRevision: 4
+reviewedRevision: 4
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** Charity Admin of the campaign for the board; drivers for their own
@@ -20,7 +20,8 @@ planning is active (see
 
 1. In the back office, open **Auslieferung** and select the campaign at the
    top. The board shows the delivery day with all its windows; switch the day
-   with **Liefertag** (delivery day).
+   with **Liefertag** (delivery day). Earlier days are marked **(vergangen)**
+   (past).
 2. If deliveries have no driver yet, the **Nächster Schritt** (next step) block
    offers **Fahrer zuweisen** (assign driver). Select one driver for all deliveries
    without a driver. Change single deliveries with the driver icon
@@ -50,7 +51,8 @@ cannot be cancelled.
 ## Close a window
 
 1. Select **Fenster abschließen** (close window) on the window. For a past
-   window that is fully delivered, **Nächster Schritt** offers it too.
+   window, **Nächster Schritt** offers it too and names the deliveries that are
+   still open. A past window no longer asks for a driver.
 2. The dialog lists the deliveries that are not ticked yet. Confirm with **Mit …
    offenen abschließen** (close with … open) or **Abschließen** (close).
 

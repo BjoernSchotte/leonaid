@@ -759,7 +759,7 @@ describe("Meine Tour", () => {
     });
   });
 
-  it("Zurück zur Planung drops a move queued behind a running save: no second save, no toast", async () => {
+  it("Geplante Reihenfolge wiederherstellen drops a move queued behind a running save: no second save, no toast", async () => {
     stackRows();
     const client = fakeClient(
       myTour({ driverOrderedAt: "2099-12-05T06:00:00Z" }),
@@ -1176,7 +1176,7 @@ describe("Meine Tour", () => {
     expect(names()).toEqual(["Bäckerei Kern", "Autohaus Nord", "Praxis Süd"]);
   });
 
-  it("Zurück zur Planung sits in the menu and sends an empty list", async () => {
+  it("Geplante Reihenfolge wiederherstellen sits in the menu and sends an empty list", async () => {
     const client = fakeClient(
       myTour({ driverOrderedAt: "2099-12-05T06:00:00Z" }),
     );
@@ -2077,9 +2077,14 @@ describe("Meine Tour", () => {
           .querySelector('[data-pin-id="c1"]')
           ?.classList.contains("is-selected"),
       ).toBe(true);
-      // No list and no dock until a pin is tapped.
+      // No list, but the next stop stays at hand.
       expect(screen.queryByTestId("tour-stop")).toBeNull();
-      expect(screen.queryByTestId("tour-dock")).toBeNull();
+      expect(
+        within(card()).getByRole("heading", { name: "Bäckerei Kern" }),
+      ).toBeTruthy();
+      expect(
+        within(card()).getByRole("button", { name: "Zugestellt" }),
+      ).toBeTruthy();
 
       fireEvent.click(view.querySelector('[data-pin-id="c3"]')!);
       expect(
@@ -2100,6 +2105,11 @@ describe("Meine Tour", () => {
         within(dock()).getByRole("button", { name: "Stoppkarte schließen" }),
       );
       expect(screen.queryByTestId("tour-dock")).toBeNull();
+      // Closed for a full map, and back with one tap.
+      fireEvent.click(screen.getByRole("button", { name: "Nächster Stopp" }));
+      expect(
+        within(card()).getByRole("heading", { name: "Bäckerei Kern" }),
+      ).toBeTruthy();
 
       fireEvent.click(toggle);
       expect(await screen.findAllByTestId("tour-stop")).toHaveLength(3);

@@ -119,7 +119,7 @@ const copy = {
   open: "Offen",
   cancelled: "storniert",
   menu: "Tour-Menü",
-  reset: "Zurück zur Planung",
+  reset: "Geplante Reihenfolge wiederherstellen",
   saved: "Reihenfolge gespeichert.",
   undone: "Vorherige Reihenfolge wiederhergestellt.",
   resetDone: "Es gilt wieder die Reihenfolge der Planung.",
@@ -465,12 +465,15 @@ export function MyTourPage({
   const [mapView, setMapViewState] = useState(
     () => new URLSearchParams(window.location.search).get("view") === "map",
   );
-  const [sheet, setSheet] = useState<MapSheet | null>(null);
+  // The map opens with the next stop: address and "Zugestellt" stay at hand.
+  const [sheet, setSheet] = useState<MapSheet | null>(
+    mapView ? { kind: "stop" } : null,
+  );
   /** The driver allowed the device location (this page view only). */
   const [locating, setLocating] = useState(false);
   const setMapView = (value: boolean) => {
     setMapViewState(value);
-    setSheet(null);
+    setSheet(value ? { kind: "stop" } : null);
     if (!value) setLocating(false);
     const url = new URL(window.location.href);
     if (value) url.searchParams.set("view", "map");
@@ -1220,10 +1223,7 @@ export function MyTourPage({
         sheetMode || !tiles
           ? null
           : {
-              onOpen: () => {
-                setMapView(true);
-                setSheet({ kind: "stop" });
-              },
+              onOpen: () => setMapView(true),
               tiles,
             }
       }
@@ -1299,15 +1299,27 @@ export function MyTourPage({
             >
               {copy.myLocation}
             </Button>
+            {sheet ? null : (
+              <Button
+                onClick={() => {
+                  setShownId(null);
+                  setSheet({ kind: "stop" });
+                }}
+                size="lg"
+                variant="secondary"
+              >
+                {copy.next}
+              </Button>
+            )}
           </div>
         </div>
         {sheet?.kind === "stop" ? dock(true) : null}
         {sheetStop ? (
           <DoneSheet
             busy={setState.isPending || locked}
-            onClose={() => setSheet(null)}
+            onClose={() => setSheet({ kind: "stop" })}
             onUndo={() => {
-              setSheet(null);
+              setSheet({ kind: "stop" });
               mark(sheetStop.drop, "open");
             }}
             position={order.indexOf(sheetStop.drop.commitmentId) + 1}
@@ -1531,7 +1543,7 @@ function TourBar({
   );
 }
 
-/** ⋮: "Zurück zur Planung" (own order only), day and action (several). */
+/** ⋮: "Geplante Reihenfolge wiederherstellen" (own order only), day and action (several). */
 function TourMenu({
   actionId,
   actions,

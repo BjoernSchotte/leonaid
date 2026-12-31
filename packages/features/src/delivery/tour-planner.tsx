@@ -75,6 +75,7 @@ import {
   clockMinutes,
   deliveryTimeRange,
   dropQuantities,
+  dayOption,
   longDay,
 } from "./delivery-shared";
 import { DriverNote } from "./driver-note";
@@ -770,7 +771,12 @@ export function TourPlanner({
     ["delivery_not_enabled", "feature_flag_disabled"].includes(
       toursQuery.error.detail.code,
     );
-  const unassignedCount = laneByKey.get(UNASSIGNED)?.base.length ?? 0;
+  // A past window needs no driver any more; its stops stay movable.
+  const waitingIds = (laneByKey.get(UNASSIGNED)?.base ?? []).filter((id) => {
+    const window = model.stops.get(id)?.window;
+    return window && !window.closed && Date.parse(window.endsAt) >= Date.now();
+  });
+  const unassignedCount = waitingIds.length;
   const draggingStop = dragging ? model.stops.get(dragging) : undefined;
   const rowAssignStop = rowAssign ? model.stops.get(rowAssign) : undefined;
   const discardingLane = discarding ? laneByKey.get(discarding) : undefined;
@@ -808,7 +814,7 @@ export function TourPlanner({
               >
                 {data.days.map((item) => (
                   <option key={item} value={item}>
-                    {longDay(item)}
+                    {dayOption(item, zone)}
                   </option>
                 ))}
               </select>
@@ -908,15 +914,7 @@ export function TourPlanner({
               action={
                 <Button
                   data-testid="tour-select-waiting"
-                  onClick={() =>
-                    setSelected(
-                      new Set(
-                        (laneByKey.get(UNASSIGNED)?.base ?? []).filter(
-                          (id) => !model.stops.get(id)?.window.closed,
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => setSelected(new Set(waitingIds))}
                   variant="primary"
                 >
                   {copy.selectWaiting}

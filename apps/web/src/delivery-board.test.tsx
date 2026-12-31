@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   ApiError,
@@ -44,7 +52,12 @@ beforeAll(() => {
   };
 });
 
-beforeEach(() => resetCommandPaletteState());
+beforeEach(() => {
+  resetCommandPaletteState();
+  // The day before the fixture's delivery day.
+  vi.useFakeTimers({ now: new Date("2026-11-10T08:00:00Z"), toFake: ["Date"] });
+});
+afterEach(() => vi.useRealTimers());
 
 function drop(
   id: string,
@@ -480,6 +493,29 @@ describe("delivery board", () => {
       `/admin/members/invitations?action=${actionId}`,
     );
     expect(screen.getByText(/noch keine Ausfahrer/)).toBeTruthy();
+  });
+
+  it("asks a past window for its result, not for a driver", async () => {
+    vi.setSystemTime(new Date("2026-11-12T08:00:00Z"));
+    await renderBoard(
+      fakeClient(board({ days: ["2026-11-11", "2026-11-14"] })),
+    );
+    expect(screen.queryByTestId("delivery-next-assign")).toBeNull();
+    expect(screen.queryByText(/noch keinen Fahrer/)).toBeNull();
+    expect(
+      screen.getByText(
+        /^Mi 11\.11\. · 07–09 Uhr ist vorbei, 2 Lieferungen sind noch offen\./,
+      ),
+    ).toBeTruthy();
+    expect(
+      [
+        ...(screen.getByTestId("delivery-day") as HTMLSelectElement).options,
+      ].map((option) => option.text),
+    ).toEqual(["Mittwoch, 11. November (vergangen)", "Samstag, 14. November"]);
+    fireEvent.click(screen.getByTestId("delivery-next-past"));
+    expect((await screen.findByRole("dialog")).textContent).toContain(
+      "2 Lieferungen sind noch nicht abgehakt.",
+    );
   });
 
   it("offers closing a past window once everything is delivered", async () => {

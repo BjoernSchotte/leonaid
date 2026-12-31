@@ -1226,6 +1226,10 @@ html:has(.tour-dock) .toaster {
     var(--pwa-tab-h) + var(--s-1) + var(--hair) + env(safe-area-inset-bottom)
   );
 }
+/* The stop's sheet takes its place from the map, so no pin hides behind it. */
+.tour:has(> .tour-dock) > .tour-mapview {
+  padding-bottom: var(--tour-dock-h, 0px);
+}
 .tour:has(.tour-mapview) {
   padding-bottom: 0;
 }
