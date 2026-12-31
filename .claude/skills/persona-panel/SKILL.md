@@ -125,6 +125,12 @@ LEONAID_PERSONA_PANEL_APPROVED=1 claude -p --model <model> --effort medium \
   -- "/persona-panel https://ms-s1-max.local:28081"
 ```
 
+A headless session ends when its turn ends, and the background workflow ends
+with it. After starting the workflow, wait in the same turn:
+`python3 tools/persona_panel/sign_in.py wait --report <report folder>`
+blocks up to 90 seconds and exits 0 once `synthesis.md` exists, 3 while the
+run goes on. Call it again on 3; only then do steps 5 and 6.
+
 ## Report back
 
 Give the merge step's summary, the report folder with its films

@@ -4,6 +4,7 @@
     sign_in.py start --url https://host:28081 [--public-url URL]
                      [--ca-file CRT] [ID ...]
     sign_in.py stop [--collect REPORT_DIR]
+    sign_in.py wait --report REPORT_DIR [--minutes M]
 
 `start` gives every selected persona its own playwright-cli session
 (`persona-<id>`, an isolated browser profile) that requests only the
@@ -463,15 +464,22 @@ def collect(sheet_id: str, session: str, out: Path) -> list[str]:
     return saved
 
 
-def sign_out(sheet_id: str, session: str) -> None:
-    """End the persona's server session from its page, before the browser goes."""
+def sign_out(sheet_id: str, session: str, origin: str) -> None:
+    """End the persona's server session from its page, before the browser goes.
+
+    The page may have left the app (a blank tab, a download), so it returns
+    to the app's origin first: only there does the fetch carry the cookie.
+    """
+    target = json.dumps(origin)
     try:
         browser(
             session,
             "run-code",
-            "async page => page.evaluate(async () => (await fetch("
+            f"async page => {{ if (new URL(page.url()).origin !== {target}) "
+            f"await page.goto({target} + '/'); "
+            "return page.evaluate(async () => (await fetch("
             "'/api/v1/auth/logout', {method: 'POST', credentials: 'same-origin'}"
-            ")).status)",
+            ")).status); }",
         )
     except Failure as error:
         print(f"{sheet_id}: sign-out failed: {error}", file=sys.stderr)
@@ -490,7 +498,7 @@ def stop(out: Path | None = None) -> int:
         if out is not None:
             saved[sheet_id] = collect(sheet_id, persona["session"], out)
         if persona.get("signedIn"):
-            sign_out(sheet_id, persona["session"])
+            sign_out(sheet_id, persona["session"], persona["origin"])
         discard_session(persona["session"])
         recordings = RECORDINGS / persona["session"]
         videos = sorted(recordings.glob("videos/*.webm"))
@@ -530,6 +538,24 @@ def stop(out: Path | None = None) -> int:
     return 0
 
 
+def wait(report: Path, minutes: float) -> int:
+    """Block until the run's synthesis exists: 0 when it does, 3 if not yet.
+
+    A headless session ends with its turn and takes the background workflow
+    with it; it calls this until the run is done.
+    """
+    deadline = time.monotonic() + minutes * 60
+    synthesis = report / "synthesis.md"
+    while time.monotonic() < deadline:
+        if synthesis.exists():
+            print(f"done: {synthesis}")
+            return 0
+        time.sleep(10)
+    reports = sorted(path.name for path in report.glob("*.md"))
+    print(f"still running: {len(reports)} reports so far; call wait again")
+    return 3
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -544,8 +570,15 @@ def main(argv: list[str]) -> int:
         type=Path,
         help="report folder for each persona's video and final screenshot",
     )
+    wait_parser = commands.add_parser("wait")
+    wait_parser.add_argument("--report", type=Path, required=True)
+    wait_parser.add_argument(
+        "--minutes", type=float, default=1.5, help="at most this long (default 1.5)"
+    )
     options = parser.parse_args(argv)
     try:
+        if options.command == "wait":
+            return wait(options.report, options.minutes)
         if options.command == "stop":
             return stop(options.collect)
         return start(options.url, options.public_url, options.ids, options.ca_file)
