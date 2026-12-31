@@ -629,7 +629,9 @@ async def prove_incomplete_answer_deletes_nothing(
             base_url=base_url,
             api_key=SecretStr(key),
             page_size=1,
-            max_rate_limit_retries=0,
+            # The contracts before share the key's 100 requests a minute: wait
+            # for the next minute, the limit is not what this proof is about.
+            max_rate_limit_retries=2,
         )
     )
     try:
