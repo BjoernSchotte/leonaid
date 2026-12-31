@@ -69,7 +69,11 @@ _ITEM_JOINS = """
 
 
 def _visible(evaluated_at: str) -> str:
-    """The recipient still works in the action, and the event names one party."""
+    """The recipient may still see the event, which names one party.
+
+    Being a recipient is not enough: after a handover the former acquirer has
+    no right to the sponsor any more. Own records stay visible.
+    """
 
     return f"""
         num_nonnulls(event.twenty_company_id, event.twenty_person_id) = 1
@@ -78,7 +82,26 @@ def _visible(evaluated_at: str) -> str:
             FROM action_membership AS membership
             WHERE membership.action_id = event.action_id
               AND membership.user_id = recipient.user_id
-              AND membership.role IN ('acquirer', 'charity_admin')
+              AND (
+                membership.role = 'charity_admin'
+                OR (
+                    membership.role = 'acquirer'
+                    AND (
+                        event.payload ->> 'actorUserId' = recipient.user_id::text
+                        OR EXISTS (
+                            SELECT 1
+                            FROM acquisition_assignment AS own
+                            WHERE own.action_id = event.action_id
+                              AND own.acquirer_user_id = recipient.user_id
+                              AND own.status <> 'handed_over'
+                              AND own.twenty_company_id
+                                  IS NOT DISTINCT FROM event.twenty_company_id
+                              AND own.twenty_person_id
+                                  IS NOT DISTINCT FROM event.twenty_person_id
+                        )
+                    )
+                )
+              )
               AND membership.active_from <= {evaluated_at}
               AND (
                 membership.active_until IS NULL

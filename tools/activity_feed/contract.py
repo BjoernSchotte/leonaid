@@ -260,6 +260,48 @@ async def get_feed(
     return payload
 
 
+async def prove_handover_ends_visibility(
+    api: httpx.AsyncClient, connection: asyncpg.Connection[Any], token: str
+) -> None:
+    """A recipient who no longer has the sponsor sees and changes nothing of it."""
+
+    before = await get_feed(api, token=token, label="before-handover")
+    entry = next(
+        item for item in feed_items(before) if item["partyId"] == str(DOPPELKONTAKT_ID)
+    )
+    status = await connection.fetchval(
+        "SELECT status FROM acquisition_assignment WHERE id = $1",
+        ANNA_DOPPELKONTAKT_ASSIGNMENT,
+    )
+    await connection.execute(
+        "UPDATE acquisition_assignment SET status = 'handed_over' WHERE id = $1",
+        ANNA_DOPPELKONTAKT_ASSIGNMENT,
+    )
+    try:
+        after = await get_feed(api, token=token, label="after-handover")
+        changed = await authenticated_request(
+            api,
+            "PATCH",
+            f"/api/v1/activity-feed/{entry['id']}",
+            token,
+            "poc082:after-handover-write",
+            {"read": True},
+        )
+    finally:
+        await connection.execute(
+            "UPDATE acquisition_assignment SET status = $2 WHERE id = $1",
+            ANNA_DOPPELKONTAKT_ASSIGNMENT,
+            status,
+        )
+    if (
+        any(item["partyId"] == str(DOPPELKONTAKT_ID) for item in feed_items(after))
+        or after["total"] != before["total"] - 1
+        or after["unreadCount"] != before["unreadCount"] - 1
+        or changed.status_code != 404
+    ):
+        raise ContractFailure("A former acquirer still sees the sponsor's entries")
+
+
 async def exercise(connection: asyncpg.Connection[Any]) -> None:
     tokens = await seed_sessions(connection)
     async with httpx.AsyncClient(
@@ -487,6 +529,8 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
                 {"read": False},
             )
             restored.raise_for_status()
+
+        await prove_handover_ends_visibility(api, connection, tokens[ANNA_ID])
 
         event_count = await connection.fetchval(
             """
