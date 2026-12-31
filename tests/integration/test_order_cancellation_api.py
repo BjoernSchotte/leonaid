@@ -626,7 +626,9 @@ class Proof:
             json=body,
         )
         assert anonymous.status_code == 401, anonymous.text
-        for name in ("acquirer", "finance", "driver", "other_admin", "finance_manager"):
+        # The global finance manager may cancel (may_manage_finances); the
+        # finance reader, acquirer, driver and other action's admin may not.
+        for name in ("acquirer", "finance", "driver", "other_admin"):
             response = await self.sessions[name].post(
                 self.path("plain"), body, f"cancel-proof:{name}:{uuid4()}"
             )

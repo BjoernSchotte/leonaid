@@ -333,8 +333,9 @@ export function InvoiceAdminPage({ client, identity }: InvoiceAdminPageProps) {
           className="inv-readonly"
           data-testid="invoice-read-only"
         >
-          Ihre Rolle zeigt Rechnungen, Zahlungen und PDFs. Zahlungen und Stornos
-          erfasst die Aktionsleitung oder „Finanzen verwalten“.
+          Ihre Rolle zeigt Rechnungen, Zahlungen und PDFs. Rechnungen freigeben,
+          Zahlungen und Stornos erfassen dürfen die Aktionsleitung und „Finanzen
+          verwalten“.
         </ReadOnlyNotice>
       ) : null}
       {profileIncomplete ? (

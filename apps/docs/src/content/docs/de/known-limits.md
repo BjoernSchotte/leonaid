@@ -4,10 +4,10 @@ description: Belegte Grenzen des aktuellen LeonAid-Entwicklungs- und Pilotstands
 docId: DOC-P003
 audience: [user, ops, dev]
 diataxis: reference
-contentRevision: 16
-reviewedRevision: 16
+contentRevision: 17
+reviewedRevision: 17
 verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 Diese Dokumentation beschreibt den aktuellen Entwicklungsstand. Sie ist keine
@@ -43,8 +43,9 @@ allgemeine Produktionsfreigabe.
   beendet alle Anmeldungen; jedes Gerät meldet sich beim nächsten Öffnen der
   App von selbst neu an.
 - `finance_reader` darf Belege nur lesen. Der gepflegte Demo-Benutzer Finn
-  Finanzen beweist genau diesen Lesezugriff. Zahlungen und Storno benötigen
-  `finance_manager` oder den Charity-Admin der betroffenen Aktion.
+  Finanzen beweist genau diesen Lesezugriff. Freigabe, Versand, Zahlungen und
+  Storno benötigen `finance_manager` oder den Charity-Admin der betroffenen
+  Aktion.
 - Mitglieder können ihre Login-E-Mail nicht selbst ändern. Ein System-Admin
   stößt den Wechsel an; die neue Adresse muss ihn bestätigen.
 - Öffentliche Bestellungen sind nur für eine veröffentlichte Aktion mit

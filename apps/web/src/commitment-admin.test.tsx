@@ -445,6 +445,26 @@ describe("orders list", () => {
     expect(await screen.findByTestId("review-invoice")).toBeTruthy();
   });
 
+  it("lets a finance manager without membership release and cancel, not edit", async () => {
+    // Club-wide "Finanzen verwalten": Core lists every action in
+    // invoiceActions; the order itself stays with the action's managers.
+    const client = await renderPage("?open=c1", fakeClient(), {
+      ...identity,
+      actionMemberships: [],
+      globalRoles: ["finance_manager"],
+      invoiceActions: [{ actionId, actionName: "Krapfentaxi" }],
+    });
+    expect(client.listCommitments).toHaveBeenCalledWith(actionId);
+    const review = await screen.findByTestId("review-invoice");
+    const block = review.closest(".next-step") as HTMLElement;
+    expect(within(block).queryByTestId("commitment-edit-details")).toBeNull();
+    expect(screen.getByTestId("open-order-cancellation")).toBeTruthy();
+    // Buyer mails are order communication: not loaded for this role.
+    expect(client.listBuyerMails).not.toHaveBeenCalled();
+    fireEvent.click(review);
+    expect(await screen.findByTestId("invoice-review")).toBeTruthy();
+  });
+
   it("shows a read-only note instead of the review when the server says so", async () => {
     const client = fakeClient();
     (client.getInvoiceContext as ReturnType<typeof vi.fn>).mockResolvedValue({

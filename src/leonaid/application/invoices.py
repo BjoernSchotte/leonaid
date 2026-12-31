@@ -13,7 +13,7 @@ from uuid import UUID
 from leonaid.application.errors import PermissionDenied
 from leonaid.application.invoice_deliveries import InvoiceDelivery
 from leonaid.application.invoice_settlements import may_manage_invoice_settlements
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import require_finance_manager
 from leonaid.domain.commitments import Money
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import ActionRole, GlobalRole, IdentityPrincipal
@@ -24,7 +24,7 @@ from leonaid.domain.invoice_settlements import (
     settlement_version,
 )
 from leonaid.domain.invoices import Invoice, InvoiceProfile, InvoiceStatus
-from leonaid.domain.policies import may_manage_action
+from leonaid.domain.policies import may_manage_action, may_manage_finances
 
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 
@@ -156,7 +156,8 @@ class InvoiceService:
             starts_on=context.starts_on,
             ends_on=context.ends_on,
             profile=context.profile,
-            may_issue=may_manage_action(actor, action_id),
+            may_issue=actor.account.can_authenticate
+            and may_manage_finances(actor, action_id),
             may_manage_settlements=may_manage_invoice_settlements(actor, action_id),
         )
 
@@ -203,13 +204,14 @@ class InvoiceService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> Invoice:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="invoice_issue_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf eine Rechnung "
-                "dieser Aktion freigeben."
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf eine Rechnung dieser "
+                "Aktion freigeben."
             ),
         )
         if not IDEMPOTENCY_KEY.fullmatch(idempotency_key):

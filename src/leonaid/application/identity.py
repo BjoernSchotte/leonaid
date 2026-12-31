@@ -532,6 +532,12 @@ def navigation_for(
         items.append(
             NavigationItem("delivery", "Auslieferung", ADMIN_BASE + "delivery", "web")
         )
+    # The finance manager releases and cancels from the order list
+    # (may_manage_finances), so it gets "Bestellungen" without managing.
+    if GlobalRole.FINANCE_MANAGER in principal.global_roles:
+        items.append(
+            NavigationItem("orders", "Bestellungen", ADMIN_BASE + "orders", "web")
+        )
     if (
         GlobalRole.FINANCE_READER in principal.global_roles
         or GlobalRole.FINANCE_MANAGER in principal.global_roles

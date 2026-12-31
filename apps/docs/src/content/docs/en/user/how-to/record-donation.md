@@ -4,14 +4,14 @@ description: Record a donation, send the donation pledge, book or take back the 
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 6
-reviewedRevision: 6
+contentRevision: 7
+reviewedRevision: 7
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Role:** charity admin of the action or global `finance_manager`. Only the
-charity admin of the action can send. `finance_reader` sees donations,
+**Role:** charity admin of the action or global `finance_manager`. Both can also
+send. `finance_reader` sees donations,
 payments and donation pledges but cannot change anything.
 
 A donation has nothing given in return. It therefore gets no invoice but a

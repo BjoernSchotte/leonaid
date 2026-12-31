@@ -1070,8 +1070,9 @@ class Proof:
             "invoice_delivery_document_not_ready",
         )
         await self.make_available("unpaid")
+        # The finance reader sends nothing; the finance manager may.
         self.error(
-            await self.sessions["finance_manager"].post(send, None, self.key()),
+            await self.sessions["finance"].post(send, None, self.key()),
             403,
             "invoice_delivery_required",
         )
@@ -1138,7 +1139,7 @@ class Proof:
             "fresh_login_required",
         )
         self.error(
-            await self.sessions["finance_manager"].post(retry, None),
+            await self.sessions["finance"].post(retry, None),
             403,
             "invoice_delivery_retry_required",
         )
@@ -1167,14 +1168,11 @@ class Proof:
         )
         # "Stornorechnung gleich senden": queued with the cancel command,
         # for a PDF that is still to be rendered.
-        self.error(
-            await self.cancel(
-                "send_now", session=self.sessions["finance_manager"], send=True
-            ),
-            403,
-            "invoice_delivery_required",
+        # The finance manager cancels and sends in one command, like the
+        # charity admin (may_manage_finances).
+        now = await self.cancel(
+            "send_now", session=self.sessions["finance_manager"], send=True
         )
-        now = await self.cancel("send_now", send=True)
         assert now.status_code == 201, now.text
         record = await self.record("send_now")
         assert len(record["cancellationDeliveries"]) == 1

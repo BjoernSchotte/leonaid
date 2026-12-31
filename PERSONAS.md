@@ -127,7 +127,10 @@ traceable exports for further accounting processes.
 - `finance_reader` (global or per action) reads invoices, finance documents
   and status, but cannot record anything;
 - `finance_manager` is a global role, granted only by the system admin, for
-  full payment and cancellation;
+  every finance action in every action: release, send and cancel invoices,
+  payments and refunds, donations and their receipts, order cancellation. It
+  opens **Bestellungen** only to release and cancel; editing orders, members
+  and the action itself stays with the charity admin;
 - a charity admin holds the same finance actions only in actions they manage.
 
 The golden-data user **Finn Finanzen** is `finance_reader` on purpose and

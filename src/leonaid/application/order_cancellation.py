@@ -25,7 +25,7 @@ from uuid import UUID
 
 from leonaid.application.commitments import IDEMPOTENCY_KEY
 from leonaid.application.order_mails import OrderMailLinkResolver, OrderMailLinks
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import require_finance_manager
 from leonaid.domain.commitments import Commitment
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import IdentityPrincipal
@@ -131,11 +131,14 @@ class OrderCancellationService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> OrderCancellationResult:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="commitment_cancellation_manager_required",
-            message="Nur die Aktionsverwaltung darf Bestellungen stornieren.",
+            message=(
+                "Nur die Aktionsverwaltung oder eine Person mit der Rolle "
+                "Finanzen verwalten darf Bestellungen stornieren."
+            ),
         )
         if not IDEMPOTENCY_KEY.fullmatch(idempotency_key):
             raise DomainInvariantError(

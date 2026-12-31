@@ -714,22 +714,23 @@ class Proof:
             403,
             "donation_delivery_required",
         )
-        # The global finance manager records and books, and sends nothing.
+        # The global finance manager records, books and sends like a charity
+        # admin (may_manage_finances); only the sponsor lookup stays with the
+        # action's managers.
         manager = self.sessions["finance_manager"]
         listing = await self.listing(session=manager)
         assert listing["mayManage"] is True
-        assert listing["maySend"] is False
+        assert listing["maySend"] is True
         booked = await self.create("by_manager", session=manager)
         assert booked["createdByDisplayName"] == f"Finance_Manager {self.data.tag}"
-        self.error(
-            await manager.post(
-                self.path(self.data.alpha, "by_manager", "/pledge/deliveries"),
-                None,
-                self.key(),
-            ),
-            403,
-            "donation_delivery_required",
+        sent = await manager.post(
+            self.path(self.data.alpha, "by_manager", "/pledge/deliveries"),
+            None,
+            self.key(),
         )
+        # Allowed: the send is refused at most for a pledge PDF still being
+        # rendered, never for the role.
+        assert sent.status_code != 403, sent.text
         for name in ("acquirer", "outsider"):
             self.error(
                 await self.sessions[name].get(self.path(self.data.alpha)),
@@ -1537,7 +1538,7 @@ class Proof:
             UUID(receipt["document"]["id"]), "Zuwendungsbestaetigung.pdf"
         )
         self.error(
-            await self.sessions["finance_manager"].post(send, None, self.key()),
+            await self.sessions["finance"].post(send, None, self.key()),
             403,
             "donation_delivery_required",
         )

@@ -164,7 +164,7 @@ def test_privacy_officer_sees_the_privacy_area_and_nothing_else_new() -> None:
     both = principal(
         global_roles=frozenset({GlobalRole.FINANCE_MANAGER, GlobalRole.PRIVACY_OFFICER})
     )
-    assert web_keys(both) == {"overview-web", "invoices", "privacy"}
+    assert web_keys(both) == {"overview-web", "orders", "invoices", "privacy"}
     admin = principal(global_roles=frozenset({GlobalRole.SYSTEM_ADMIN}))
     assert "privacy" in web_keys(admin)
     for other in (
@@ -181,3 +181,20 @@ def test_privacy_officer_may_choose_the_admin_app_beside_acquisition() -> None:
     )
     assert land(officer) == PWA_BASE
     assert land(officer, PreferredSurface.WEB) == ADMIN_BASE + "privacy"
+
+
+def test_finance_manager_gets_orders_to_release_and_cancel() -> None:
+    manager = principal(global_roles=frozenset({GlobalRole.FINANCE_MANAGER}))
+    keys = web_keys(manager)
+    assert {"orders", "invoices"} <= keys
+    # Release and cancellation only: no action, member or acquisition areas.
+    assert not keys & {"actions", "members", "acquisition-web"}
+    reader = principal(global_roles=frozenset({GlobalRole.FINANCE_READER}))
+    assert "orders" not in web_keys(reader)
+    # A charity admin who is also finance manager keeps one orders entry.
+    both = principal(
+        ActionRole.CHARITY_ADMIN,
+        global_roles=frozenset({GlobalRole.FINANCE_MANAGER}),
+    )
+    orders = [item for item in navigation_for(both, MODULES) if item.key == "orders"]
+    assert len(orders) == 1

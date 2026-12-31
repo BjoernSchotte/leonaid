@@ -19,7 +19,7 @@ from leonaid.application.invoice_deliveries import (
     format_money,
 )
 from leonaid.application.invoice_settlements import may_manage_invoice_settlements
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import require_finance_manager
 from leonaid.application.rendered_documents import (
     DocumentLogoContents,
     DocumentRendering,
@@ -212,12 +212,13 @@ class DonationReceiptService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> InvoiceDelivery:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="donation_delivery_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf eine "
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf eine "
                 "Zuwendungsbestätigung dieser Aktion versenden."
             ),
         )

@@ -6,7 +6,11 @@ from uuid import UUID
 
 from leonaid.application.errors import PermissionDenied, ResourceNotFound
 from leonaid.domain.identity import ActionRole, IdentityPrincipal
-from leonaid.domain.policies import PolicySurface, may_manage_action
+from leonaid.domain.policies import (
+    PolicySurface,
+    may_manage_action,
+    may_manage_finances,
+)
 
 
 def require_system_admin(
@@ -50,6 +54,25 @@ def require_action_manager(
         code,
         message
         or f"Diese {surface.value}-Aktion erfordert die Verwaltung der Charity-Aktion.",
+    )
+
+
+def require_finance_manager(
+    principal: IdentityPrincipal,
+    action_id: UUID,
+    *,
+    code: str = "finance_management_required",
+    message: str | None = None,
+) -> None:
+    """Finance work of one action (``may_manage_finances``): its managers
+    and the club-wide ``finance_manager``."""
+    if principal.account.can_authenticate and may_manage_finances(principal, action_id):
+        return
+    raise PermissionDenied(
+        code,
+        message
+        or "Diese Finanzaktion erfordert die Verwaltung der Charity-Aktion "
+        "oder die Rolle Finanzen verwalten.",
     )
 
 

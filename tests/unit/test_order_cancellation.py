@@ -317,7 +317,6 @@ def cancel(
         principal(ActionRole.DRIVER),
         principal(ActionRole.FINANCE_READER),
         principal(ActionRole.CHARITY_ADMIN, uuid4()),
-        principal(None, global_roles=frozenset({GlobalRole.FINANCE_MANAGER})),
         principal(None, global_roles=frozenset({GlobalRole.FINANCE_READER})),
     ],
     ids=[
@@ -325,7 +324,6 @@ def cancel(
         "driver",
         "finance-reader",
         "admin-of-other-action",
-        "finance-manager",
         "global-finance-reader",
     ],
 )
@@ -351,8 +349,10 @@ def test_disabled_account_may_not_cancel() -> None:
     [
         principal(ActionRole.CHARITY_ADMIN),
         principal(None, global_roles=frozenset({GlobalRole.SYSTEM_ADMIN})),
+        # Order cancellation is finance work (may_manage_finances).
+        principal(None, global_roles=frozenset({GlobalRole.FINANCE_MANAGER})),
     ],
-    ids=["charity-admin", "system-admin"],
+    ids=["charity-admin", "system-admin", "finance-manager"],
 )
 def test_managers_cancel_with_key_hash_and_fresh_flag(actor: IdentityPrincipal) -> None:
     repository = RecordingRepository()

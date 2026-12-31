@@ -4,7 +4,10 @@ from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.errors import Conflict
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import (
+    require_action_manager,
+    require_finance_manager,
+)
 from leonaid.domain.delivery import DeliveryConfiguration
 from leonaid.domain.identity import IdentityPrincipal
 
@@ -63,7 +66,9 @@ class DeliveryService:
     async def get(
         self, actor: IdentityPrincipal, action_id: UUID
     ) -> DeliveryConfiguration:
-        require_action_manager(actor, action_id)
+        # Read also by the finance manager: whether delivery details must be
+        # complete before an invoice is released. Saving stays with managers.
+        require_finance_manager(actor, action_id, code="action_management_required")
         return await self._repository.get(action_id)
 
     async def save(

@@ -4,10 +4,10 @@ description: Verified limits of the current LeonAid development and pilot state.
 docId: DOC-P003
 audience: [user, ops, dev]
 diataxis: reference
-contentRevision: 16
-reviewedRevision: 16
+contentRevision: 17
+reviewedRevision: 17
 verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 This documentation describes the current development state. It is not a
@@ -41,8 +41,9 @@ general production approval.
   registrations; each device registers again by itself when its app is next
   opened.
 - `finance_reader` can only read documents. The maintained demo user Finn
-  Finanzen proves this read-only access. Payments and cancellation require
-  `finance_manager` or the charity administrator for the affected campaign.
+  Finanzen proves this read-only access. Release, sending, payments and
+  cancellation require `finance_manager` or the charity administrator for the
+  affected campaign.
 - Members cannot change their own login email. A system administrator starts
   the change and the new address must confirm it.
 - Public orders require a published campaign with an active order form and an
