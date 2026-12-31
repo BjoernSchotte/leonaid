@@ -216,6 +216,8 @@
 
 .acq-admin-page {
   display: grid;
+  /* Tabs and table scroll in place instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 
