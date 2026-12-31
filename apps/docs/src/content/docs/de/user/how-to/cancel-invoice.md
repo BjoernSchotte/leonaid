@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 2
 reviewedRevision: 2
 verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler

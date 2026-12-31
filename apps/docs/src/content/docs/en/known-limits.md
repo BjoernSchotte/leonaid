@@ -7,7 +7,7 @@ diataxis: reference
 contentRevision: 17
 reviewedRevision: 17
 verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 This documentation describes the current development state. It is not a
