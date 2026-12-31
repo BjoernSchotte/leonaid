@@ -148,10 +148,12 @@ club without operating the installation.
 in other roles, for example finance or one action.
 
 **Core tasks in the PoC:** with the global role `privacy_officer` (UI:
-**Datenschutz**), only the **Datenschutz** page: look up evidence and contact
+**Datenschutz**), the **Datenschutz** page: look up evidence and contact
 blocks for an exact email address, export the data access report, revoke a
 consent and run the anonymization with the typed confirmation. The audit
-records them as the actor. No users, global roles, system or legal settings.
+records them as the actor. Like every active account they also open
+**Wissen** and the other modules shared by all members. No users, global
+roles, system or legal settings.
 Only the system admin grants the role; it combines with any other role.
 
 ### System admin

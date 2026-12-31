@@ -62,6 +62,11 @@ class InvoiceDelivery:
     can_retry: bool
     kind: InvoiceDeliveryKind = InvoiceDeliveryKind.INVOICE
     donation_id: UUID | None = None
+    # None for donation mails, which nobody needs to have requested.
+    requested_by_display_name: str | None = None
+    # The latest manual restart of a failed delivery.
+    last_retried_at: datetime | None = None
+    last_retried_by_display_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

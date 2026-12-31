@@ -249,6 +249,13 @@ async def queue(
             raise ContractFailure(
                 "Delivery status is not visible in the invoice ledger"
             )
+        if (
+            not record.get("approvedByDisplayName")
+            or delivery.get("requestedByDisplayName") != "Klara Kern"
+        ):
+            raise ContractFailure(
+                "The ledger does not name who approved and who sent the invoice"
+            )
     counts = await connection.fetchrow(
         """
         SELECT
@@ -454,6 +461,10 @@ async def assert_delivered(
             delivery_id=state["deliveryId"],
             expected_status="sent",
         )
+        if not delivery.get("lastRetriedAt") or not delivery.get(
+            "lastRetriedByDisplayName"
+        ):
+            raise ContractFailure("The ledger does not name who retried the delivery")
         messages = await mailpit_messages(mailpit)
         if (
             len(messages) != 1

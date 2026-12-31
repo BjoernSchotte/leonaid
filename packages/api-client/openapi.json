@@ -10486,6 +10486,30 @@
             ],
             "title": "Lasterrordetail"
           },
+          "lastRetriedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest manual restart after a final failure.",
+            "title": "Lastretriedat"
+          },
+          "lastRetriedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastretriedbydisplayname"
+          },
           "messageId": {
             "anyOf": [
               {
@@ -10505,6 +10529,18 @@
             "format": "date-time",
             "title": "Requestedat",
             "type": "string"
+          },
+          "requestedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested this delivery.",
+            "title": "Requestedbydisplayname"
           },
           "sentAt": {
             "anyOf": [
@@ -10985,6 +11021,18 @@
       "InvoiceRecordResponse": {
         "additionalProperties": false,
         "properties": {
+          "approvedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved and thereby issued the invoice.",
+            "title": "Approvedbydisplayname"
+          },
           "buyerDisplayName": {
             "title": "Buyerdisplayname",
             "type": "string"

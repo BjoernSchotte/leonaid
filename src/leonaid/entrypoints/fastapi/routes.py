@@ -2073,6 +2073,7 @@ def invoice_record_response(record: InvoiceRecord) -> InvoiceRecordResponse:
     return InvoiceRecordResponse(
         invoice=invoice_response(record.invoice),
         buyer_display_name=record.buyer_display_name,
+        approved_by_display_name=record.approved_by_display_name,
         open_minor=record.open_amount.amount_minor,
         payments=[invoice_payment_response(item) for item in record.payments],
         paid_minor=balance.paid.amount_minor,
@@ -2117,6 +2118,9 @@ def invoice_delivery_response(
         last_error_code=delivery.last_error_code,
         last_error_detail=delivery.last_error_detail,
         requested_at=delivery.requested_at,
+        requested_by_display_name=delivery.requested_by_display_name,
+        last_retried_at=delivery.last_retried_at,
+        last_retried_by_display_name=delivery.last_retried_by_display_name,
         sent_at=delivery.sent_at,
         can_retry=delivery.can_retry,
         kind=cast(Literal["invoice", "invoice_cancellation"], delivery.kind.value),
