@@ -472,15 +472,18 @@ def sign_out(sheet_id: str, session: str, origin: str) -> None:
     """
     target = json.dumps(origin)
     try:
-        browser(
+        output = browser(
             session,
             "run-code",
-            f"async page => {{ if (new URL(page.url()).origin !== {target}) "
+            # run-code has no URL global, so the address is compared as text.
+            f"async page => {{ if (!(page.url() + '/').startsWith({target} + '/')) "
             f"await page.goto({target} + '/'); "
             "return page.evaluate(async () => (await fetch("
             "'/api/v1/auth/logout', {method: 'POST', credentials: 'same-origin'}"
             ")).status); }",
         )
+        if "### Result\n200" not in output:
+            raise Failure("the app did not confirm it; the session stays valid")
     except Failure as error:
         print(f"{sheet_id}: sign-out failed: {error}", file=sys.stderr)
 

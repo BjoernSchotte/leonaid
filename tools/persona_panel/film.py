@@ -43,6 +43,24 @@ from tools.persona_panel.sheets import Sheet, SheetError, load
 PROJECT = "LeonAid · Persona-Panel"
 CLICKS = {"click", "dblclick", "check", "uncheck", "selectOption", "tap"}
 KEYS = {"keyboardPress", "press"}
+# The keys the screencast can name; it refuses a film with any other.
+FILM_KEYS = {
+    "Tab",
+    "Shift+Tab",
+    "Enter",
+    "Space",
+    "Escape",
+    "Backspace",
+    "Delete",
+    "ArrowDown",
+    "ArrowUp",
+    "ArrowLeft",
+    "ArrowRight",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+}
 TYPES = {"fill", "type", "keyboardType", "keyboardInsertText"}
 NAVIGATIONS = {"goto", "goBack", "goForward", "reload"}
 SCROLLS = {"mouseWheel"}
@@ -57,6 +75,11 @@ MAX_LAG_MS = 3000
 COUNTER = re.compile(r"\s*\(\d+\s*(?:of|von)\s*\d+\)\s*", re.I)
 # Subtitles have at most two lines on the film.
 CAPTION_LIMIT = 80
+# The screencast refuses longer goal and verdict lines on its cards; the full
+# verdict stays in the report.
+CARD_LIMIT = 140
+# Characters the screencast refuses in any line of text.
+REFUSED = re.compile(r"[<>\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 IMAGE = os.environ.get("LEONAID_SCREENCAST_IMAGE", "openfactory-screencast:1.3-compose")
 SCENARIO = re.compile(r"^\*\*Scenario:\*\*\s*(.+?)(?:\n\n|\Z)", re.M | re.S)
 
@@ -167,8 +190,12 @@ def trace_events(
                 continue
             event["kind"] = "click"
         elif method in KEYS:
-            event["kind"] = "key"
-            event["key"] = str(params.get("key", ""))
+            key = str(params.get("key", ""))
+            if key in FILM_KEYS:
+                event["kind"], event["key"] = "key", key
+            else:
+                # A shortcut or a letter the film has no name for: one stroke.
+                event["kind"], event["chars"] = "type", 1
         elif method in TYPES:
             event["kind"] = "type"
             event["chars"] = int(
@@ -212,7 +239,7 @@ def attach_captions(
 
 def short(text: str, limit: int = CAPTION_LIMIT) -> str:
     """One line of text, cut at a word boundary to fit the film."""
-    text = " ".join(text.split())
+    text = " ".join(REFUSED.sub(" ", text).split())
     if len(text) <= limit:
         return text
     cut = text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:")
@@ -247,8 +274,11 @@ def compose(folder: Path, sheet: Sheet) -> dict[str, Any]:
         "version": 1,
         "project": PROJECT,
         "title": f"{sheet.name}, {sheet.role}",
-        "question": goal or scenario_of(sheet),
-        "result": verdict or "Synthetischer Persona-Lauf, ohne Urteil der Persona.",
+        "question": short(goal or scenario_of(sheet), CARD_LIMIT),
+        "result": short(
+            verdict or "Synthetischer Persona-Lauf, ohne Urteil der Persona.",
+            CARD_LIMIT,
+        ),
         "reference": f"{folder.name} · {sheet.id} · synthetisch",
         "video": video.name,
         "viewport": {"width": width, "height": height},
