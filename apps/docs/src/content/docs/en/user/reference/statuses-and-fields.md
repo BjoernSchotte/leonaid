@@ -4,10 +4,10 @@ description: Reference for campaign, acquisition, order, invoice, and delivery s
 docId: DOC-P017
 audience: [user]
 diataxis: reference
-contentRevision: 8
-reviewedRevision: 8
-verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+contentRevision: 9
+reviewedRevision: 9
+verifiedAgainst: c259ff675db12ce4e327682dcc67bc8bbb782f3f
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Charity campaign
@@ -37,6 +37,11 @@ contact itself.
 The source is `acquisition`, `public_form`, or `admin`. Prices, lines, invoice
 recipient, and delivery details are checked on the server; a booked delivery
 window is retained as a snapshot.
+
+If an order in status `review_ready` lacks the invoice address or, with
+delivery planning on, the delivery address or the delivery window, list,
+search, and export show **Angaben fehlen** (data missing) instead of
+**Prüfbereit**. Its invoice can only be released once the data is complete.
 
 **Storniert** (cancelled) is final and only possible while the order is not
 delivered and no payment is recorded on its invoice. The cancellation stores

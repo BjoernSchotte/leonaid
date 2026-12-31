@@ -1134,6 +1134,7 @@ export function CommitmentCapturePage({
                 recipientName: recipient.recipientName,
                 streetLine1: recipient.streetLine1,
               }}
+              noWindowHint="Speichere die Bestellung bis dahin als Entwurf und ergänze den Termin später."
               onChange={setDelivery}
               refresh={() => void context.refetch()}
               refreshing={context.isFetching}

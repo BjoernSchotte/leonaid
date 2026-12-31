@@ -281,20 +281,7 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                   Auskunft erstellen
                 </Button>
               }
-              alternatives={
-                <Button
-                  disabled={busy}
-                  icon={UserX}
-                  onClick={() => {
-                    setErasureConfirmation("");
-                    setEraseOpen(true);
-                  }}
-                  variant="danger"
-                >
-                  Anonymisieren …
-                </Button>
-              }
-              consequence="Auskunft als JSON herunterladen, Kontakte sperren oder die operativen Daten anonymisieren. Rechnungen bleiben unverändert (gesetzliche Aufbewahrung)."
+              consequence="Auskunft als JSON-Datei herunterladen. Dabei ändert sich nichts an den gespeicherten Daten."
               data-testid="privacy-next-step"
             />
           ) : null}
@@ -362,6 +349,13 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                 })}
               </ul>
               <div className="panel-pad stack">
+                {report.consents.some((item) => item.revokedAt === null) ? (
+                  <p className="small muted">
+                    <strong>Kontakt sperren:</strong> Akquise und Marketing per
+                    E-Mail enden. Der Nachweis bleibt erhalten, Bestellungen und
+                    Rechnungen ändern sich nicht.
+                  </p>
+                ) : null}
                 {report.suppressions.length ? (
                   <div className="callout tone-warn" role="status">
                     <Icon icon={ShieldAlert} size={16} />
@@ -439,6 +433,40 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                 />
               </div>
             </section>
+
+            {!erasureResult ? (
+              <section
+                aria-labelledby="privacy-erase-title"
+                className="panel"
+                data-testid="privacy-erase"
+              >
+                <header className="panel-header">
+                  <h2 id="privacy-erase-title">Daten anonymisieren</h2>
+                </header>
+                <div className="panel-pad stack">
+                  <p className="small muted">
+                    Ersetzt Bestell- und Kontaktdaten dieser Person endgültig.
+                    Rechnungen bleiben unverändert (gesetzliche Aufbewahrung).
+                    Zur Sicherheit wiederholen Sie im nächsten Schritt die
+                    E-Mail-Adresse.
+                  </p>
+                  <div className="cluster">
+                    <Button
+                      disabled={busy}
+                      icon={UserX}
+                      onClick={() => {
+                        setErasureConfirmation("");
+                        setEraseOpen(true);
+                      }}
+                      size="sm"
+                      variant="danger"
+                    >
+                      Anonymisieren …
+                    </Button>
+                  </div>
+                </div>
+              </section>
+            ) : null}
 
             <section aria-labelledby="open-title" className="panel">
               <header className="panel-header">

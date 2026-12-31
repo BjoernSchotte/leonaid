@@ -103,3 +103,50 @@ export function adminActionOptions(
   }
   return [...options.values()];
 }
+
+interface FinanceIdentity {
+  readonly actionMemberships: readonly {
+    readonly actionId: string;
+    readonly actionName: string;
+    readonly role: string;
+  }[];
+  readonly globalRoles: readonly string[];
+  readonly invoiceActions?: readonly ActionOption[];
+  readonly managedActions?: readonly ActionOption[];
+}
+
+/**
+ * Mirrors may_read_all_invoices: system admins and global finance roles read
+ * the invoices of every action, not only of their memberships.
+ */
+export function readsAllInvoices(
+  identity: Pick<FinanceIdentity, "globalRoles">,
+): boolean {
+  return ["system_admin", "finance_reader", "finance_manager"].some((role) =>
+    identity.globalRoles.includes(role),
+  );
+}
+
+/**
+ * The action picker of the finance pages. Core's `invoiceActions` adds what
+ * the account reads without a fitting membership: every action for a global
+ * finance role, so a treasurer with only "Finanzen verwalten" still gets an
+ * action to book in.
+ */
+export function invoiceActionOptions(
+  identity: FinanceIdentity,
+): ActionOption[] {
+  const options = adminActionOptions(
+    identity,
+    readsAllInvoices(identity)
+      ? identity.actionMemberships.map((membership) => membership.role)
+      : ["charity_admin", "finance_reader"],
+  );
+  const known = new Set(options.map((option) => option.actionId));
+  for (const action of identity.invoiceActions ?? []) {
+    if (known.has(action.actionId)) continue;
+    known.add(action.actionId);
+    options.push({ actionId: action.actionId, actionName: action.actionName });
+  }
+  return options;
+}

@@ -319,6 +319,60 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         if primary_email != "max.mustermann.privat@leonaid.invalid":
             raise ContractFailure("Extra email overwrote an existing contact")
 
+        # Without the legal form nothing matches exactly; the existing company
+        # is shown as a hint and can be taken over instead of a duplicate.
+        short_draft: dict[str, object] = {"companyName": "Baeckerei Sonnenseite"}
+        hinted = await post(
+            api,
+            path,
+            tokens[ANNA_ID],
+            short_draft,
+            "poc032:similar-preview",
+        )
+        hinted.raise_for_status()
+        if (
+            hinted.json()["status"] != "no_match"
+            or hinted.json()["candidates"]
+            or [item["twentyId"] for item in hinted.json()["similarCandidates"]]
+            != [str(GOLDEN_COMPANY_ID)]
+        ):
+            raise ContractFailure("Company without legal form shows no similar hint")
+        similar_body: dict[str, object] = {
+            "commandId": command_id("similar-foreign"),
+            "sponsor": short_draft,
+            "expectedStatus": "no_match",
+            "selectedTwentyId": str(PRIVATE_MAX_ID),
+            "confirmExistingAssignments": True,
+        }
+        foreign = await post(
+            api,
+            f"{path}/resolve",
+            tokens[ANNA_ID],
+            similar_body,
+            "poc032:similar-foreign",
+        )
+        if (
+            foreign.status_code != 409
+            or error_code(foreign) != "sponsor_match_selection_required"
+        ):
+            raise ContractFailure("A record outside the hints was accepted")
+        similar_body["commandId"] = command_id("similar-selected")
+        similar_body["selectedTwentyId"] = str(GOLDEN_COMPANY_ID)
+        taken = await post(
+            api,
+            f"{path}/resolve",
+            tokens[ANNA_ID],
+            similar_body,
+            "poc032:similar-selected",
+        )
+        taken.raise_for_status()
+        if (
+            taken.json()["outcome"] != "reused"
+            or UUID(taken.json()["twentyId"]) != GOLDEN_COMPANY_ID
+            or taken.json()["assignmentCreated"] is not False
+        ):
+            raise ContractFailure("Similar company was not taken over")
+
         new_company_draft = {
             "companyName": "POC032 Nordlicht Werkstatt GmbH",
             "givenName": "Nora",

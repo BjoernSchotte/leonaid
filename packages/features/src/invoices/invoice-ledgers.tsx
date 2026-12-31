@@ -21,7 +21,11 @@ import {
   shortDate,
 } from "./invoice-format";
 import { useDocumentDownload } from "./invoice-detail";
-import { invoiceSettlement, type InvoiceRow } from "./invoice-model";
+import {
+  documentProducedAt,
+  invoiceSettlement,
+  type InvoiceRow,
+} from "./invoice-model";
 import { ADMIN_BASE } from "@leonaid/ui/base-paths";
 
 export interface LedgerState {
@@ -191,7 +195,9 @@ export function DocumentsLedger({
   readonly state: LedgerState;
 }) {
   const shown = [...documents].sort((a, b) =>
-    b.document.createdAt.localeCompare(a.document.createdAt),
+    documentProducedAt(b.document).localeCompare(
+      documentProducedAt(a.document),
+    ),
   );
   return (
     <>
@@ -328,10 +334,10 @@ function DocumentRow({
       <td>{kind}</td>
       <td className="num">
         <time
-          dateTime={generated.createdAt}
-          title={formatDateTime(generated.createdAt)}
+          dateTime={documentProducedAt(generated)}
+          title={formatDateTime(documentProducedAt(generated))}
         >
-          {shortDate(generated.createdAt)}
+          {shortDate(documentProducedAt(generated))}
         </time>
       </td>
       <td className="right num">
