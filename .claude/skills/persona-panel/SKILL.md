@@ -108,7 +108,9 @@ command and nothing else.
    the screencast image (`LEONAID_SCREENCAST_IMAGE`, default
    `openfactory-screencast:1.3-compose`) and writes `films/<ID>/review.mp4`
    and `films/index.html` (films, final screenshots, reports). A persona
-   whose film fails is named; the others still render. Without the image,
+   whose film fails is named; the others still render. `--max-mb N` (or env
+   `LEONAID_FILM_MAX_MB`) sets the size budget of one film, `none` for no
+   budget; the screencast default is 50 MB. Without the image,
    skip this step and say so: the videos and screenshots are still there.
 
 ## Headless run

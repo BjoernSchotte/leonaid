@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Films of persona sessions: compose input, rendering and an index page.
 
-    film.py REPORT_DIR [--render] [ID ...]
+    film.py REPORT_DIR [--render [--max-mb N]] [ID ...]
 
 Without IDs it takes every persona with a video (<ID>.webm) in REPORT_DIR.
 
@@ -18,7 +18,9 @@ leaves the trace: an event carries only its length.
 LEONAID_SCREENCAST_IMAGE, default openfactory-screencast:1.3-compose) in a
 locked-down container without network into REPORT_DIR/films/<ID>/, and writes
 REPORT_DIR/films/index.html: each film with the persona's final screenshot
-and links to its report and the run's synthesis.
+and links to its report and the run's synthesis. --max-mb N (or env
+LEONAID_FILM_MAX_MB) sets the size budget of one film; 0 or none means no
+budget. Without it the screencast's own default applies.
 """
 
 from __future__ import annotations
@@ -253,7 +255,20 @@ def compose(folder: Path, sheet: Sheet) -> dict[str, Any]:
     }
 
 
-def render(folder: Path, sheet_id: str) -> None:
+def max_mb(value: str) -> str:
+    """A film size budget the screencast accepts: megabytes, or none."""
+    if value.strip().lower() in {"0", "none"}:
+        return "none"
+    try:
+        megabytes = float(value)
+    except ValueError:
+        raise FilmError(f"--max-mb wants megabytes or none, not {value!r}") from None
+    if not 0 < megabytes <= 2000:
+        raise FilmError(f"--max-mb must be between 0 and 2000, not {value}")
+    return value.strip()
+
+
+def render(folder: Path, sheet_id: str, budget: str | None = None) -> None:
     """Render one film; the screencast verifies it or publishes nothing."""
     films = folder / "films"
     films.mkdir(mode=0o700, exist_ok=True)
@@ -264,7 +279,9 @@ def render(folder: Path, sheet_id: str) -> None:
         "--memory=6g", "--shm-size=512m",
         "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
         "-v", f"{folder.resolve()}:/in:ro", "-v", f"{films.resolve()}:/out",
-        IMAGE, "compose", f"/in/{sheet_id}.compose.json", f"/out/{sheet_id}",
+        IMAGE, "compose",
+        *(["--max-mb", budget] if budget else []),
+        f"/in/{sheet_id}.compose.json", f"/out/{sheet_id}",
     ]  # fmt: skip
     done = subprocess.run(command, capture_output=True, text=True, check=False)
     if done.returncode != 0:
@@ -330,8 +347,21 @@ section {{ margin-block: 2.5rem; }}
 def main(argv: list[str]) -> int:
     rendering = "--render" in argv
     argv = [arg for arg in argv if arg != "--render"]
+    budget_text = os.environ.get("LEONAID_FILM_MAX_MB")
+    if "--max-mb" in argv:
+        at = argv.index("--max-mb")
+        if at + 1 >= len(argv):
+            print(__doc__, file=sys.stderr)
+            return 2
+        budget_text = argv[at + 1]
+        del argv[at : at + 2]
     if not argv:
         print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        budget = max_mb(budget_text) if budget_text else None
+    except FilmError as error:
+        print(f"persona-panel film: {error}", file=sys.stderr)
         return 2
     folder = Path(argv[0])
     failed = []
@@ -358,7 +388,7 @@ def main(argv: list[str]) -> int:
             )
             if rendering:
                 try:
-                    render(folder, sheet_id)
+                    render(folder, sheet_id, budget)
                 except FilmError as error:
                     print(f"persona-panel film: {error}", file=sys.stderr)
                     failed.append(sheet_id)

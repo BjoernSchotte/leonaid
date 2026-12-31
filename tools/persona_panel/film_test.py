@@ -13,6 +13,7 @@ from tools.persona_panel.film import (  # noqa: E402
     FilmError,
     attach_captions,
     compose,
+    max_mb,
     reduce_trace,
     short,
     trace_events,
@@ -96,6 +97,14 @@ class FilmTests(unittest.TestCase):
         self.assertLessEqual(len(cut), 80)
         self.assertTrue(cut.endswith("…"))
         self.assertEqual(short("  Kurz  und   gut. "), "Kurz und gut.")
+
+    def test_film_size_budget(self) -> None:
+        self.assertEqual(max_mb("100"), "100")
+        self.assertEqual(max_mb("none"), "none")
+        self.assertEqual(max_mb("0"), "none")
+        for bad in ("-5", "abc", "5000"):
+            with self.assertRaises(FilmError):
+                max_mb(bad)
 
     def test_compose_input_for_a_session(self) -> None:
         (sheet,) = parse(SHEET)
