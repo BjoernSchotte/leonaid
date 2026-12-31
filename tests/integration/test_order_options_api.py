@@ -240,6 +240,12 @@ class OptionsProof(Proof):
         )
         record = await self.record(order_id)
         assert record["commitment"]["photoConsentAt"] is not None
+        # A withdrawn consent (data protection page) allows nothing any more.
+        await self.db.execute(
+            "UPDATE commitment SET photo_consent_revoked_at = now() WHERE id = $1",
+            UUID(order_id),
+        )
+        assert (await self.record(order_id))["commitment"]["photoConsentAt"] is None
         # Without the ticks nothing is recorded.
         plain = await self.record_public(self.public_draft(None, mailbox="noconsent"))
         assert (

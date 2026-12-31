@@ -4,10 +4,10 @@ description: Maintain offerings with price, donation share and order deadline, a
 docId: DOC-P061
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
-verifiedAgainst: 559635ce1de15ec66e346d116ef95b9805106f05
-reviewer: Björn Schotte
+contentRevision: 2
+reviewedRevision: 2
+verifiedAgainst: 98c117acf49d007207bd135e654964957f8d8df0
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** Charity admin of the campaign. Open the campaign in the back office
@@ -47,7 +47,8 @@ fields do not appear on the form.
 - **Foto-Einwilligung:** text of a voluntary checkbox for photos at the
   delivery. The order shows **Fotos: Veröffentlichung von Lieferfotos
   erlaubt**, and drivers see **Fotos für Veröffentlichung erlaubt** on their
-  tour.
+  tour. It can be withdrawn through the privacy workflows too; the order and
+  the tour then show no permission any more.
 - **Hinweis zum Widerrufsrecht:** shown above the order button. Have the
   wording checked legally.
 

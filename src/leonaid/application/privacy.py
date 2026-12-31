@@ -56,6 +56,16 @@ class PrivacyRepository(Protocol):
         occurred_at: datetime,
     ) -> ConsentRecord | None: ...
 
+    async def revoke_photo_consent(
+        self,
+        *,
+        commitment_id: UUID,
+        actor_user_id: UUID,
+        reason: str,
+        request_id: str,
+        occurred_at: datetime,
+    ) -> bool: ...
+
     async def erase_subject(
         self,
         *,
@@ -72,6 +82,16 @@ class PrivacyRepository(Protocol):
         *,
         purpose: PrivacyPurpose,
     ) -> frozenset[tuple[str, ContactChannel]]: ...
+
+
+def _revocation_reason(value: str) -> str:
+    reason = " ".join(value.split())
+    if not reason or len(reason) > 500:
+        raise Conflict(
+            "privacy_revocation_reason_invalid",
+            "Bitte geben Sie einen kurzen, nachvollziehbaren Sperrgrund an.",
+        )
+    return reason
 
 
 class PrivacyService:
@@ -113,12 +133,7 @@ class PrivacyService:
         request_id: str,
     ) -> ConsentRecord:
         require_privacy_access(actor)
-        normalized_reason = " ".join(reason.split())
-        if not normalized_reason or len(normalized_reason) > 500:
-            raise Conflict(
-                "privacy_revocation_reason_invalid",
-                "Bitte geben Sie einen kurzen, nachvollziehbaren Sperrgrund an.",
-            )
+        normalized_reason = _revocation_reason(reason)
         consent = await self._repository.revoke_consent(
             consent_id=consent_id,
             actor_user_id=actor.account.id,
@@ -132,6 +147,29 @@ class PrivacyService:
                 "Der Nachweis wurde nicht gefunden.",
             )
         return consent
+
+    async def revoke_photo_consent(
+        self,
+        actor: IdentityPrincipal,
+        *,
+        commitment_id: UUID,
+        reason: str,
+        request_id: str,
+    ) -> None:
+        """Withdraw the buyer's consent to photos of this delivery."""
+
+        require_privacy_access(actor)
+        if not await self._repository.revoke_photo_consent(
+            commitment_id=commitment_id,
+            actor_user_id=actor.account.id,
+            reason=_revocation_reason(reason),
+            request_id=request_id,
+            occurred_at=datetime.now(timezone.utc),
+        ):
+            raise ResourceNotFound(
+                "privacy_consent_not_found",
+                "Der Nachweis wurde nicht gefunden.",
+            )
 
     async def erase(
         self,

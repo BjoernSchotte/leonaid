@@ -11,11 +11,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
+  AcquirerActivityResponse,
   AcquisitionActivityWorkItemResponse,
   CurrentIdentityResponse,
   LeonAidApiClient,
 } from "@leonaid/api-client";
-import { Button, EmptyState, Icon, Modal, StatusMessage } from "@leonaid/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Icon,
+  Modal,
+  StatusMessage,
+} from "@leonaid/ui";
 
 import { CampaignEditorLink } from "../action-admin/campaign-editor-link";
 import {
@@ -23,6 +31,7 @@ import {
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
+import { formatDateTime, isoDay, relativeDay } from "../shared/dates";
 import { AssignmentDetail, assignmentStatusLabels } from "./assignment-detail";
 import {
   formatSponsorSort,
@@ -108,6 +117,66 @@ function SortableHeader({
     </th>
   );
 }
+
+function LastContact({ at }: { readonly at?: string | null }) {
+  // An older server does not send it.
+  if (at === undefined) return <>–</>;
+  return at ? (
+    <time dateTime={at} title={formatDateTime(at)}>
+      {relativeDay(isoDay(at))}
+    </time>
+  ) : (
+    <>Noch keiner</>
+  );
+}
+
+/** The others who look after the same sponsor, each with a row of their own. */
+function SharedWith({
+  item,
+}: {
+  readonly item: AcquisitionActivityWorkItemResponse;
+}) {
+  if (!item.acquirerUserId || item.status === "handed_over") return null;
+  const others = item.assignedAcquirers.filter(
+    (person) => person.userId !== item.acquirerUserId,
+  );
+  return others.length ? (
+    <span className="acq-admin-shared">
+      gemeinsam mit {others.map((person) => person.displayName).join(", ")}
+    </span>
+  ) : null;
+}
+
+/** Who has been in touch with sponsors, the longest silent first. */
+function AcquirerOverview({
+  acquirers,
+}: {
+  readonly acquirers: readonly AcquirerActivityResponse[];
+}) {
+  return (
+    <details className="acq-admin-acquirers" data-testid="acquirer-overview">
+      <summary>Akquisiteure und ihr letzter Kontakt</summary>
+      <ul>
+        {acquirers.map((acquirer) => (
+          <li key={acquirer.userId}>
+            <strong>{acquirer.displayName}</strong>
+            <span>
+              {acquirer.sponsorCount === 1
+                ? "1 Sponsor"
+                : `${acquirer.sponsorCount} Sponsoren`}
+            </span>
+            <span>
+              Letzter Kontakt: <LastContact at={acquirer.lastContactAt} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** The latest contacts of the action the board loads (Core's maximum). */
+const CONTACT_LIMIT = 100;
 
 /** The assignment a link asks to open (`?open=<id>`, e.g. a search hit). */
 function requestedAssignment(): string | null {
@@ -220,24 +289,43 @@ export function AcquisitionAdminPage({
     );
   };
   const [search, setSearch] = useState("");
+  const [onlyOwn, setOnlyOwn] = useState(query.get("mine") === "1");
+  const toggleOwn = () => {
+    setOnlyOwn(!onlyOwn);
+    const url = new URL(window.location.href);
+    if (onlyOwn) url.searchParams.delete("mine");
+    else url.searchParams.set("mine", "1");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  };
   const board = useQuery({
     enabled: Boolean(actionId),
     queryFn: () =>
       client.getAcquisitionActivityBoard(actionId, {
-        limit: 100,
+        limit: CONTACT_LIMIT,
         scope: "action",
       }),
     queryKey: ["acquisition-admin-board", actionId],
   });
+  // A handed-over sponsor belongs to someone else.
+  const isOwn = (item: AcquisitionActivityWorkItemResponse) =>
+    item.acquirerUserId === identity.userId && item.status !== "handed_over";
+  // Offered to a manager who also acquires, with sponsors of their own.
+  const hasOwn = board.data?.workItems.some(isOwn) ?? false;
   const normalizedSearch = search.trim().toLocaleLowerCase("de-DE");
   const filtered =
     board.data?.workItems.filter((item) => {
       if (filter !== "all" && item.status !== filter) return false;
+      if (onlyOwn && hasOwn && !isOwn(item)) return false;
       if (!normalizedSearch) return true;
       return [
         item.partyDisplayName,
         item.postalCode,
         item.city,
+        item.acquirerDisplayName,
         ...item.assignedAcquirers.map((acquirer) => acquirer.displayName),
       ]
         .filter(Boolean)
@@ -357,6 +445,17 @@ export function AcquisitionAdminPage({
             </button>
           ))}
         </div>
+        {hasOwn ? (
+          <button
+            aria-pressed={onlyOwn}
+            className="acq-admin-own-filter"
+            data-testid="acquisition-admin-own"
+            onClick={toggleOwn}
+            type="button"
+          >
+            Nur meine
+          </button>
+        ) : null}
         <label className="acq-search">
           <Icon icon={Search} size={18} />
           <span className="sr-only">Pipeline durchsuchen</span>
@@ -395,6 +494,9 @@ export function AcquisitionAdminPage({
               </p>
             </StatusMessage>
           ) : null}
+          {board.data.acquirers?.length ? (
+            <AcquirerOverview acquirers={board.data.acquirers} />
+          ) : null}
           <p aria-live="polite" className="acq-admin-result-count">
             {visible.length}{" "}
             {visible.length === 1 ? "Zuordnung" : "Zuordnungen"}
@@ -419,13 +521,19 @@ export function AcquisitionAdminPage({
                     />
                     <SortableHeader
                       column="acquirer"
-                      label="Akquisiteure"
+                      label="Akquisiteur"
                       onSort={chooseSort}
                       sort={sort}
                     />
                     <SortableHeader
                       column="status"
                       label="Status"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
+                    <SortableHeader
+                      column="contact"
+                      label="Letzter Kontakt"
                       onSort={chooseSort}
                       sort={sort}
                     />
@@ -467,15 +575,23 @@ export function AcquisitionAdminPage({
                       <td>
                         <span className="acq-admin-assignees">
                           <Icon icon={Users} size={16} />
-                          {item.assignedAcquirers
-                            .map((person) => person.displayName)
-                            .join(", ")}
+                          {item.acquirerDisplayName ??
+                            item.assignedAcquirers
+                              .map((person) => person.displayName)
+                              .join(", ")}
+                          {isOwn(item) ? (
+                            <Badge tone="accent">Ich</Badge>
+                          ) : null}
                         </span>
+                        <SharedWith item={item} />
                       </td>
                       <td>
                         <span className="acq-admin-status">
                           {statusLabels[item.status]}
                         </span>
+                      </td>
+                      <td data-testid="acquisition-admin-last-contact">
+                        <LastContact at={item.lastContactAt} />
                       </td>
                       <td>
                         <strong>
@@ -517,7 +633,15 @@ export function AcquisitionAdminPage({
           <AssignmentDetail
             actionId={actionId}
             client={client}
+            contacts={(board.data?.activities ?? []).filter(
+              (contact) => contact.assignmentId === openItem.assignmentId,
+            )}
+            contactsTruncated={
+              (board.data?.activities.length ?? 0) >= CONTACT_LIMIT
+            }
+            identity={identity}
             item={openItem}
+            key={openItem.assignmentId}
           />
         ) : null}
       </Modal>

@@ -24,6 +24,7 @@ from leonaid.application.invoices import InvoiceRecord, InvoiceService
 from leonaid.application.order_mails import delivery_window_label
 from leonaid.domain.calendar import INSTALLATION_TIME_ZONE, local_day
 from leonaid.domain.commitments import (
+    Commitment,
     CommitmentSource,
     CommitmentStatus,
     Money,
@@ -83,6 +84,10 @@ class TableRenderer(Protocol):
 class ListExportRepository(Protocol):
     async def action_slug(self, action_id: UUID) -> str | None: ...
 
+    async def delivers(self, action_id: UUID) -> bool:
+        """Whether delivery planning is on for the action."""
+        ...
+
     async def order_numbers(
         self, action_id: UUID, commitment_ids: Sequence[UUID]
     ) -> Mapping[UUID, str]: ...
@@ -106,9 +111,11 @@ ORDER_STATUS_LABELS: Mapping[CommitmentStatus, str] = {
     CommitmentStatus.DRAFT: "Entwurf",
     CommitmentStatus.REVIEW_READY: "Prüfbereit",
     CommitmentStatus.CONFIRMED: "Bestätigt",
-    CommitmentStatus.INVOICED: "Fakturiert",
+    CommitmentStatus.INVOICED: "Rechnung gestellt",
     CommitmentStatus.CANCELLED: "Storniert",
 }
+# A review-ready order whose invoice cannot be released yet.
+ORDER_INCOMPLETE_LABEL = "Angaben fehlen"
 ORDER_SOURCE_LABELS: Mapping[CommitmentSource, str] = {
     CommitmentSource.ACQUISITION: "Akquise",
     CommitmentSource.ADMIN: "Verwaltung",
@@ -268,7 +275,24 @@ DONATION_HEADERS = (
 )
 
 
-def order_row(record: CommitmentRecord) -> tuple[Cell, ...]:
+def order_status_label(commitment: Commitment, *, delivers: bool) -> str:
+    """The status word of the order list, also for orders that lack data."""
+
+    if commitment.status is CommitmentStatus.REVIEW_READY and (
+        commitment.invoice_recipient is None
+        or (
+            delivers
+            and (
+                commitment.delivery_recipient is None
+                or commitment.delivery_window_id is None
+            )
+        )
+    ):
+        return ORDER_INCOMPLETE_LABEL
+    return ORDER_STATUS_LABELS[commitment.status]
+
+
+def order_row(record: CommitmentRecord, *, delivers: bool) -> tuple[Cell, ...]:
     commitment = record.commitment
     billing = commitment.invoice_recipient
     delivery = commitment.delivery_recipient
@@ -277,7 +301,7 @@ def order_row(record: CommitmentRecord) -> tuple[Cell, ...]:
     invoice = record.invoice
     return (
         commitment.public_reference,
-        ORDER_STATUS_LABELS[commitment.status],
+        order_status_label(commitment, delivers=delivers),
         ORDER_SOURCE_LABELS[commitment.source],
         local_time(record.created_at),
         commitment.buyer.display_name,
@@ -364,9 +388,11 @@ def donation_row(
     )
 
 
-def orders_table(records: Sequence[CommitmentRecord]) -> ExportTable:
+def orders_table(records: Sequence[CommitmentRecord], *, delivers: bool) -> ExportTable:
     return ExportTable(
-        "Bestellungen", ORDER_HEADERS, tuple(order_row(item) for item in records)
+        "Bestellungen",
+        ORDER_HEADERS,
+        tuple(order_row(item, delivers=delivers) for item in records),
     )
 
 
@@ -516,7 +542,8 @@ class ListExportService:
             orders = await self._commitments.list_for_action(actor, action_id)
             validate_ids(ids)
             return orders_table(
-                _pick(ids, {item.commitment.id: item for item in orders.records})
+                _pick(ids, {item.commitment.id: item for item in orders.records}),
+                delivers=await self._repository.delivers(action_id),
             )
         if export_list is ExportList.INVOICES:
             invoices = await self._invoices.list_for_action(actor, action_id)

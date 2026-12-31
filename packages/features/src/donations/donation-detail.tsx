@@ -251,7 +251,8 @@ export function DonationDetail({
               ...(donation.note
                 ? [{ label: "Notiz", value: donation.note }]
                 : []),
-              ...(donation.commitmentId
+              // Readers of the finances do not open orders.
+              ...(donation.commitmentId && mayManage
                 ? [
                     {
                       label: "Bestellung",

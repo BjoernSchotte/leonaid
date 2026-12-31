@@ -39,12 +39,18 @@ DORA_EMAIL = "dora.datenschutz@leonaid.invalid"
 ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
 COMPANY_ID = UUID("40000000-0000-4000-8000-000000000001")
 FOREIGN_COMPANY_ID = UUID("40000000-0000-4000-8000-000000000002")
+FEED_EVENT_ID = UUID("a5000000-0000-4000-8000-000000000001")
 CONSENT_ID = UUID("d0000000-0000-4000-8000-000000000001")
 INVOICE_ID = UUID("90000000-0000-4000-8000-000000000002")
 LEGAL_CONFIGURATION_ID = UUID("94000000-0000-4000-8000-000000000044")
 EMAIL = "mara.muster@musterwerk.leonaid.invalid"
 INBOX_CASE_ID = UUID("e0000000-0000-4000-8000-000000000001")
 FOREIGN_INBOX_CASE_ID = UUID("e0000000-0000-4000-8000-000000000002")
+PHONE_INBOX_CASE_ID = UUID("e0000000-0000-4000-8000-000000000003")
+PHONE_PERSON_ID = UUID("e0000000-0000-4000-8000-0000000000aa")
+PHONE_NUMBER = "+498210000003"
+PHOTO_ORDER_ID = UUID("80000000-0000-4000-8000-000000000005")
+INVOICE_ONLY_EMAIL = "buchhaltung.nur-rechnung@leonaid.invalid"
 INBOX_MESSAGE = "Bitte ruft mich wegen der Abholung zurück."
 SESSION_NAMESPACE = UUID("d7b23eb1-c615-4665-99e1-c35029b9c460")
 FOREIGN_CANARIES = (
@@ -266,6 +272,86 @@ async def seed_inbox_cases(connection: asyncpg.Connection[Any]) -> None:
             INBOX_MESSAGE,
             email,
         )
+    # An inquiry by phone, linked to the CRM person of the subject.
+    await connection.execute(
+        """
+        INSERT INTO inbox_case (
+            id, public_reference, action_id, subject, message, given_name,
+            family_name, phone, contact_create_id, consent_text_version,
+            contact_status, twenty_person_id, contact_linked_at,
+            consent_recorded_at
+        )
+        VALUES ($1, gen_random_uuid(), $2, 'Anruf', $3, 'Mara', 'Muster', $4,
+                gen_random_uuid(), 'inbox-privacy-2026-11', 'linked', $5, now(),
+                now())
+        """,
+        PHONE_INBOX_CASE_ID,
+        ACTION_ID,
+        INBOX_MESSAGE,
+        PHONE_NUMBER,
+        PHONE_PERSON_ID,
+    )
+
+
+async def seed_consents(connection: asyncpg.Connection[Any]) -> None:
+    """What the order form and the inbox write besides the golden record."""
+
+    await connection.execute(
+        """
+        INSERT INTO consent_record (
+            id, action_id, twenty_company_id, normalized_recipient, purpose,
+            channel, text_version, source, evidence_kind, legal_basis_status,
+            granted_at, legal_configuration_version_id
+        )
+        SELECT gen_random_uuid(), $1, $2, $3, entry.purpose, 'email',
+               COALESCE(entry.text_version, version.consent_text_version),
+               'public_order_form', entry.kind, 'confirmed', now(),
+               CASE WHEN entry.text_version IS NULL THEN version.id END
+        FROM legal_configuration_version AS version
+        CROSS JOIN (
+            VALUES
+                ('public_order_fulfilment', NULL, 'notice_acknowledgement'),
+                ('club_newsletter', 'newsletter-1', 'explicit_consent'),
+                ('inbox_case_handling', 'inbox-1', 'explicit_consent')
+        ) AS entry (purpose, text_version, kind)
+        WHERE version.id = $4
+        """,
+        ACTION_ID,
+        COMPANY_ID,
+        EMAIL,
+        LEGAL_CONFIGURATION_ID,
+    )
+    # The CRM person behind the address, and the consent of the phone inquiry.
+    await connection.execute(
+        """
+        INSERT INTO consent_record (
+            id, action_id, twenty_person_id, normalized_recipient, purpose,
+            channel, text_version, source, evidence_kind, legal_basis_status,
+            granted_at
+        )
+        VALUES
+            (gen_random_uuid(), $1, $2, $3, 'acquisition', 'email', 'v0',
+             'import', 'notice_acknowledgement', 'legal_review_pending', now()),
+            (gen_random_uuid(), $1, $2, $4, 'inbox_case_handling', 'phone',
+             'inbox-1', 'public_inbox_form', 'explicit_consent', 'confirmed', now())
+        """,
+        ACTION_ID,
+        PHONE_PERSON_ID,
+        EMAIL,
+        PHONE_NUMBER,
+    )
+    # The buyer allowed photos; the invoice goes to another address.
+    await connection.execute(
+        """
+        UPDATE commitment
+        SET photo_consent_at = now(), photo_consent_text_version = 'photos-1',
+            invoice_recipient_snapshot =
+                invoice_recipient_snapshot || jsonb_build_object('email', $2::text)
+        WHERE id = $1
+        """,
+        PHOTO_ORDER_ID,
+        INVOICE_ONLY_EMAIL,
+    )
 
 
 async def sponsor_search_hits(token: str, query: str) -> list[dict[str, Any]]:
@@ -310,6 +396,7 @@ async def prepare(
     await seed_privacy_officer(connection)
     tokens = await seed_sessions(connection)
     await seed_inbox_cases(connection)
+    await seed_consents(connection)
     # Before the erasure the search finds the subject's company by its name.
     if not await sponsor_search_hits(tokens["klara"], "Musterwerk"):
         raise ContractFailure("The search does not find the subject's sponsor")
@@ -379,6 +466,22 @@ async def prepare(
         )
         lookup.raise_for_status()
         payload = lookup.json()
+        bases = {
+            item["purpose"]: (item["legalBasis"], item["legalConfigurationVersion"])
+            for item in payload["consents"]
+            if item["legalBasisStatus"] == "confirmed"
+        }
+        legal_basis = await connection.fetchval(
+            "SELECT public_order_legal_basis FROM legal_configuration_version "
+            "WHERE id = $1",
+            LEGAL_CONFIGURATION_ID,
+        )
+        if bases != {
+            "public_order_fulfilment": (legal_basis, 1),
+            "club_newsletter": (None, None),
+            "inbox_case_handling": (None, None),
+        }:
+            raise ContractFailure(f"Legal basis per record is wrong: {bases}")
         if (
             payload.get("found") is not True
             or payload.get("subjectEmail") != EMAIL
@@ -403,8 +506,30 @@ async def prepare(
             for item in payload.get("references", [])
             if item.get("referenceType") == "inbox_case"
         ]
-        if [item.get("id") for item in inbox_references] != [str(INBOX_CASE_ID)]:
+        if {item.get("id") for item in inbox_references} != {
+            str(INBOX_CASE_ID),
+            str(PHONE_INBOX_CASE_ID),
+        }:
             raise ContractFailure("Privacy lookup misses or mixes inbox cases")
+        # A consent without a record of its own yet is named at the case.
+        labels = {item["id"]: item["label"] for item in inbox_references}
+        if (
+            "Einwilligung vom" not in labels[str(INBOX_CASE_ID)]
+            or labels[str(PHONE_INBOX_CASE_ID)] != "Anruf"
+        ):
+            raise ContractFailure(f"Inquiry consents are not reported: {labels}")
+        if "phone" not in {item["channel"] for item in payload["consents"]}:
+            raise ContractFailure("The consent of the phone inquiry is missing")
+        if photo_consents(payload) != {str(PHOTO_ORDER_ID): False}:
+            raise ContractFailure("The buyer's photo consent is missing")
+        accounting = await api.post(
+            "/api/v1/admin/privacy/lookup",
+            headers=headers(tokens["simone"]),
+            json={"email": INVOICE_ONLY_EMAIL},
+        )
+        accounting.raise_for_status()
+        if accounting.json()["found"] is not True or photo_consents(accounting.json()):
+            raise ContractFailure("Photo consent shown for the invoice recipient")
 
         export = await api.post(
             "/api/v1/admin/privacy/exports",
@@ -472,6 +597,19 @@ async def prepare(
             raise ContractFailure("Data export did not require a fresh login")
 
 
+def photo_consents(report: dict[str, Any]) -> dict[str, bool]:
+    """Orders with a photo consent, and whether it is withdrawn."""
+    return {
+        item["commitmentId"]: item["photoConsentRevokedAt"] is not None
+        for item in report["orderDeliveries"]
+        if item["photoConsentAt"] is not None
+    }
+
+
+def active_purposes(report: dict[str, Any]) -> set[str]:
+    return {item["purpose"] for item in report["consents"] if item["revokedAt"] is None}
+
+
 async def act(connection: asyncpg.Connection[Any]) -> None:
     """The privacy officer's UI steps through the API: revoke, then erase.
 
@@ -485,6 +623,43 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
         base_url=require_env("API_BASE_URL").rstrip("/"),
         timeout=60,
     ) as api:
+        # The consent to one inquiry and the one to photos end alone.
+        inquiry_consent = await connection.fetchval(
+            "SELECT id FROM consent_record WHERE normalized_recipient = $1 "
+            "AND purpose = 'inbox_case_handling'",
+            EMAIL,
+        )
+        for path in (
+            f"consents/{inquiry_consent}/revoke",
+            f"orders/{PHOTO_ORDER_ID}/photo-consent/revoke",
+        ):
+            alone = await api.post(
+                f"/api/v1/admin/privacy/{path}",
+                headers=dora,
+                json={"reason": "Kontaktwunsch der betroffenen Person"},
+            )
+            alone.raise_for_status()
+        refused = await api.post(
+            f"/api/v1/admin/privacy/orders/{PHOTO_ORDER_ID}/photo-consent/revoke",
+            headers=headers(token_for("anna", ANNA_ID)),
+            json={"reason": "Kontaktwunsch der betroffenen Person"},
+        )
+        if refused.status_code != 403:
+            raise ContractFailure("An acquirer withdrew a photo consent")
+        between = await api.post(
+            "/api/v1/admin/privacy/lookup", headers=simone, json={"email": EMAIL}
+        )
+        between.raise_for_status()
+        if between.json()["suppressions"] or active_purposes(between.json()) != {
+            "public_order_fulfilment",
+            "acquisition",
+            "club_newsletter",
+            "inbox_case_handling",
+        }:
+            raise ContractFailure("Withdrawing one consent blocked other contact")
+        if photo_consents(between.json()) != {str(PHOTO_ORDER_ID): True}:
+            raise ContractFailure("The photo consent is not withdrawn")
+
         revoked = await api.post(
             f"/api/v1/admin/privacy/consents/{CONSENT_ID}/revoke",
             headers=dora,
@@ -506,6 +681,8 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
             raise ContractFailure(
                 "Revocation did not suppress acquisition and marketing"
             )
+        if "club_newsletter" in active_purposes(lookup.json()):
+            raise ContractFailure("A blocked contact still gets the newsletter")
 
         # A fixture may ship erasure cases; the refusal must add none.
         cases_before = await connection.fetchval(
@@ -538,6 +715,20 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
             or untouched["erased_at"] is not None
         ):
             raise ContractFailure("The refused erasure changed data")
+        await connection.execute(
+            """
+            INSERT INTO activity_event (
+                id, action_id, event_type, twenty_company_id, payload
+            )
+            SELECT $1, action_id, 'public_order_received', twenty_company_id,
+                jsonb_build_object(
+                    'commitmentId', id, 'buyerDisplayName', 'Musterwerk GmbH'
+                )
+            FROM commitment
+            WHERE id = '80000000-0000-4000-8000-000000000005'
+            """,
+            FEED_EVENT_ID,
+        )
         erased = await api.post(
             "/api/v1/admin/privacy/erasures",
             headers=dora,
@@ -601,6 +792,14 @@ async def assert_result(
         or commitment["message_snapshot"] is not None
     ):
         raise ContractFailure("Operational order data was not anonymized")
+    if (
+        await connection.fetchval(
+            "SELECT payload ->> 'buyerDisplayName' FROM activity_event WHERE id = $1",
+            FEED_EVENT_ID,
+        )
+        != "Anonymisiert"
+    ):
+        raise ContractFailure("The activity feed still names the erased buyer")
 
     erasure = await connection.fetchrow(
         """
@@ -645,6 +844,21 @@ async def assert_result(
         or erased_case["message"] == INBOX_MESSAGE
     ):
         raise ContractFailure("Inbox case of the subject was not anonymized")
+    phone_case = await connection.fetchrow(
+        "SELECT erased_at, phone FROM inbox_case WHERE id = $1", PHONE_INBOX_CASE_ID
+    )
+    if (
+        phone_case is None
+        or phone_case["erased_at"] is None
+        or phone_case["phone"] is not None
+    ):
+        raise ContractFailure("The phone inquiry of the subject was not anonymized")
+    if await connection.fetchval(
+        "SELECT count(*) FROM consent_record "
+        "WHERE normalized_recipient = ANY($1::text[]) AND revoked_at IS NULL",
+        [EMAIL, PHONE_NUMBER],
+    ):
+        raise ContractFailure("The erasure left a consent active")
     foreign_case = inbox_cases.get(FOREIGN_INBOX_CASE_ID)
     if (
         foreign_case is None

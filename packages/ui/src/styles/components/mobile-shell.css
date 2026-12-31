@@ -313,6 +313,11 @@ html:has(.pwa) {
   box-shadow: var(--shadow-3);
   color: var(--text);
 }
+/* The same form over a page of the administration: a centred dialog. */
+.pwa-sheet.is-centered {
+  margin: auto;
+  border-radius: var(--r-lg);
+}
 .pwa-sheet[open] {
   animation: pwa-sheet-up var(--dur-3) var(--ease-out);
 }

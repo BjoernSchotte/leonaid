@@ -4,10 +4,10 @@ description: Angebote mit Preis, Spendenanteil und Bestellschluss pflegen, Einwi
 docId: DOC-P061
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
-verifiedAgainst: 559635ce1de15ec66e346d116ef95b9805106f05
-reviewer: Björn Schotte
+contentRevision: 2
+reviewedRevision: 2
+verifiedAgainst: 98c117acf49d007207bd135e654964957f8d8df0
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der Aktion. Öffne im Backoffice die Aktion und wähle
@@ -50,7 +50,8 @@ erscheinen nicht im Formular.
 - **Foto-Einwilligung:** Text eines freiwilligen Häkchens für Fotos bei der
   Lieferung. Die Bestellung zeigt **Fotos: Veröffentlichung von Lieferfotos
   erlaubt**, und Fahrer sehen auf ihrer Tour **Fotos für Veröffentlichung
-  erlaubt**.
+  erlaubt**. Auch sie lässt sich über den Datenschutz widerrufen; danach
+  zeigen Bestellung und Tour keine Erlaubnis mehr.
 - **Hinweis zum Widerrufsrecht:** steht über dem Bestellknopf. Lass den
   Wortlaut rechtlich prüfen.
 

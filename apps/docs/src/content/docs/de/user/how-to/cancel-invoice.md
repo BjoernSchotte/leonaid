@@ -4,9 +4,9 @@ description: Eine Rechnung stornieren, die Stornorechnung finden und senden und 
 docId: DOC-P054
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
+contentRevision: 3
+reviewedRevision: 3
+verifiedAgainst: c259ff675db12ce4e327682dcc67bc8bbb782f3f
 reviewer: Björn Schotte
 ---
 
@@ -23,7 +23,8 @@ Storno eine neue Bestellung und stellst deren Rechnung aus.
 
 1. Öffne im Backoffice **Rechnungen** und wähle die Rechnung. Der
    Detailbereich öffnet sich.
-2. Wähle **Stornieren**.
+2. Wähle unten im Abschnitt **Rechnung stornieren** die Schaltfläche
+   **Stornieren**.
 3. Trage den **Grund der Stornierung** ein, mindestens acht Zeichen. Er bleibt
    intern: Er steht im Abschnitt **Storno** der Rechnung, aber nicht auf der
    Stornorechnung.

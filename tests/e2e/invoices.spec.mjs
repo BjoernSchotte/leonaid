@@ -591,7 +591,7 @@ test("bulk release issues each invoice with its delivery day and never twice", a
         page.locator(".listview li.row", {
           has: page.locator(`[data-order-id="${id}"]`),
         }),
-      ).toContainText("Fakturiert");
+      ).toContainText("Rechnung gestellt");
     }
     expect(pageErrors).toEqual([]);
   } finally {

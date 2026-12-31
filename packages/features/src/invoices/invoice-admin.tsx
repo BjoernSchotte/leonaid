@@ -31,7 +31,8 @@ import {
 } from "@leonaid/ui";
 
 import {
-  adminActionOptions,
+  invoiceActionOptions,
+  readsAllInvoices,
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
@@ -156,33 +157,11 @@ export function InvoiceAdminPage({ client, identity }: InvoiceAdminPageProps) {
     if (section === "list") migrateLegacyStatusParam();
     return null;
   });
-  // Mirrors may_read_all_invoices: system admins and global finance roles
-  // read the invoices of every action, not only of their memberships.
-  const readsEveryAction =
-    identity.globalRoles.includes("system_admin") ||
-    identity.globalRoles.includes("finance_reader") ||
-    identity.globalRoles.includes("finance_manager");
-  // Core's `invoiceActions` adds what the account reads without a fitting
-  // membership: every action for a global finance role, so a treasurer
-  // with only "Finanzen verwalten" still gets an action to book in.
-  const memberActions = useMemo(() => {
-    const options = adminActionOptions(
-      identity,
-      readsEveryAction
-        ? identity.actionMemberships.map((membership) => membership.role)
-        : ["charity_admin", "finance_reader"],
-    );
-    const known = new Set(options.map((option) => option.actionId));
-    for (const action of identity.invoiceActions ?? []) {
-      if (known.has(action.actionId)) continue;
-      known.add(action.actionId);
-      options.push({
-        actionId: action.actionId,
-        actionName: action.actionName,
-      });
-    }
-    return options;
-  }, [identity, readsEveryAction]);
+  const readsEveryAction = readsAllInvoices(identity);
+  const memberActions = useMemo(
+    () => invoiceActionOptions(identity),
+    [identity],
+  );
   // A search hit links to ?action=<id>; keep that action selectable for the
   // whole visit, even after the selector moves to another action.
   const [unlistedActionId] = useState(() =>
@@ -663,6 +642,8 @@ function InvoiceList({
           <InvoiceDetail
             canManageDelivery={canManageDelivery}
             canManageSettlement={canManageSettlement}
+            // Orders need the same right as releasing (may_manage_finances).
+            canReadOrder={mayIssue}
             client={client}
             key={row.id}
             onChanged={onChanged}

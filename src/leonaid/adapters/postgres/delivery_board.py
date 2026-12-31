@@ -136,7 +136,8 @@ async def fetch_drops(
             commitment.id, commitment.delivery_window_id, commitment.status,
             commitment.customer_snapshot, commitment.delivery_recipient_snapshot,
             commitment.delivery_contact_snapshot,
-            commitment.photo_consent_at IS NOT NULL AS photos_allowed,
+            commitment.photo_consent_at IS NOT NULL
+                AND commitment.photo_consent_revoked_at IS NULL AS photos_allowed,
             delivery.driver_user_id, driver.display_name AS driver_name,
             delivery.state, delivery.state_changed_at,
             changer.display_name AS changed_by_name,

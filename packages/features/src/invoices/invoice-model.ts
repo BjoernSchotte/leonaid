@@ -98,6 +98,17 @@ export function invoiceSettlement(
   };
 }
 
+/**
+ * When a stored PDF was produced. The record itself is created earlier, with
+ * the invoice; every place shows the time of the file.
+ */
+export function documentProducedAt(document: {
+  readonly availableAt: string | null;
+  readonly createdAt: string;
+}): string {
+  return document.availableAt ?? document.createdAt;
+}
+
 /** Dispatch state of the latest e-mail delivery. */
 export type InvoiceDispatch = "sent" | "in_progress" | "failed" | "not_sent";
 

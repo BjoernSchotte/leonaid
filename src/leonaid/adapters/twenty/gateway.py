@@ -195,6 +195,20 @@ class TwentyCrmGateway:
         )
         return tuple(_company_from_wire(record) for record in records)
 
+    async def find_companies_by_match_key_prefix(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]:
+        records = await self._list_collection(
+            "companies",
+            filter_expression=_next_word_filter(MATCH_KEY_FIELD, _match_key(match_key)),
+            correlation_id=correlation_id,
+            operation="find_companies_by_match_key_prefix",
+        )
+        return tuple(_company_from_wire(record) for record in records)
+
     async def get_companies(
         self,
         twenty_ids: tuple[UUID, ...],
@@ -1221,6 +1235,11 @@ def _search_text(value: str, label: str) -> str:
 
 def _contains_filter(field_name: str, value: str) -> str:
     return f"{field_name}[ilike]:{json.dumps(f'%{value}%', ensure_ascii=False)}"
+
+
+def _next_word_filter(field_name: str, value: str) -> str:
+    # Match keys hold only a-z, 0-9 and spaces: no LIKE wildcard to escape.
+    return f"{field_name}[ilike]:{json.dumps(f'{value} %')}"
 
 
 def _equals_filter(field_name: str, value: str) -> str:

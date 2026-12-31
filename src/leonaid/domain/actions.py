@@ -47,6 +47,12 @@ class CharityActionStatus(StrEnum):
     ARCHIVED = "archived"
 
 
+# Editions that ran: their public page stays as a record (archive route).
+FINISHED_ACTION_STATUSES: frozenset[CharityActionStatus] = frozenset(
+    {CharityActionStatus.COMPLETED, CharityActionStatus.ARCHIVED}
+)
+
+
 ALLOWED_ACTION_TRANSITIONS: dict[
     CharityActionStatus,
     frozenset[CharityActionStatus],

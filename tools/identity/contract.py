@@ -1343,6 +1343,7 @@ async def run(arguments: argparse.Namespace) -> None:
             suspend_body = {
                 "status": "suspended",
                 "expectedRevision": anna_revision,
+                "reason": "device_lost",
             }
             suspend_headers = {
                 "Idempotency-Key": "pilot011:anna:suspend",
@@ -1445,6 +1446,37 @@ async def run(arguments: argparse.Namespace) -> None:
                 or reactivated.json().get("revokedSessionCount") != 0
             ):
                 raise ContractFailure("reactivation was not persisted")
+            history_path = f"/api/v1/admin/members/{ANNA_ID}/history"
+            history = await client.get(history_path, cookies=system_cookies)
+            latest = [
+                (
+                    item["eventType"],
+                    item["previousStatus"],
+                    item["newStatus"],
+                    item["reason"],
+                )
+                for item in history.json().get("items", [])[:2]
+            ]
+            if history.status_code != 200 or latest != [
+                ("identity.account.status_changed", "suspended", "active", None),
+                (
+                    "identity.account.status_changed",
+                    "active",
+                    "suspended",
+                    "device_lost",
+                ),
+            ]:
+                raise ContractFailure(f"account history is wrong: {latest}")
+            hidden = await client.get(history_path, cookies=klara_cookies)
+            if hidden.status_code != 403:
+                raise ContractFailure("charity admin was able to read account history")
+            unknown = await client.get(
+                f"/api/v1/admin/members/{uuid4()}/history", cookies=system_cookies
+            )
+            if unknown.status_code != 404:
+                raise ContractFailure(
+                    "history of an unknown account did not return 404"
+                )
             for token in (
                 tokens["ANNA_OLD_SESSION"],
                 tokens["ANNA_SECOND_SESSION"],

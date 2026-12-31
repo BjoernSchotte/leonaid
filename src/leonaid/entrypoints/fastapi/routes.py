@@ -89,6 +89,8 @@ from leonaid.application.acquisition import (
     AcquisitionPolicyService,
 )
 from leonaid.application.activity_feed import (
+    ActivityEventType,
+    ActivityFeedEvents,
     ActivityFeedItem,
     ActivityFeedService,
     ActivityFeedStatus,
@@ -193,11 +195,13 @@ from leonaid.application.feature_flags import FeatureFlagService
 from leonaid.application.identity import (
     ROLE_LABELS,
     STATUS_LABELS,
+    AccountStatusReason,
     IdentityAdministrationService,
     PreferredSurface,
     IdentityQueryService,
     MemberDirectoryQuery,
     RoleAssignmentChange,
+    role_label,
 )
 from leonaid.application.invitations import InvitationService
 from leonaid.application.document_logos import DocumentLogoService
@@ -311,9 +315,11 @@ from leonaid.entrypoints.fastapi.schemas import (
     ActionTemplateSummaryResponse,
     ActivityFeedItemResponse,
     ActivityFeedQuery,
+    ActivityFeedReadAllQuery,
     ActivityFeedReadAllResponse,
     ActivityFeedResponse,
     AcquisitionActivityListResponse,
+    AcquirerActivityResponse,
     AcquisitionActivityBoardResponse,
     AcquisitionActivityResponse,
     AcquisitionActivityWorkItemResponse,
@@ -457,6 +463,8 @@ from leonaid.entrypoints.fastapi.schemas import (
     LoginDispatchResponse,
     LogoutResponse,
     MemberDirectoryMemberResponse,
+    MemberHistoryEntryResponse,
+    MemberHistoryResponse,
     MemberDirectoryResponse,
     SearchResponse,
     SearchResultResponse,
@@ -932,10 +940,13 @@ def activity_feed_item_response(
         id=item.id,
         action_id=item.action_id,
         action_name=item.action_name,
-        event_type="public_order_received",
+        event_type=ActivityEventType(item.event_type).value,
         party_kind=item.party_kind,
         party_id=item.party_id,
         party_display_name=item.party_display_name,
+        actor_display_name=item.actor_display_name,
+        channel=ActivityChannel(item.channel).value if item.channel else None,
+        outcome=ActivityOutcome(item.outcome).value if item.outcome else None,
         commitment_id=item.commitment_id,
         public_reference=item.public_reference,
         total_minor=item.total_minor,
@@ -1042,6 +1053,9 @@ def acquisition_activity_work_item_response(
         due_at=item.assignment.state.due_at,
         urgency=item.urgency.value,
         revision=item.assignment.revision,
+        acquirer_user_id=item.assignment.acquirer_user_id,
+        acquirer_display_name=item.assignment.acquirer_display_name,
+        last_contact_at=item.last_contact_at,
     )
 
 
@@ -1058,6 +1072,8 @@ def privacy_consent_response(item: ConsentRecord) -> PrivacyConsentResponse:
         legal_basis_status=item.legal_basis_status.value,
         granted_at=item.granted_at,
         revoked_at=item.revoked_at,
+        legal_basis=item.legal_basis,
+        legal_configuration_version=item.legal_configuration_version,
     )
 
 
@@ -1317,7 +1333,7 @@ def dashboard_response(snapshot: DashboardSnapshot) -> DashboardResponse:
                 ),
                 DashboardMetricDefinitionResponse(
                     key="admin.invoiced",
-                    label="Fakturierter Betrag",
+                    label="In Rechnung gestellt",
                     description=(
                         "Summe ausgestellter, versendeter und bezahlter "
                         "Rechnungen; Stornos zählen nicht mit."
@@ -2073,6 +2089,7 @@ def invoice_record_response(record: InvoiceRecord) -> InvoiceRecordResponse:
     return InvoiceRecordResponse(
         invoice=invoice_response(record.invoice),
         buyer_display_name=record.buyer_display_name,
+        approved_by_display_name=record.approved_by_display_name,
         open_minor=record.open_amount.amount_minor,
         payments=[invoice_payment_response(item) for item in record.payments],
         paid_minor=balance.paid.amount_minor,
@@ -2117,6 +2134,9 @@ def invoice_delivery_response(
         last_error_code=delivery.last_error_code,
         last_error_detail=delivery.last_error_detail,
         requested_at=delivery.requested_at,
+        requested_by_display_name=delivery.requested_by_display_name,
+        last_retried_at=delivery.last_retried_at,
+        last_retried_by_display_name=delivery.last_retried_by_display_name,
         sent_at=delivery.sent_at,
         can_retry=delivery.can_retry,
         kind=cast(Literal["invoice", "invoice_cancellation"], delivery.kind.value),
@@ -2875,6 +2895,51 @@ async def get_member(
     return MemberDirectoryMemberResponse.model_validate(member)
 
 
+@router.get(
+    "/api/v1/admin/members/{user_id}/history",
+    operation_id="getMemberHistory",
+    response_model=MemberHistoryResponse,
+    responses=AUTHENTICATED_ERROR_RESPONSES,
+    tags=["identity"],
+)
+async def get_member_history(
+    user_id: UUID,
+    request: Request,
+    response: Response,
+) -> MemberHistoryResponse:
+    actor = await identity_service(request).authenticate(session_token(request))
+    entries = await identity_service(request).member_history(actor, user_id)
+    response.headers["Cache-Control"] = "no-store"
+    return MemberHistoryResponse(
+        items=[
+            MemberHistoryEntryResponse.model_validate(
+                {
+                    "id": entry.id,
+                    "event_type": entry.event_type,
+                    "occurred_at": entry.occurred_at,
+                    "actor_display_name": entry.actor_display_name,
+                    "action_name": entry.action_name,
+                    "role_label": (
+                        role_label(
+                            entry.role,
+                            in_action=entry.event_type.startswith(
+                                "identity.action_membership."
+                            ),
+                        )
+                        if entry.role
+                        else None
+                    ),
+                    "previous_status": entry.previous_status,
+                    "new_status": entry.new_status,
+                    "reason": entry.reason,
+                    "via": entry.via,
+                }
+            )
+            for entry in entries
+        ]
+    )
+
+
 @router.patch(
     "/api/v1/admin/members/{user_id}/status",
     operation_id="changeMemberStatus",
@@ -2896,6 +2961,7 @@ async def change_member_status(
         expected_revision=body.expected_revision,
         idempotency_key=request.headers.get("Idempotency-Key", ""),
         request_id=request_id(request),
+        reason=AccountStatusReason(body.reason) if body.reason else None,
     )
     response.headers["Cache-Control"] = "no-store"
     return MemberStatusChangeResponse(
@@ -3701,6 +3767,29 @@ async def revoke_privacy_consent(
     )
     response.headers["Cache-Control"] = "no-store"
     return privacy_consent_response(item)
+
+
+@router.post(
+    "/api/v1/admin/privacy/orders/{commitment_id}/photo-consent/revoke",
+    operation_id="revokePrivacyPhotoConsent",
+    status_code=204,
+    response_class=Response,
+    responses=AUTHENTICATED_CONFLICT_ERROR_RESPONSES,
+    tags=["privacy"],
+)
+async def revoke_privacy_photo_consent(
+    commitment_id: UUID,
+    body: RevokePrivacyConsentRequest,
+    request: Request,
+) -> Response:
+    actor = await identity_service(request).authenticate_fresh(session_token(request))
+    await privacy_service(request).revoke_photo_consent(
+        actor,
+        commitment_id=commitment_id,
+        reason=body.reason,
+        request_id=request_id(request),
+    )
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.post(
@@ -6221,6 +6310,7 @@ async def get_activity_feed(
     page = await activity_feed_service(request).list(
         actor,
         status=ActivityFeedStatus(filters.status),
+        events=ActivityFeedEvents(filters.events),
         offset=filters.offset,
         limit=filters.limit,
     )
@@ -6244,9 +6334,12 @@ async def get_activity_feed(
 async def mark_activity_feed_read(
     request: Request,
     response: Response,
+    filters: Annotated[ActivityFeedReadAllQuery, Query()],
 ) -> ActivityFeedReadAllResponse:
     actor = await identity_service(request).authenticate(session_token(request))
-    updated = await activity_feed_service(request).mark_all_read(actor)
+    updated = await activity_feed_service(request).mark_all_read(
+        actor, events=ActivityFeedEvents(filters.events)
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return ActivityFeedReadAllResponse(updated=updated)
 
@@ -6304,6 +6397,15 @@ async def get_acquisition_activity_board(
         ],
         activities=[
             recorded_acquisition_activity_response(item) for item in board.activities
+        ],
+        acquirers=[
+            AcquirerActivityResponse(
+                user_id=item.user_id,
+                display_name=item.display_name,
+                sponsor_count=item.sponsor_count,
+                last_contact_at=item.last_contact_at,
+            )
+            for item in board.acquirers
         ],
     )
 

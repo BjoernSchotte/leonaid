@@ -70,11 +70,13 @@ import {
   useOrderingSensors,
 } from "../tasks/task-ordering";
 import { quantityLabel, type OfferingUnit } from "../commitments/quantities";
+import { useNow } from "./use-now";
 import {
   BOARD_POLL_MS,
   clockMinutes,
   deliveryTimeRange,
   dropQuantities,
+  dayOption,
   longDay,
 } from "./delivery-shared";
 import { DriverNote } from "./driver-note";
@@ -472,6 +474,7 @@ export function TourPlanner({
     retry: false,
   });
   const data = toursQuery.data;
+  const now = useNow(30_000).getTime();
   const zone = data?.timezone ?? "Europe/Berlin";
   const model = useMemo(() => planModel(data), [data]);
   const lanes = model.lanes;
@@ -770,7 +773,12 @@ export function TourPlanner({
     ["delivery_not_enabled", "feature_flag_disabled"].includes(
       toursQuery.error.detail.code,
     );
-  const unassignedCount = laneByKey.get(UNASSIGNED)?.base.length ?? 0;
+  // A past window needs no driver any more; its stops stay movable.
+  const waitingIds = (laneByKey.get(UNASSIGNED)?.base ?? []).filter((id) => {
+    const window = model.stops.get(id)?.window;
+    return window && !window.closed && Date.parse(window.endsAt) >= now;
+  });
+  const unassignedCount = waitingIds.length;
   const draggingStop = dragging ? model.stops.get(dragging) : undefined;
   const rowAssignStop = rowAssign ? model.stops.get(rowAssign) : undefined;
   const discardingLane = discarding ? laneByKey.get(discarding) : undefined;
@@ -808,7 +816,7 @@ export function TourPlanner({
               >
                 {data.days.map((item) => (
                   <option key={item} value={item}>
-                    {longDay(item)}
+                    {dayOption(item, zone)}
                   </option>
                 ))}
               </select>
@@ -908,15 +916,7 @@ export function TourPlanner({
               action={
                 <Button
                   data-testid="tour-select-waiting"
-                  onClick={() =>
-                    setSelected(
-                      new Set(
-                        (laneByKey.get(UNASSIGNED)?.base ?? []).filter(
-                          (id) => !model.stops.get(id)?.window.closed,
-                        ),
-                      ),
-                    )
-                  }
+                  onClick={() => setSelected(new Set(waitingIds))}
                   variant="primary"
                 >
                   {copy.selectWaiting}

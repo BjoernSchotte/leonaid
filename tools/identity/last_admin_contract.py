@@ -20,7 +20,7 @@ import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -65,7 +65,13 @@ ACTIONS = (SOLO_ACTION, SHARED_ACTION, CREATED_ACTION, REFUSED_ACTION, STAMPED_A
 RACE_ROUNDS = 12
 
 
-def command(name: str) -> dict[str, str]:
+class CommandIds(TypedDict):
+    idempotency_key: str
+    request_hash: str
+    request_id: str
+
+
+def command(name: str) -> CommandIds:
     key = f"{PREFIX}:{name}:{uuid4()}"
     return {
         "idempotency_key": key,

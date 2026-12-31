@@ -214,6 +214,7 @@ export function DeliveryFields({
   refreshing = false,
   lockedWindow = false,
   historical = false,
+  noWindowHint,
 }: {
   readonly configuration: DeliveryConfigurationResponse;
   readonly value: DeliveryDraft;
@@ -226,6 +227,8 @@ export function DeliveryFields({
   readonly lockedWindow?: boolean;
   /** Manager completion only: also offer windows that have already started. */
   readonly historical?: boolean;
+  /** What to do meanwhile, when no window is free. */
+  readonly noWindowHint?: string;
 }) {
   const prefix = useId();
   const { upcoming, past } = selectableWindows(configuration, { historical });
@@ -386,8 +389,9 @@ export function DeliveryFields({
             </StatusMessage>
           ) : (
             <StatusMessage tone="info">
-              Zurzeit ist kein Lieferfenster verfügbar. Ein Entwurf ist möglich.
-              Bitte den Charity-Admin, neue Termine freizugeben.
+              Zurzeit ist kein Lieferfenster frei. Neue Termine legt der
+              Charity-Admin der Aktion an; sie erscheinen dann hier.{" "}
+              {noWindowHint}
             </StatusMessage>
           )}
           {past.length ? (

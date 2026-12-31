@@ -4,10 +4,10 @@ description: Nachschlagewerk für Aktions-, Akquise-, Bestell-, Rechnungs- und L
 docId: DOC-P017
 audience: [user]
 diataxis: reference
-contentRevision: 8
-reviewedRevision: 8
-verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+contentRevision: 10
+reviewedRevision: 10
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Charity-Aktion
@@ -33,10 +33,15 @@ CRM-Kontakt selbst.
 ## Bestellung
 
 `draft` (**Entwurf**), `review_ready` (**Prüfbereit**), `confirmed`
-(**Bestätigt**), `invoiced` (**Fakturiert**) und `cancelled` (**Storniert**).
+(**Bestätigt**), `invoiced` (**Rechnung gestellt**) und `cancelled` (**Storniert**).
 Quelle ist `acquisition`, `public_form` oder `admin`. Preise, Positionen,
 Rechnungs- und Lieferangaben werden serverseitig geprüft; ein gebuchtes
 Lieferfenster bleibt als Snapshot erhalten.
+
+Fehlt einer Bestellung im Status `review_ready` die Rechnungsadresse oder, bei
+aktiver Lieferplanung, die Lieferadresse oder das Lieferfenster, zeigen Liste,
+Suche und Export **Angaben fehlen** statt **Prüfbereit**. Ihre Rechnung lässt
+sich erst freigeben, wenn die Angaben ergänzt sind.
 
 **Storniert** ist endgültig und nur möglich, solange die Bestellung nicht
 geliefert und zu ihrer Rechnung keine Zahlung erfasst ist. Das Storno speichert

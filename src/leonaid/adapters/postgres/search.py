@@ -51,10 +51,23 @@ SELECT * FROM (
             OR coalesce(commitment.public_reference, '') ILIKE $2 ESCAPE '\'
         ) AS prefix_match,
         commitment.status,
+        -- Same rule as the order list: no invoice can be released yet.
+        commitment.status = 'review_ready' AND (
+            commitment.invoice_recipient_snapshot IS NULL
+            OR (
+                coalesce(delivery.enabled, false)
+                AND (
+                    commitment.delivery_recipient_snapshot IS NULL
+                    OR commitment.delivery_window_id IS NULL
+                )
+            )
+        ) AS incomplete,
         commitment.public_reference AS detail,
         action.name AS action_name
     FROM commitment
     JOIN charity_action AS action ON action.id = commitment.action_id
+    LEFT JOIN action_delivery_configuration AS delivery
+        ON delivery.action_id = commitment.action_id
     WHERE ($3 OR commitment.action_id = ANY($4::uuid[]))
       -- The order list only shows orders with lines; so does search.
       AND EXISTS (
@@ -231,6 +244,7 @@ def _hit(kind: SearchResultType, position: int, row: asyncpg.Record) -> SearchHi
         action_name=(
             str(row["action_name"]) if row["action_name"] is not None else None
         ),
+        incomplete=kind is SearchResultType.ORDER and bool(row["incomplete"]),
         managed=kind is SearchResultType.SPONSOR and bool(row["managed"]),
     )
 

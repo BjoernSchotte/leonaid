@@ -17,7 +17,11 @@ import type {
   InvoiceRecordResponse,
   LeonAidApiClient,
 } from "@leonaid/api-client";
-import { InvoiceAdminPage, resetCommandPaletteState } from "@leonaid/features";
+import {
+  InvoiceAdminPage,
+  resetCommandPaletteState,
+  RoleDashboardPage,
+} from "@leonaid/features";
 import { HotkeyProvider, ToastProvider } from "@leonaid/ui";
 
 import {
@@ -575,6 +579,53 @@ describe("InvoiceAdminPage", () => {
     const pane = await openRow("KT26-0003");
     expect(document.querySelector(".pane-props")).toBeNull();
     expect(pane.getByRole("button", { name: "Zahlung erfassen" })).toBeTruthy();
+    expect(pane.getByRole("link", { name: "Bestellung öffnen" })).toBeTruthy();
+    // Cancelling is final: its own section with its effect, away from the
+    // next step.
+    const cancel = pane.getByTestId("open-cancellation-form");
+    expect(cancel.closest(".next-step")).toBeNull();
+    expect(cancel.closest("section")!.textContent).toContain(
+      "vollständig und endgültig",
+    );
+  });
+
+  it("dates a PDF the same in the document list and in the invoice", async () => {
+    const pdf = documentFor("i-open", "KT26-0003");
+    window.history.replaceState(
+      null,
+      "",
+      `/admin/invoices/documents?action=${actionId}`,
+    );
+    const client = fakeClient(
+      true,
+      [],
+      [
+        {
+          ...pdf,
+          document: {
+            ...pdf.document,
+            availableAt: "2026-06-30T12:00:00Z",
+            createdAt: "2026-12-31T12:00:00Z",
+          },
+        },
+      ],
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <HotkeyProvider>
+            <InvoiceAdminPage
+              client={client as unknown as LeonAidApiClient}
+              identity={identity("charity_admin")}
+            />
+          </HotkeyProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    const table = await screen.findByTestId("documents-table");
+    expect(table.querySelector("time")!.getAttribute("datetime")).toBe(
+      "2026-06-30T12:00:00Z",
+    );
   });
 
   it("gives a global finance manager without memberships an action to book in", async () => {
@@ -718,6 +769,95 @@ describe("InvoiceAdminPage", () => {
           "Idempotency-Key": expect.stringMatching(/^poc095:cancellation:/),
         }),
       }),
+    );
+  });
+
+  it("shows who approved the invoice and what happened to it, newest first", async () => {
+    const paid = settled("i-hist", "KT26-0020", [
+      entry("p-hist", 14_400, "2026-10-04"),
+    ]);
+    await renderPage({
+      items: [
+        {
+          ...paid,
+          approvedByDisplayName: "Frieda Freigabe",
+          deliveries: [
+            {
+              ...sentDelivery("i-hist"),
+              requestedByDisplayName: "Klara Kern",
+            },
+          ],
+        },
+      ],
+      url: `/admin/invoices?action=${actionId}&view=all`,
+    });
+    const pane = await openRow("KT26-0020");
+    expect(pane.getByText(/^Frieda Freigabe, 01\.10\.2026/)).toBeTruthy();
+    const history = within(pane.getByTestId("invoice-history"))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
+    expect(history).toHaveLength(4);
+    expect(history[0]).toMatch(/^Zahlung über 144,00\s€ erfasst/);
+    expect(history[1]).toMatch(/^Rechnung versendet/);
+    expect(history[2]).toMatch(
+      /^Versand der Rechnung an einkauf@example\.org beauftragt.* · Klara Kern$/,
+    );
+    expect(history[3]).toMatch(
+      /^Rechnung freigegeben und ausgestellt.* · Frieda Freigabe$/,
+    );
+  });
+
+  it("keeps a withdrawn refund marker and a manual retry in the history", async () => {
+    const cancelled = cancelledInvoice(
+      "i-refund",
+      "KT26-0021",
+      {
+        receivedMinor: 14_400,
+        refundOpen: true,
+        refundWithdrawals: [
+          {
+            id: "w1",
+            note: null,
+            reason: "Falsche Rechnung",
+            settledAt: "2026-10-08T10:00:00Z",
+            settledByDisplayName: "Finn Finanzen",
+            settledOn: "2026-10-08",
+            withdrawnAt: "2026-10-09T10:00:00Z",
+            withdrawnByDisplayName: "Klara Kern",
+          },
+        ],
+      },
+      [
+        {
+          ...sentDelivery("i-refund"),
+          kind: "invoice_cancellation",
+          lastRetriedAt: "2026-10-10T09:00:00Z",
+          lastRetriedByDisplayName: "Frieda Freigabe",
+          requestedAt: "2026-10-06T12:00:00Z",
+          sentAt: "2026-10-10T09:01:00Z",
+        },
+      ],
+    );
+    await renderPage({
+      items: [cancelled],
+      url: `/admin/invoices?action=${actionId}&view=all`,
+    });
+    const pane = await openRow("KT26-0021");
+    const history = within(pane.getByTestId("invoice-history"))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+    const expected = [
+      /^Stornorechnung versendet/,
+      /^Fehlgeschlagener Versand der Stornorechnung erneut gestartet.* · Frieda Freigabe$/,
+      /^Vermerk der Erstattung vom 08\.10\.2026 zurückgenommen: Falsche Rechnung.* · Klara Kern$/,
+      /^Erstattung vom 08\.10\.2026 vermerkt.* · Finn Finanzen$/,
+      /^Versand der Stornorechnung an .* beauftragt/,
+      /^Rechnung storniert: Doppelt erfasst/,
+      /^Rechnung freigegeben und ausgestellt/,
+    ];
+    expect(history).toHaveLength(expected.length);
+    expected.forEach((pattern, index) =>
+      expect(history[index]).toMatch(pattern),
     );
   });
 
@@ -1337,6 +1477,8 @@ describe("InvoiceAdminPage", () => {
     expect(pane.queryByTestId("open-cancellation-form")).toBeNull();
     expect(pane.queryByTestId("retry-invoice-delivery")).toBeNull();
     expect(pane.getByTestId("preview-document")).toBeTruthy();
+    // The role may not read orders: no link into a refused page.
+    expect(pane.queryByRole("link", { name: "Bestellung öffnen" })).toBeNull();
   });
 
   it("gives a finance reader no cancellation invoice commands", async () => {
@@ -1358,5 +1500,81 @@ describe("InvoiceAdminPage", () => {
     expect(pane.getByTestId("cancellation-refund").textContent).toBe(
       "Erstattung offen",
     );
+  });
+});
+
+describe("overview of a finance role", () => {
+  const figure = (name: string) =>
+    screen.getByRole("link", { name }).closest("section")!.textContent;
+
+  function renderOverview(
+    globalRole: "finance_reader" | "finance_manager",
+    items: readonly InvoiceRecordResponse[] = records,
+  ) {
+    window.history.replaceState(null, "", "/admin/");
+    const client = {
+      ...fakeClient(false, items),
+      getActionDashboard: vi.fn(),
+      getDeliveryConfiguration: vi.fn(async () => ({ enabled: false })),
+      listCommitments: vi.fn(async () => ({
+        items: [
+          { commitment: { invoiceRecipient: {}, status: "review_ready" } },
+          { commitment: { invoiceRecipient: null, status: "review_ready" } },
+        ],
+      })),
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <HotkeyProvider>
+            <RoleDashboardPage
+              client={client as unknown as LeonAidApiClient}
+              identity={
+                {
+                  ...identity("finance_reader"),
+                  actionMemberships: [],
+                  globalRoles: [globalRole],
+                  invoiceActions: [
+                    { actionId, actionName: "Adventskalender 2026" },
+                  ],
+                } as unknown as CurrentIdentityResponse
+              }
+              mode="charity_admin"
+            />
+          </HotkeyProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    return client;
+  }
+
+  it("shows a reader what is open and links only to invoices", async () => {
+    const client = renderOverview("finance_reader");
+    const queue = await screen.findByTestId("finance-queue");
+    const links = within(queue).getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      expect.stringMatching(/^Überfällige Rechnungen144,00.€ offen1$/),
+      "Versand fehlgeschlagenRechnung nicht zugestellt1",
+    ]);
+    expect(links[0]!.getAttribute("href")).toBe(
+      `/admin/invoices?action=${actionId}&view=overdue`,
+    );
+    expect(figure("Offen")).toContain("2 Rechnungen");
+    expect(figure("Bezahlt")).toContain("1");
+    expect(figure("Storniert")).toContain("1");
+    expect(client.getActionDashboard).not.toHaveBeenCalled();
+    expect(client.listCommitments).not.toHaveBeenCalled();
+    expect(screen.queryByText("Noch keine passende Charity-Aktion")).toBeNull();
+  });
+
+  it("names the invoices a finance manager can release now", async () => {
+    renderOverview("finance_manager", []);
+    const queue = await screen.findByTestId("finance-queue");
+    const link = within(queue).getByRole("link");
+    // The order without an invoice address does not count.
+    expect(link.textContent).toBe(
+      "Rechnungen freigebenPrüfbereite Bestellungen1",
+    );
+    expect(link.getAttribute("href")).toBe(`/admin/orders?action=${actionId}`);
   });
 });
