@@ -891,14 +891,25 @@ export function ListView<T>(props: ListViewProps<T>) {
   const setFilters = (filters: readonly ListFilter[]) => update({ filters });
 
   // Without filters the list shows everything: the view that means just that
-  // becomes the active one, not a changed "Eingeladen".
-  const resetFilters = () => {
+  // becomes the active one, not a changed "Eingeladen". Its grouping and sort
+  // come along unless the person chose others.
+  const resetFilters = (patch: Partial<ListState> = {}) => {
     const everything = baseView.filters.length
       ? allViews.find((view) => !view.custom && !view.filters.length)
       : undefined;
     update({
       filters: [],
-      ...(everything ? { viewId: everything.id } : {}),
+      ...(everything
+        ? {
+            groupBy:
+              state.groupBy === baseView.groupBy
+                ? everything.groupBy
+                : state.groupBy,
+            sort: state.sort === baseView.sort ? everything.sort : state.sort,
+            viewId: everything.id,
+          }
+        : {}),
+      ...patch,
     });
   };
 
@@ -1101,7 +1112,7 @@ export function ListView<T>(props: ListViewProps<T>) {
             label: "Filter zurücksetzen",
             group: title,
             icon: FilterX,
-            run: () => setFilters([]),
+            run: () => resetFilters(),
           },
         ]
       : []),
@@ -1257,7 +1268,7 @@ export function ListView<T>(props: ListViewProps<T>) {
             </Button>
           ) : total > 0 ? (
             <Button
-              onClick={() => update({ filters: [], query: "" })}
+              onClick={() => resetFilters({ query: "" })}
               variant="secondary"
             >
               Filter und Suche zurücksetzen
@@ -1447,7 +1458,7 @@ export function ListView<T>(props: ListViewProps<T>) {
           onRemoveFilter={(prop) =>
             setFilters(state.filters.filter((filter) => filter.prop !== prop))
           }
-          onResetFilters={resetFilters}
+          onResetFilters={() => resetFilters()}
           onSortChange={(sort) => update({ sort })}
           propertyById={propertyById}
           query={state.query}

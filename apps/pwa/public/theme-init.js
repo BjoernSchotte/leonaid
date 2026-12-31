@@ -1,7 +1,7 @@
 // Applies the stored colour theme before the first paint. It is a blocking
 // classic script loaded from a file (not inline), so the Content-Security-Policy
 // keeps script-src at 'self' without 'unsafe-inline'.
-(() => {
+try {
   const preference = localStorage.getItem("leonaid.theme") ?? "system";
   const resolved =
     preference === "system"
@@ -11,7 +11,7 @@
       : preference;
   document.documentElement.dataset.theme = resolved;
   document.documentElement.dataset.themePreference = preference;
-})();
+} catch {}
 
 // Says so when the app's own files do not load, instead of a blank page. The
 // app replaces the notice as soon as it starts.

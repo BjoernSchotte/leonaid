@@ -644,11 +644,25 @@ describe("saved views", () => {
     fireEvent.click(screen.getByRole("button", { name: "Zurücksetzen" }));
     expect(rowLinks()).toHaveLength(4);
     expect(
-      screen.getByRole("button", { name: /^Alle/, pressed: true }),
+      screen.getByRole("button", { name: "Alle", pressed: true }),
     ).toBeTruthy();
+    expect(screen.queryByText("(geändert)")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Neu", pressed: false }),
     ).toBeTruthy();
+  });
+
+  it("resetting an empty view leads to the view of everything", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Neu" }));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "zzz" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter und Suche zurücksetzen" }),
+    );
+    expect(rowLinks()).toHaveLength(4);
+    expect(window.location.search).toBe("");
   });
 
   it("saves the current filters under leonaid.views.<id>", async () => {
@@ -769,7 +783,7 @@ describe("palette commands", () => {
 
     runCommand("Filter zurücksetzen");
     expect(rowLinks()).toHaveLength(4);
-    expect(window.location.search).toBe("?view=new&f=none");
+    expect(window.location.search).toBe("");
 
     runCommand("Alle Bestellungen auswählen");
     expect(screen.getByText("4 ausgewählt")).toBeTruthy();
