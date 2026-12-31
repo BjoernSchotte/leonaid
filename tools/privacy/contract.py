@@ -278,10 +278,12 @@ async def seed_inbox_cases(connection: asyncpg.Connection[Any]) -> None:
         INSERT INTO inbox_case (
             id, public_reference, action_id, subject, message, given_name,
             family_name, phone, contact_create_id, consent_text_version,
-            contact_status, twenty_person_id, consent_recorded_at
+            contact_status, twenty_person_id, contact_linked_at,
+            consent_recorded_at
         )
         VALUES ($1, gen_random_uuid(), $2, 'Anruf', $3, 'Mara', 'Muster', $4,
-                gen_random_uuid(), 'inbox-privacy-2026-11', 'linked', $5, now())
+                gen_random_uuid(), 'inbox-privacy-2026-11', 'linked', $5, now(),
+                now())
         """,
         PHONE_INBOX_CASE_ID,
         ACTION_ID,
