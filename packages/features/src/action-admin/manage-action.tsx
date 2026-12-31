@@ -161,7 +161,7 @@ function Overview({ state }: { readonly state: ActionManagementResponse }) {
               ),
             },
             {
-              label: "Öffentliche Adresse",
+              label: "Kurzadresse (Alias)",
               value: state.publicAlias ? (
                 <span className="mono">/{state.publicAlias}</span>
               ) : (

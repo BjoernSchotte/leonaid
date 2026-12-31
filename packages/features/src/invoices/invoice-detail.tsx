@@ -399,7 +399,7 @@ export function InvoiceDetail({
                   },
                 ]
               : []),
-            { label: "Ausgestellt", value: shortDate(invoice.issuedAt, today) },
+            { label: "Ausgestellt", value: formatDate(invoice.issuedAt) },
             {
               label: "Freigegeben",
               value: `${record.approvedByDisplayName ?? "Berechtigte Rolle"}, ${formatDateTime(invoice.issuedAt)}`,

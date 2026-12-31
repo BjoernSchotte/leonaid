@@ -4,10 +4,10 @@ description: Reference for campaign, acquisition, order, invoice, and delivery s
 docId: DOC-P017
 audience: [user]
 diataxis: reference
-contentRevision: 9
-reviewedRevision: 9
-verifiedAgainst: c259ff675db12ce4e327682dcc67bc8bbb782f3f
-reviewer: Björn Schotte
+contentRevision: 10
+reviewedRevision: 10
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Charity campaign
@@ -33,7 +33,7 @@ contact itself.
 ## Order
 
 `draft` (**Entwurf**), `review_ready` (**Prüfbereit**), `confirmed`
-(**Bestätigt**), `invoiced` (**Fakturiert**), and `cancelled` (**Storniert**).
+(**Bestätigt**), `invoiced` (**Rechnung gestellt**, invoice issued), and `cancelled` (**Storniert**).
 The source is `acquisition`, `public_form`, or `admin`. Prices, lines, invoice
 recipient, and delivery details are checked on the server; a booked delivery
 window is retained as a snapshot.

@@ -15,7 +15,7 @@ export const statusLabels: Readonly<Record<OrderStatus, string>> = {
   cancelled: "Storniert",
   confirmed: "Bestätigt",
   draft: "Entwurf",
-  invoiced: "Fakturiert",
+  invoiced: "Rechnung gestellt",
   review_ready: "Prüfbereit",
 };
 

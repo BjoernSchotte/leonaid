@@ -469,7 +469,7 @@ test("list view: keys, URL state, detail pane and bulk bar", async ({
 
   try {
     const rows = page.locator(".row-link");
-    await expect(page.getByText("7 von 24")).toBeVisible();
+    await expect(page.getByText("7 von 24 angezeigt")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Zu prüfen", pressed: true }),
     ).toBeVisible();

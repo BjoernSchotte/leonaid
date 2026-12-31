@@ -594,7 +594,7 @@ function AdminDashboard({
                     `${ADMIN_BASE}invoices?action=${action}`,
                   )}
                 >
-                  Fakturiert
+                  In Rechnung gestellt
                 </a>
               </dt>
               <dd>
