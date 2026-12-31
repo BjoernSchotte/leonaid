@@ -45,7 +45,7 @@ else about the app: no code, no documentation, no expected result.
 ## Subtitles
 
 Your session is filmed. Give every Bash call a `description`: one short
-sentence in the language of your report, first person and in your persona's
+sentence of at most 70 characters (two subtitle lines) in the language of your report, first person and in your persona's
 voice, saying what you do and why, for example "Ich öffne die Bestellungen,
 um die neuesten zu sehen." It becomes the subtitle of the film. No action
 counters, refs or technical terms in it.

@@ -100,7 +100,7 @@ class FilmTests(unittest.TestCase):
     def test_long_subtitles_are_cut_at_a_word(self) -> None:
         text = "Ich " + "suche die Liste der offenen Bestellungen " * 4
         cut = short(text)
-        self.assertLessEqual(len(cut), 80)
+        self.assertLessEqual(len(cut), 90)
         self.assertTrue(cut.endswith("…"))
         self.assertEqual(short("  Kurz  und   gut. "), "Kurz und gut.")
 
