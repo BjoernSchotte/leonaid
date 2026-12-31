@@ -4,10 +4,10 @@ description: Work through your delivery stops in the app, mark deliveries, reord
 docId: DOC-P052
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
-reviewer: Björn Schotte
+contentRevision: 3
+reviewedRevision: 3
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** driver (**Ausfahrer**). The tab **Tour** in the app (menu entry **Meine
@@ -21,7 +21,11 @@ the flag, use **Auslieferung** (see
    address, contact and quantity, without amounts.
 2. The fixed block **Nächster Stopp** (next stop) at the bottom shows the next
    open stop. It has **Zugestellt** (delivered) and **Nicht da** (not at home).
-3. The map shows your stops. An extra link opens the place in OpenStreetMap.
+3. **Karte** (map) at the top shows your stops on a large map. The next stop
+   with its address and **Zugestellt** stays below it. If you close it, the
+   button **Nächster Stopp** brings it back. Folded, it shows only the name,
+   the quantity and **Zugestellt**. In the list, a link at the small map opens
+   the place in OpenStreetMap.
 4. A **Hinweis für den Fahrer** from the customer shows on the next-stop block
    and on the stop row.
 
@@ -45,8 +49,8 @@ device, use one of the other choices.
 ## Reorder
 
 Drag a stop by its handle. LeonAid saves when you drop it and shows
-**Rückgängig** (undo). To return to the planner's order, use **Zurück zur
-Planung** (back to the plan) in the ⋮ menu.
+**Rückgängig** (undo). To return to the planner's order, use **Geplante
+Reihenfolge wiederherstellen** (restore the planned order) in the ⋮ menu.
 
 ## Offline
 

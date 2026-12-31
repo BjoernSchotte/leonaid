@@ -4,10 +4,10 @@ description: Am Liefertag Ausfahrer zuweisen, Lieferungen abhaken, Fenster absch
 docId: DOC-P046
 audience: [user]
 diataxis: how-to
-contentRevision: 3
-reviewedRevision: 3
-verifiedAgainst: 05e19df19f872cc5137477166450e97438ff8348
-reviewer: Björn Schotte
+contentRevision: 4
+reviewedRevision: 4
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der Aktion für die Tafel, Ausfahrer für die eigenen
@@ -19,7 +19,7 @@ aktiv ist (siehe [Lieferfenster pflegen](/de/user/how-to/manage-delivery-windows
 
 1. Öffne im Backoffice **Auslieferung** und wähle oben die Aktion. Die Tafel
    zeigt den Liefertag mit allen Fenstern; mit **Liefertag** wechselst du den
-   Tag.
+   Tag. Frühere Tage tragen den Zusatz **(vergangen)**.
 2. Haben Lieferungen noch keinen Fahrer, bietet der Block **Nächster Schritt**
    **Fahrer zuweisen** an. Wähle einen Ausfahrer für alle Lieferungen ohne
    Fahrer. Einzelne Lieferungen änderst du über das Fahrer-Symbol am
@@ -47,8 +47,10 @@ Bestellung lässt sich nicht stornieren.
 
 ## Fenster abschließen
 
-1. Wähle beim Fenster **Fenster abschließen**. Ist ein vergangenes Fenster
-   vollständig geliefert, bietet **Nächster Schritt** das ebenfalls an.
+1. Wähle beim Fenster **Fenster abschließen**. Für ein vergangenes Fenster
+   bietet **Nächster Schritt** das ebenfalls an und nennt die Lieferungen, die
+   noch offen sind. Einen Fahrer verlangt ein vergangenes Fenster nicht mehr. Fehlt in
+   einem späteren Fenster des Tages noch ein Fahrer, steht das zuerst da.
 2. Der Dialog nennt die Lieferungen, die noch nicht abgehakt sind. Bestätige mit
    **Mit … offenen abschließen** oder **Abschließen**.
 
