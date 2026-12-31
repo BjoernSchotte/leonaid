@@ -379,6 +379,10 @@ async def assert_commitment(
         or str(evidence["evidence_kind"]) != "notice_acknowledgement"
         or str(evidence["legal_basis_status"]) != "confirmed"
         or evidence["granted_at"] is None
+        or evidence["legal_configuration_version_id"]
+        != await connection.fetchval(
+            "SELECT active_version_id FROM legal_configuration_state"
+        )
         or (
             (evidence["twenty_company_id"] is None)
             == (evidence["twenty_person_id"] is None)

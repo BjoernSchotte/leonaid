@@ -709,4 +709,76 @@ if printf '%s\n' "SELECT issuer_logo_sha256 FROM legal_configuration_version LIM
 fi
 compose run --rm --no-deps --entrypoint alembic api upgrade head
 
+echo "poc021-test: 0074 finds the legal basis of old records and keeps withdrawals"
+compose run --rm --no-deps --entrypoint alembic api downgrade 0073_document_logos
+# Three versions with the same text: 9074 was in force, 9075 only approved,
+# 9076 came later. A record from before any activation has no version.
+series_sql <<'SQL'
+INSERT INTO legal_configuration_version (
+    id, version, legal_name, street_line_1, postal_code, city, country_code,
+    tax_identifier, issuer_email, bank_account_holder, iban, tax_treatment,
+    tax_rate_basis_points, tax_note, number_prefix, number_width,
+    payment_terms_days, public_order_legal_basis, public_order_notice_text,
+    consent_text_version, privacy_contact_email, invoice_retention_days,
+    commitment_retention_days, contact_retention_days,
+    consent_evidence_retention_days, audit_retention_days, e_invoice_decision,
+    tax_evidence_id, privacy_evidence_id, created_by_user_id
+)
+SELECT ('97740000-0000-4000-8000-00000000' || version)::uuid, version,
+    'Schema-Nachweis', 'Testweg 74', '86150', 'Augsburg', 'DE',
+    '103/052/00000', 'schema@leonaid.invalid', 'Schema-Nachweis',
+    'DE89370400440532013000', 'tax_exempt', 0,
+    'Steuerbefreit laut Schema-Nachweis.', 'SN', 5, 14,
+    'Vertragserfüllung für den Schema-Nachweis ' || version || '.',
+    'Schema-Nachweis: Datenschutzhinweis für die öffentliche Bestellung.',
+    'schema-v74', 'datenschutz@leonaid.invalid', 3650, 3650, 730, 3650, 3650,
+    'pending', 'STEUER-SCHEMA-074', 'DATENSCHUTZ-SCHEMA-074',
+    '10000000-0000-4000-8000-000000000001'
+FROM generate_series(9074, 9076) AS version;
+INSERT INTO audit_event (
+    id, event_type, entity_type, entity_id, request_id, payload, occurred_at
+)
+VALUES
+    (gen_random_uuid(), 'legal_configuration_activated', 'legal_configuration',
+     '97740000-0000-4000-8000-000000009074', 'schema-0074', '{}', '2020-01-01Z'),
+    (gen_random_uuid(), 'legal_configuration_activated', 'legal_configuration',
+     '97740000-0000-4000-8000-000000009076', 'schema-0074', '{}', '2020-03-01Z');
+INSERT INTO consent_record (
+    id, twenty_company_id, normalized_recipient, purpose, channel,
+    text_version, source, evidence_kind, legal_basis_status, granted_at
+)
+SELECT ('97740000-0000-4000-8000-0000000000' || number)::uuid,
+    gen_random_uuid(), 'schema-0074@leonaid.invalid',
+    'public_order_fulfilment', 'email', 'schema-v74', 'public_order_form',
+    'notice_acknowledgement', 'confirmed', granted_at::timestamptz
+FROM (VALUES
+    ('01', '2019-12-01Z'), ('02', '2020-02-01Z'), ('03', '2020-04-01Z')
+) AS consent(number, granted_at);
+SQL
+compose run --rm --no-deps --entrypoint alembic api upgrade head
+bases=$(printf '%s\n' "SELECT string_agg(coalesce(version.version::text, 'null'), ',' ORDER BY consent.granted_at) FROM consent_record AS consent LEFT JOIN legal_configuration_version AS version ON version.id = consent.legal_configuration_version_id WHERE consent.normalized_recipient = 'schema-0074@leonaid.invalid';" | series_sql)
+if [ "$bases" != "null,9074,9076" ]; then
+  echo "poc021-test: ERROR: 0074 legal basis backfill is wrong: $bases" >&2
+  exit 1
+fi
+printf '%s\n' \
+  "DELETE FROM consent_record WHERE normalized_recipient = 'schema-0074@leonaid.invalid';" \
+  "DELETE FROM audit_event WHERE request_id = 'schema-0074';" \
+  "DELETE FROM legal_configuration_version WHERE version BETWEEN 9074 AND 9076;" \
+  "UPDATE commitment SET photo_consent_at = '2020-01-01Z', photo_consent_text_version = 'photos-1', photo_consent_revoked_at = '2020-02-01Z' WHERE id = '80000000-0000-4000-8000-000000000001';" |
+  series_sql
+if output=$(compose run --rm --no-deps --entrypoint alembic api downgrade 0073_document_logos 2>&1); then
+  echo "poc021-test: ERROR: 0074 went back although a photo consent is withdrawn" >&2
+  exit 1
+fi
+case "$output" in
+  *"0074 downgrade refused"*) ;;
+  *)
+    printf '%s\n' "$output" >&2
+    echo "poc021-test: ERROR: 0074 downgrade failed for another reason" >&2
+    exit 1
+    ;;
+esac
+printf '%s\n' "UPDATE commitment SET photo_consent_at = NULL, photo_consent_text_version = NULL, photo_consent_revoked_at = NULL WHERE id = '80000000-0000-4000-8000-000000000001';" | series_sql
+
 echo "poc021-test: OK: build from empty, upgrade, constraints and data retention proven"

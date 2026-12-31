@@ -90,8 +90,8 @@ class ConsentRecord:
     legal_basis_status: LegalBasisStatus
     granted_at: datetime
     revoked_at: datetime | None
-    # The approved legal basis the notice named when it was acknowledged, and
-    # the version of the legal configuration it comes from. None: none on file.
+    # The legal basis in force when the notice was acknowledged, and the
+    # version of the legal configuration it comes from. None: none on file.
     legal_basis: str | None = None
     legal_configuration_version: int | None = None
 
@@ -173,6 +173,7 @@ class PrivacyOrderDelivery:
     # The buyer's consent to photos at the delivery; it lives on the order.
     photo_consent_at: datetime | None = None
     photo_consent_text_version: str | None = None
+    photo_consent_revoked_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

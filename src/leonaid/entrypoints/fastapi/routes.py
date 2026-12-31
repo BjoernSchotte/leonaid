@@ -3716,6 +3716,29 @@ async def revoke_privacy_consent(
 
 
 @router.post(
+    "/api/v1/admin/privacy/orders/{commitment_id}/photo-consent/revoke",
+    operation_id="revokePrivacyPhotoConsent",
+    status_code=204,
+    response_class=Response,
+    responses=AUTHENTICATED_CONFLICT_ERROR_RESPONSES,
+    tags=["privacy"],
+)
+async def revoke_privacy_photo_consent(
+    commitment_id: UUID,
+    body: RevokePrivacyConsentRequest,
+    request: Request,
+) -> Response:
+    actor = await identity_service(request).authenticate_fresh(session_token(request))
+    await privacy_service(request).revoke_photo_consent(
+        actor,
+        commitment_id=commitment_id,
+        reason=body.reason,
+        request_id=request_id(request),
+    )
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@router.post(
     "/api/v1/admin/privacy/erasures",
     operation_id="erasePrivacySubject",
     response_model=PrivacyErasureResponse,

@@ -35,6 +35,11 @@ import {
   actionErrorMessage,
   type ActionErrorMessage,
 } from "../action-admin/errors";
+import { assignmentStatusLabels } from "../acquisition/assignment-detail";
+import { outcomeLabels } from "../acquisition/contact-sheet";
+import { statusLabels as orderStatusLabels } from "../commitments/order-format";
+import { donationStatusLabels } from "../donations/donation-model";
+import { caseStatusLabels } from "../inbox/inbox-model";
 import { formatDateTime } from "../shared/dates";
 
 export interface PrivacyAdminPageProps {
@@ -64,6 +69,73 @@ const channelLabels = {
   phone: "Telefon",
   postal: "Post",
 } as const;
+
+type Reference = PrivacySubjectReportResponse["references"][number];
+
+const referenceStatusLabels: Readonly<
+  Record<Reference["referenceType"], Readonly<Record<string, string>>>
+> = {
+  activity: outcomeLabels,
+  assignment: assignmentStatusLabels,
+  commitment: orderStatusLabels,
+  document: {
+    available: "Verfügbar",
+    deleted: "Gelöscht",
+    pending: "In Erstellung",
+  },
+  donation: donationStatusLabels,
+  inbox_case: caseStatusLabels,
+  invoice: {
+    cancelled: "Storniert",
+    draft: "Entwurf",
+    issued: "Ausgestellt",
+    paid: "Bezahlt",
+    sent: "Versendet",
+  },
+};
+
+/** What a person can withdraw, and what each withdrawal ends. */
+type Withdrawal =
+  | { readonly kind: "consent"; readonly consent: PrivacyConsentResponse }
+  | { readonly kind: "photos"; readonly commitmentId: string };
+
+function withdrawalText(target: Withdrawal | null) {
+  if (target?.kind === "photos")
+    return {
+      action: "Einwilligung widerrufen",
+      confirm: "Jetzt widerrufen",
+      consequence:
+        "Fotos dieser Lieferung dürfen nicht mehr veröffentlicht werden. Bestellung und Fahrertour zeigen keine Erlaubnis mehr. Schon veröffentlichte Fotos nehmen Sie selbst zurück.",
+      done: "Einwilligung zu Fotos widerrufen.",
+      title: "Einwilligung zu Fotos widerrufen?",
+    };
+  if (target?.consent.purpose === "club_newsletter")
+    return {
+      action: "Einwilligung widerrufen",
+      confirm: "Jetzt widerrufen",
+      consequence:
+        "Diese Adresse bekommt keinen Newsletter mehr. Kontakt zur Akquise bleibt erlaubt. Der Nachweis bleibt mit dem Zeitpunkt des Widerrufs erhalten.",
+      done: "Einwilligung zum Newsletter widerrufen.",
+      title: "Newsletter-Einwilligung widerrufen?",
+    };
+  if (target?.consent.purpose === "inbox_case_handling")
+    return {
+      action: "Einwilligung widerrufen",
+      confirm: "Jetzt widerrufen",
+      consequence:
+        "Der Widerruf wird am Nachweis festgehalten. Die Anfrage selbst bleibt im Eingang, bis die Daten der Person anonymisiert werden.",
+      done: "Einwilligung zur Anfrage widerrufen.",
+      title: "Einwilligung zur Anfrage widerrufen?",
+    };
+  return {
+    action: "Kontakt sperren",
+    confirm: "Kontakt jetzt sperren",
+    consequence:
+      "Akquise und Marketing per E-Mail werden gesperrt, eine Einwilligung zum Newsletter endet. Der Nachweis bleibt mit dem Sperrzeitpunkt nachvollziehbar.",
+    done: "Kontakt gesperrt. Keine Akquise und kein Marketing mehr an diese Adresse.",
+    title: "Folgekontakt sperren?",
+  };
+}
 
 /** The legal basis of one record, or plainly that none is on file. */
 function legalBasis(consent: PrivacyConsentResponse): string {
@@ -109,8 +181,7 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
     null,
   );
   const [error, setError] = useState<ActionErrorMessage>();
-  const [revokeTarget, setRevokeTarget] =
-    useState<PrivacyConsentResponse | null>(null);
+  const [revokeTarget, setRevokeTarget] = useState<Withdrawal | null>(null);
   const [eraseOpen, setEraseOpen] = useState(false);
   const [erasureConfirmation, setErasureConfirmation] = useState("");
   const [erasureResult, setErasureResult] =
@@ -154,17 +225,15 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
     onError: failed,
   });
   const revoke = useMutation({
-    mutationFn: (consent: PrivacyConsentResponse) =>
-      client.revokePrivacyConsent(consent.id, {
-        reason: "Kontaktwunsch der betroffenen Person",
-      }),
-    onSuccess: async () => {
+    mutationFn: async (target: Withdrawal) => {
+      const body = { reason: "Kontaktwunsch der betroffenen Person" };
+      if (target.kind === "photos")
+        await client.revokePrivacyPhotoConsent(target.commitmentId, body);
+      else await client.revokePrivacyConsent(target.consent.id, body);
+    },
+    onSuccess: async (_result, target) => {
       setRevokeTarget(null);
-      toast?.show({
-        title:
-          "Kontakt gesperrt. Keine Akquise und kein Marketing mehr an diese Adresse.",
-        tone: "success",
-      });
+      toast?.show({ title: withdrawalText(target).done, tone: "success" });
       if (report) await reloadSubject(report.subjectEmail);
     },
     onError: (cause) => {
@@ -215,6 +284,11 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
     revoke.isPending ||
     erase.isPending;
 
+  const photoConsents =
+    report?.orderDeliveries.filter((order) => order.photoConsentAt) ?? [];
+  const evidenceCount = (report?.consents.length ?? 0) + photoConsents.length;
+  const withdrawal = withdrawalText(revokeTarget);
+
   return (
     <div className="privacy">
       <form className="privacy-search" noValidate onSubmit={submit}>
@@ -259,6 +333,10 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
             und {erasureResult.retainedDocumentIds.length} Dokument(e) gemäß
             freigegebener Frist von {erasureResult.retention.invoiceDays} Tagen
             unverändert erhalten.
+          </p>
+          <p>
+            Noch offen: Die Person im CRM (Twenty) löscht ein System-Admin von
+            Hand.
           </p>
         </StatusMessage>
       ) : null}
@@ -315,14 +393,17 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                   <span className="stamp tone-neutral">Anonymisiert</span>
                 ) : (
                   <Badge tone="info">
-                    {report.consents.length}{" "}
-                    {report.consents.length === 1 ? "Nachweis" : "Nachweise"}
+                    {evidenceCount}{" "}
+                    {evidenceCount === 1 ? "Nachweis" : "Nachweise"}
                   </Badge>
                 )}
               </header>
               <ul className="svc-list" aria-label="Nachweise und Sperren">
                 {report.consents.map((consent) => {
                   const active = consent.revokedAt === null;
+                  const target = { consent, kind: "consent" } as const;
+                  const blocks =
+                    withdrawalText(target).action === "Kontakt sperren";
                   return (
                     <li
                       className="svc-row"
@@ -340,14 +421,16 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                         {active ? (
                           <Button
                             disabled={busy}
-                            onClick={() => setRevokeTarget(consent)}
+                            onClick={() => setRevokeTarget(target)}
                             size="sm"
                             variant="secondary"
                           >
-                            Kontakt sperren
+                            {withdrawalText(target).action}
                           </Button>
                         ) : (
-                          <Badge tone="warn">Gesperrt</Badge>
+                          <Badge tone="warn">
+                            {blocks ? "Gesperrt" : "Widerrufen"}
+                          </Badge>
                         )}
                       </span>
                       <span className="svc-detail small muted">
@@ -356,7 +439,7 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                         {consent.source} · erfasst{" "}
                         {formatDateTime(consent.grantedAt)}
                         {consent.revokedAt
-                          ? ` · gesperrt ${formatDateTime(consent.revokedAt)}`
+                          ? ` · ${blocks ? "gesperrt" : "widerrufen"} ${formatDateTime(consent.revokedAt)}`
                           : ""}
                       </span>
                       <span
@@ -368,36 +451,61 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                     </li>
                   );
                 })}
-                {report.orderDeliveries
-                  .filter((order) => order.photoConsentAt)
-                  .map((order) => (
-                    <li
-                      className="svc-row"
-                      key={`photos-${order.commitmentId}`}
-                    >
-                      <Icon icon={Info} size={16} />
-                      <span className="svc-name">
-                        Einwilligung · Fotos bei der Lieferung
-                      </span>
-                      <span className="svc-detail small muted">
-                        Textversion{" "}
-                        <span className="mono">
-                          {order.photoConsentTextVersion}
-                        </span>{" "}
-                        · erfasst {formatDateTime(order.photoConsentAt!)}
-                      </span>
-                      <span className="svc-detail small muted">
-                        Rechtsgrundlage: Einwilligung der Person
-                      </span>
-                    </li>
-                  ))}
+                {photoConsents.map((order) => (
+                  <li className="svc-row" key={`photos-${order.commitmentId}`}>
+                    <Icon
+                      icon={order.photoConsentRevokedAt ? ShieldAlert : Info}
+                      size={16}
+                    />
+                    <span className="svc-name">
+                      Einwilligung · Fotos bei der Lieferung
+                    </span>
+                    <span className="svc-state">
+                      {order.photoConsentRevokedAt ? (
+                        <Badge tone="warn">Widerrufen</Badge>
+                      ) : (
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            setRevokeTarget({
+                              commitmentId: order.commitmentId,
+                              kind: "photos",
+                            })
+                          }
+                          size="sm"
+                          variant="secondary"
+                        >
+                          Einwilligung widerrufen
+                        </Button>
+                      )}
+                    </span>
+                    <span className="svc-detail small muted">
+                      Textversion{" "}
+                      <span className="mono">
+                        {order.photoConsentTextVersion}
+                      </span>{" "}
+                      · erfasst {formatDateTime(order.photoConsentAt!)}
+                      {order.photoConsentRevokedAt
+                        ? ` · widerrufen ${formatDateTime(order.photoConsentRevokedAt)}`
+                        : ""}
+                    </span>
+                    <span className="svc-detail small muted">
+                      Rechtsgrundlage: Einwilligung der Person
+                    </span>
+                  </li>
+                ))}
               </ul>
               <div className="panel-pad stack">
-                {report.consents.some((item) => item.revokedAt === null) ? (
+                {report.consents.some(
+                  (consent) =>
+                    consent.revokedAt === null &&
+                    withdrawalText({ consent, kind: "consent" }).action ===
+                      "Kontakt sperren",
+                ) ? (
                   <p className="small muted">
                     <strong>Kontakt sperren:</strong> Akquise und Marketing per
-                    E-Mail enden. Der Nachweis bleibt erhalten, Bestellungen und
-                    Rechnungen ändern sich nicht.
+                    E-Mail enden, der Newsletter auch. Der Nachweis bleibt
+                    erhalten, Bestellungen und Rechnungen ändern sich nicht.
                   </p>
                 ) : null}
                 {report.suppressions.length ? (
@@ -413,7 +521,12 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                         .join(" · ")}
                     </span>
                   </div>
-                ) : null}
+                ) : (
+                  <p className="small muted">
+                    <strong>Keine Kontaktsperre:</strong> Akquise und Marketing
+                    sind für diese Adresse nicht gesperrt.
+                  </p>
+                )}
                 <DetailProps
                   items={report.references.map((item) => ({
                     label: referenceLabels[item.referenceType],
@@ -421,7 +534,14 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                       <span>
                         <span className="mono">{item.label}</span>
                         {item.status ? (
-                          <span className="subtle"> ({item.status})</span>
+                          <span className="subtle">
+                            {" "}
+                            (
+                            {referenceStatusLabels[item.referenceType][
+                              item.status
+                            ] ?? item.status}
+                            )
+                          </span>
                         ) : null}
                       </span>
                     ),
@@ -535,15 +655,15 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
       )}
 
       <ConfirmDialog
-        confirmLabel="Kontakt jetzt sperren"
-        description="Akquise und Marketing per E-Mail werden gesperrt. Der Nachweis bleibt mit dem Sperrzeitpunkt nachvollziehbar."
+        confirmLabel={withdrawal.confirm}
+        description={withdrawal.consequence}
         onConfirm={() => revokeTarget && revoke.mutate(revokeTarget)}
         onOpenChange={(open) =>
           !open && !revoke.isPending && setRevokeTarget(null)
         }
         open={revokeTarget !== null}
         pending={revoke.isPending}
-        title="Folgekontakt sperren?"
+        title={withdrawal.title}
         tone="danger"
       />
       <Modal

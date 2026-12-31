@@ -164,6 +164,7 @@ function fakeClient() {
     lookupPrivacySubject: vi.fn(async () => report),
     exportPrivacySubject: vi.fn(),
     revokePrivacyConsent: vi.fn(),
+    revokePrivacyPhotoConsent: vi.fn(async () => undefined),
     erasePrivacySubject: vi.fn(async () => ({
       anonymizedCommitments: 1,
       caseId: "case-1",
@@ -584,6 +585,43 @@ describe("SystemPage", () => {
     ]);
     expect(screen.getByText(/Newsletter des Clubs/)).toBeTruthy();
     expect(screen.getByText(/Fotos bei der Lieferung/)).toBeTruthy();
+    expect(screen.getByText("5 Nachweise")).toBeTruthy();
+    expect(screen.getByText("Keine Kontaktsperre:")).toBeTruthy();
+
+    // The newsletter and the photos end on their own, not all contact.
+    const row = (text: RegExp) => screen.getByText(text).closest("li")!;
+    fireEvent.click(
+      within(row(/Newsletter des Clubs/)).getByRole("button", {
+        name: "Einwilligung widerrufen",
+      }),
+    );
+    const newsletter = await screen.findByRole("alertdialog", {
+      name: "Newsletter-Einwilligung widerrufen?",
+    });
+    expect(newsletter.textContent).toContain(
+      "Kontakt zur Akquise bleibt erlaubt",
+    );
+    fireEvent.click(
+      within(newsletter).getByRole("button", { name: "Abbrechen" }),
+    );
+    fireEvent.click(
+      within(row(/Fotos bei der Lieferung/)).getByRole("button", {
+        name: "Einwilligung widerrufen",
+      }),
+    );
+    fireEvent.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Einwilligung zu Fotos widerrufen?",
+        }),
+      ).getByRole("button", { name: "Jetzt widerrufen" }),
+    );
+    await waitFor(() =>
+      expect(client.revokePrivacyPhotoConsent).toHaveBeenCalledWith("order-1", {
+        reason: "Kontaktwunsch der betroffenen Person",
+      }),
+    );
+    expect(client.revokePrivacyConsent).not.toHaveBeenCalled();
   });
 
   it("revokes a consent only after the confirmation", async () => {

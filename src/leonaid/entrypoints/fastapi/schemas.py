@@ -412,7 +412,7 @@ class PrivacyConsentResponse(TransportModel):
     legal_basis: str | None = Field(
         default=None,
         description=(
-            "The approved legal basis the acknowledged notice named; null: none "
+            "The legal basis in force for the acknowledged notice; null: none "
             "on file. An explicit consent is its own basis."
         ),
     )
@@ -472,6 +472,9 @@ class PrivacyOrderDeliveryResponse(TransportModel):
         default=None, description="Consent to photos at the delivery; null: none."
     )
     photo_consent_text_version: str | None = None
+    photo_consent_revoked_at: datetime | None = Field(
+        default=None, description="When that consent was withdrawn; null: it holds."
+    )
 
 
 class PrivacySubjectReportResponse(TransportModel):
