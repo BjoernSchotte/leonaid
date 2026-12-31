@@ -3,7 +3,7 @@
 
     sign_in.py start --url https://host:28081 [--public-url URL]
                      [--ca-file CRT] [ID ...]
-    sign_in.py stop
+    sign_in.py stop [--collect REPORT_DIR]
 
 `start` gives every selected persona its own playwright-cli session
 (`persona-<id>`, an isolated browser profile) that requests only the
@@ -14,7 +14,10 @@ Mailpit at /mail/, completion through the API, and the session cookie handed
 to its browser. The persona agent never sees a code or a cookie. The run
 state for the hooks goes to .local/persona-panel/sessions.json.
 
-`stop` closes and deletes those sessions and the state.
+Every session is filmed at its persona's viewport. `stop --collect DIR` saves
+each persona's video (<ID>.webm) and a final screenshot (<ID>-final.png) to
+DIR, the run's report folder; `stop` alone discards them. Either way it closes
+and deletes the sessions and the state.
 
 Only for a local or LAN dev instance: every host must resolve to a loopback,
 private or Tailscale address, and the instance must serve Mailpit at /mail/.
@@ -50,6 +53,7 @@ from tools.persona_panel.sheets import Sheet, SheetError, load, select
 
 ROOT = Path(__file__).resolve().parents[2]
 STATE = ROOT / ".local" / "persona-panel" / "sessions.json"
+RECORDINGS = STATE.parent / "recordings"
 SESSION_COOKIE = "__Host-leonaid_session"
 LOGIN_SUBJECT = "LeonAid-Login"
 CODE = re.compile(r"\bCode ([0-9]{6})\b")
@@ -264,9 +268,18 @@ def browser(
     *args: str,
     allowed_origin: str | None = None,
     pin: str | None = None,
+    viewport: tuple[int, int] | None = None,
 ) -> str:
     """Run one playwright-cli command in a persona session."""
     env = dict(os.environ)
+    if viewport is not None:
+        # Read when the session's browser starts: the whole session is filmed
+        # at the persona's viewport; the video is written when it ends.
+        recordings = RECORDINGS / session
+        shutil.rmtree(recordings, ignore_errors=True)
+        recordings.mkdir(parents=True)
+        env["PLAYWRIGHT_MCP_OUTPUT_DIR"] = str(recordings)
+        env["PLAYWRIGHT_MCP_SAVE_VIDEO"] = f"{viewport[0]}x{viewport[1]}"
     if allowed_origin is not None:
         # Read when the session's browser starts; it then aborts requests to
         # other origins. Redirects are not covered: the merge step flags any
@@ -320,7 +333,14 @@ def prepare(
     sheet: Sheet, origin: str, instance: Instance | None, pin: str | None
 ) -> None:
     discard_session(sheet.session)
-    browser(sheet.session, "open", origin + "/", allowed_origin=origin, pin=pin)
+    browser(
+        sheet.session,
+        "open",
+        origin + "/",
+        allowed_origin=origin,
+        pin=pin,
+        viewport=sheet.viewport,
+    )
     browser(sheet.session, "resize", *map(str, sheet.viewport))
     if sheet.account is None or instance is None:
         return
@@ -410,15 +430,48 @@ def start(
     return 0
 
 
-def stop() -> int:
+def collect(sheet_id: str, session: str, out: Path) -> list[str]:
+    """Final screenshot and session video of one persona, saved under `out`.
+
+    Call before the session stops; the video is written when it stops.
+    """
+    final = out / f"{sheet_id}-final.png"
+    saved = []
+    try:
+        browser(
+            session,
+            "run-code",
+            f"async page => {{ await page.screenshot({{ path: {json.dumps(str(final))} }}); }}",
+        )
+        saved.append(final.name)
+    except Failure as error:
+        print(f"{sheet_id}: no final screenshot: {error}", file=sys.stderr)
+    return saved
+
+
+def stop(out: Path | None = None) -> int:
     if not STATE.exists():
         print("no persona sessions are open")
         return 0
     state = json.loads(STATE.read_text(encoding="utf-8"))
-    for persona in state.get("personas", {}).values():
+    personas = state.get("personas", {})
+    if out is not None:
+        out.mkdir(parents=True, exist_ok=True)
+    saved: dict[str, list[str]] = {}
+    for sheet_id, persona in personas.items():
+        if out is not None:
+            saved[sheet_id] = collect(sheet_id, persona["session"], out)
         discard_session(persona["session"])
+        videos = sorted((RECORDINGS / persona["session"]).glob("videos/*.webm"))
+        if out is not None and videos:
+            target = out / f"{sheet_id}.webm"
+            shutil.move(videos[-1], target)
+            saved[sheet_id].append(target.name)
     STATE.unlink()
-    print(f"closed {len(state.get('personas', {}))} persona sessions")
+    shutil.rmtree(RECORDINGS, ignore_errors=True)
+    print(f"closed {len(personas)} persona sessions")
+    for sheet_id, names in saved.items():
+        print(f"{sheet_id}: {', '.join(names) or 'no recording'}")
     return 0
 
 
@@ -430,11 +483,16 @@ def main(argv: list[str]) -> int:
     start_parser.add_argument("--public-url")
     start_parser.add_argument("--ca-file", type=Path)
     start_parser.add_argument("ids", nargs="*")
-    commands.add_parser("stop")
+    stop_parser = commands.add_parser("stop")
+    stop_parser.add_argument(
+        "--collect",
+        type=Path,
+        help="report folder for each persona's video and final screenshot",
+    )
     options = parser.parse_args(argv)
     try:
         if options.command == "stop":
-            return stop()
+            return stop(options.collect)
         return start(options.url, options.public_url, options.ids, options.ca_file)
     except (Failure, SheetError) as error:
         print(f"persona-panel: {error}", file=sys.stderr)

@@ -95,8 +95,10 @@ command and nothing else.
    per persona, `out`, `maxActions` (40), `parallel` (3), `personaModel`
    (`haiku`), `personaEffort` (`medium`) and `language` (`German`).
 
-5. After the run, close the sessions:
-   `python3 tools/persona_panel/sign_in.py stop`.
+5. After the run, close the sessions and keep the recordings: every
+   session is filmed, and `python3 tools/persona_panel/sign_in.py stop
+--collect <report folder>` saves each persona's video (`<ID>.webm`) and
+   final screenshot (`<ID>-final.png`) next to its report.
 
 ## Headless run
 
@@ -112,7 +114,8 @@ LEONAID_PERSONA_PANEL_APPROVED=1 claude -p --model <model> --effort medium \
 
 ## Report back
 
-Give the merge step's summary, the report folder (under the git-ignored
+Give the merge step's summary, the report folder with its videos and
+final screenshots (under the git-ignored
 `.local/persona-runs/`), any persona that returned nothing, any agent the
 synthesis flags for leaving the app or going over the action limit, and the
 `persona-test-…` records the personas created. Say that the results are
