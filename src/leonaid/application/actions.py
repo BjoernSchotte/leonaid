@@ -32,6 +32,7 @@ from leonaid.domain.actions import (
     Beneficiary,
     CharityAction,
     CharityActionStatus,
+    FINISHED_ACTION_STATUSES,
     PublicationWindow,
     PublicActionAlias,
 )
@@ -761,6 +762,16 @@ class CharityActionService:
                 "Diese öffentliche Aktionsseite wurde nicht gefunden.",
             )
         action, configuration = snapshot
+        now = datetime.now(timezone.utc)
+        # Only an edition that is public now or has been public shows here:
+        # a draft or scheduled action has no public page under any path.
+        if action.status not in FINISHED_ACTION_STATUSES and not (
+            action.is_published_at(now)
+        ):
+            raise ResourceNotFound(
+                "public_action_not_found",
+                "Diese öffentliche Aktionsseite wurde nicht gefunden.",
+            )
         path = f"/archive/{action.archive_slug}"
         return PublicActionRoute(
             route_kind=PublicActionRouteKind.ARCHIVE,
@@ -772,7 +783,7 @@ class CharityActionService:
             action=action,
             offerings=self._public_offerings(
                 configuration,
-                evaluated_at=datetime.now(timezone.utc),
+                evaluated_at=now,
                 require_current_availability=False,
             ),
         )

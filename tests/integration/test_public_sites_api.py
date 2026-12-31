@@ -146,6 +146,7 @@ async def main() -> None:
         await action("2026", "active", now - day, now + 30 * day)
         await action("2027", "scheduled", now + 300 * day, now + 330 * day)
         await action("solo", "active", now - day, now + 30 * day)
+        await action("draft", "draft", now - day, now + 30 * day)
         lionsopen = await host("lionsopen", "active")
         await host("www", "active", redirect=lionsopen)
         pending = await host("pending", "pending")
@@ -227,6 +228,13 @@ async def main() -> None:
                     await client.get(f"/api/v1/public/actions/archive/{slug('solo')}")
                 ).json()
                 assert solo.get("campaignHostUrl", "missing") is None, solo
+                # An edition that was never published has no public page,
+                # not even under its archive slug.
+                for unpublished in ("draft", "2027"):
+                    hidden = await client.get(
+                        f"/api/v1/public/actions/archive/{slug(unpublished)}"
+                    )
+                    assert hidden.status_code == 404, (unpublished, hidden.text)
                 listed = {
                     item["archiveSlug"]: item
                     for item in (await client.get("/api/v1/public/campaigns")).json()[

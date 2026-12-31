@@ -54,6 +54,7 @@ class InvoiceRecord:
     payments: tuple[PaymentRecord, ...] = ()
     # Deliveries of the cancellation invoice.
     cancellation_deliveries: tuple[InvoiceDelivery, ...] = ()
+    approved_by_display_name: str | None = None
 
     @property
     def balance(self) -> InvoiceBalance:
