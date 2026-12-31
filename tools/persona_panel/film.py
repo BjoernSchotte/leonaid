@@ -51,6 +51,64 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def reduce_trace(trace: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Only what a film needs; nothing else of the raw trace is kept.
+
+    The raw trace holds every call's parameters, among them the session
+    cookie of the sign-in handoff and every typed text. The reduced trace keeps
+    the clocks, the filmed actions' times, click points, keys, navigation
+    addresses and the length of typed text.
+    """
+    filmed = CLICKS | KEYS | TYPES | NAVIGATIONS | SCROLLS
+    kept: set[str] = set()
+    reduced: list[dict[str, Any]] = []
+    for entry in trace:
+        kind = entry.get("type")
+        if kind == "context-options":
+            reduced.append(
+                {
+                    "type": kind,
+                    "wallTime": entry["wallTime"],
+                    "monotonicTime": entry["monotonicTime"],
+                }
+            )
+        elif kind == "before" and entry.get("method") in filmed:
+            params = entry.get("params") or {}
+            method = str(entry["method"])
+            safe: dict[str, Any] = {}
+            if method in KEYS and "key" in params:
+                safe["key"] = str(params["key"])
+            if method in TYPES:
+                safe["chars"] = len(str(params.get("value", params.get("text", ""))))
+            if method in NAVIGATIONS and "url" in params:
+                safe["url"] = str(params["url"])
+            kept.add(str(entry["callId"]))
+            reduced.append(
+                {
+                    "type": kind,
+                    "callId": entry["callId"],
+                    "method": method,
+                    "startTime": entry["startTime"],
+                    "params": safe,
+                }
+            )
+        elif kind == "input" and str(entry.get("callId")) in kept:
+            if isinstance(entry.get("point"), dict):
+                point = entry["point"]
+                reduced.append(
+                    {
+                        "type": kind,
+                        "callId": entry["callId"],
+                        "point": {"x": point["x"], "y": point["y"]},
+                    }
+                )
+        elif kind == "after" and str(entry.get("callId")) in kept:
+            reduced.append(
+                {"type": kind, "callId": entry["callId"], "endTime": entry["endTime"]}
+            )
+    return reduced
+
+
 def trace_events(
     trace: list[dict[str, Any]],
 ) -> tuple[float, float, list[dict[str, Any]]]:
@@ -91,7 +149,10 @@ def trace_events(
             event["key"] = str(params.get("key", ""))
         elif method in TYPES:
             event["kind"] = "type"
-            event["chars"] = len(str(params.get("value", params.get("text", ""))))
+            event["chars"] = int(
+                params.get("chars")
+                or len(str(params.get("value", params.get("text", ""))))
+            )
         elif method in NAVIGATIONS:
             event["kind"] = "navigate"
             if params.get("url"):

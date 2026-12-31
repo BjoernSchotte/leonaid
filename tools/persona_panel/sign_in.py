@@ -51,6 +51,7 @@ import urllib.parse
 import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.persona_panel.film import reduce_trace
 from tools.persona_panel.sheets import Sheet, SheetError, load, select
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -451,10 +452,25 @@ def collect(sheet_id: str, session: str, out: Path) -> list[str]:
             "run-code",
             f"async page => {{ await page.screenshot({{ path: {json.dumps(str(final))} }}); }}",
         )
+        final.chmod(0o600)
         saved.append(final.name)
     except Failure as error:
         print(f"{sheet_id}: no final screenshot: {error}", file=sys.stderr)
     return saved
+
+
+def sign_out(sheet_id: str, session: str) -> None:
+    """End the persona's server session from its page, before the browser goes."""
+    try:
+        browser(
+            session,
+            "run-code",
+            "async page => page.evaluate(async () => (await fetch("
+            "'/api/v1/auth/logout', {method: 'POST', credentials: 'same-origin'}"
+            ")).status)",
+        )
+    except Failure as error:
+        print(f"{sheet_id}: sign-out failed: {error}", file=sys.stderr)
 
 
 def stop(out: Path | None = None) -> int:
@@ -464,24 +480,42 @@ def stop(out: Path | None = None) -> int:
     state = json.loads(STATE.read_text(encoding="utf-8"))
     personas = state.get("personas", {})
     if out is not None:
-        out.mkdir(parents=True, exist_ok=True)
+        out.mkdir(mode=0o700, parents=True, exist_ok=True)
     saved: dict[str, list[str]] = {}
     for sheet_id, persona in personas.items():
         if out is not None:
             saved[sheet_id] = collect(sheet_id, persona["session"], out)
+        if persona.get("signedIn"):
+            sign_out(sheet_id, persona["session"])
         discard_session(persona["session"])
         recordings = RECORDINGS / persona["session"]
         videos = sorted(recordings.glob("videos/*.webm"))
         traces = sorted(recordings.glob("traces/*.trace"))
         actions = ACTIONS / f"{persona['session']}.jsonl"
         if out is not None:
+            if traces:
+                # Never the raw trace: it holds the session cookie of the
+                # sign-in handoff and every typed text.
+                reduced = reduce_trace(
+                    [
+                        json.loads(line)
+                        for line in traces[-1].read_text("utf-8").splitlines()
+                        if line.strip()
+                    ]
+                )
+                target = out / f"{sheet_id}-trace.jsonl"
+                target.write_text(
+                    "".join(json.dumps(e) + "\n" for e in reduced), encoding="utf-8"
+                )
+                target.chmod(0o600)
+                saved[sheet_id].append(target.name)
             for found, name in (
                 (videos, f"{sheet_id}.webm"),
-                (traces, f"{sheet_id}-trace.jsonl"),
                 ([actions] if actions.exists() else [], f"{sheet_id}-actions.jsonl"),
             ):
                 if found:
                     shutil.move(found[-1], out / name)
+                    (out / name).chmod(0o600)
                     saved[sheet_id].append(name)
         actions.unlink(missing_ok=True)
     STATE.unlink()

@@ -13,6 +13,7 @@ from tools.persona_panel.film import (  # noqa: E402
     FilmError,
     attach_captions,
     compose,
+    reduce_trace,
     trace_events,
 )
 from tools.persona_panel.sheets import parse  # noqa: E402
@@ -106,6 +107,20 @@ class FilmTests(unittest.TestCase):
         self.assertEqual(result["video"], "ABC.webm")
         self.assertEqual(result["viewport"], {"width": 375, "height": 812})
         self.assertEqual(len(result["events"]), 4)
+
+    def test_reduced_trace_keeps_no_secret(self) -> None:
+        raw = [
+            *TRACE,
+            {"type": "before", "callId": "c9", "method": "addCookies", "startTime": 700.0,
+             "params": {"cookies": [{"name": "__Host-leonaid_session", "value": "SECRET"}]}},
+            {"type": "frame-snapshot", "snapshot": {"html": "Ada Beispiel"}},
+        ]  # fmt: skip
+        reduced = reduce_trace(raw)
+        text = json.dumps(reduced)
+        self.assertNotIn("SECRET", text)
+        self.assertNotIn("Ada Beispiel", text)
+        self.assertNotIn("aria-ref", text)
+        self.assertEqual(trace_events(reduced)[2], trace_events(TRACE)[2])
 
 
 if __name__ == "__main__":
