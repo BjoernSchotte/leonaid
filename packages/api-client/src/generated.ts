@@ -300,15 +300,15 @@ export type PlannedTask = { readonly actionTitle: string | null; readonly assign
 export type PlatformInformationResponse = { readonly apiVersion: string; readonly release: string; readonly service: string; };
 export type PlatformStatusResponse = { readonly service: string; readonly status: "live"; };
 export type PreferredSurfaceRequest = { readonly surface: "web" | "pwa" | null; };
-export type PrivacyConsentResponse = { readonly actionId: string | null; readonly channel: "email" | "phone" | "postal"; readonly commitmentId: string | null; readonly evidenceKind: "notice_acknowledgement" | "explicit_consent"; readonly grantedAt: string; readonly id: string; readonly legalBasisStatus: "legal_review_pending" | "confirmed"; readonly purpose: "public_order_fulfilment" | "acquisition" | "marketing"; readonly revokedAt: string | null; readonly source: string; readonly textVersion: string; };
+export type PrivacyConsentResponse = { readonly actionId: string | null; readonly channel: "email" | "phone" | "postal"; readonly commitmentId: string | null; readonly evidenceKind: "notice_acknowledgement" | "explicit_consent"; readonly grantedAt: string; readonly id: string; readonly legalBasis?: string | null; readonly legalBasisStatus: "legal_review_pending" | "confirmed"; readonly legalConfigurationVersion?: number | null; readonly purpose: "public_order_fulfilment" | "acquisition" | "marketing" | "club_newsletter" | "inbox_case_handling"; readonly revokedAt: string | null; readonly source: string; readonly textVersion: string; };
 export type PrivacyErasureRequest = { readonly confirmation: string; readonly email: string; };
 export type PrivacyErasureResponse = { readonly anonymizedCommitments: number; readonly caseId: string; readonly clearedActivityNotes: number; readonly clearedReminders: number; readonly completedAt: string; readonly openDecisions: Array<string>; readonly retainedDocumentIds: Array<string>; readonly retainedInvoiceIds: Array<string>; readonly retention: PrivacyRetentionResponse; readonly retentionReasons: Array<string>; readonly revokedConsents: number; readonly status: "completed_with_retention"; readonly subjectHash: string; };
-export type PrivacyOrderDeliveryResponse = { readonly actionId: string; readonly commitmentId: string; readonly coordinates: GeoPointResponse | null; readonly deliveryContact: DeliveryContactRequest | null; readonly deliveryWindowId: string | null; readonly deliveryWindowSnapshot: Record<string, string> | null; };
+export type PrivacyOrderDeliveryResponse = { readonly actionId: string; readonly commitmentId: string; readonly coordinates: GeoPointResponse | null; readonly deliveryContact: DeliveryContactRequest | null; readonly deliveryWindowId: string | null; readonly deliveryWindowSnapshot: Record<string, string> | null; readonly photoConsentAt?: string | null; readonly photoConsentRevokedAt?: string | null; readonly photoConsentTextVersion?: string | null; };
 export type PrivacyReferenceResponse = { readonly actionId: string | null; readonly id: string; readonly label: string; readonly referenceType: "commitment" | "invoice" | "document" | "assignment" | "activity" | "inbox_case" | "donation"; readonly status: string | null; };
 export type PrivacyRetentionResponse = { readonly auditDays: number; readonly commitmentDays: number; readonly consentEvidenceDays: number; readonly contactDays: number; readonly invoiceDays: number; readonly legalConfigurationVersion: number; readonly legalConfigurationVersionId: string; };
 export type PrivacySubjectReportResponse = { readonly consents: Array<PrivacyConsentResponse>; readonly crmDeletionStatus: "pending_manual_review"; readonly found: boolean; readonly generatedAt: string; readonly openLegalDecisions: Array<string>; readonly orderDeliveries: Array<PrivacyOrderDeliveryResponse>; readonly references: Array<PrivacyReferenceResponse>; readonly retention: PrivacyRetentionResponse; readonly subjectEmail: string; readonly suppressions: Array<PrivacySuppressionResponse>; };
 export type PrivacySubjectRequest = { readonly email: string; };
-export type PrivacySuppressionResponse = { readonly channel: "email" | "phone" | "postal"; readonly id: string; readonly purpose: "public_order_fulfilment" | "acquisition" | "marketing"; readonly reason: string; readonly suppressedAt: string; };
+export type PrivacySuppressionResponse = { readonly channel: "email" | "phone" | "postal"; readonly id: string; readonly purpose: "public_order_fulfilment" | "acquisition" | "marketing" | "club_newsletter" | "inbox_case_handling"; readonly reason: string; readonly suppressedAt: string; };
 export type PublicActionRouteResponse = { readonly action: PublicCharityActionResponse | null; readonly availability: "published" | "inactive" | "archive"; readonly campaignHostUrl?: string | null; readonly canonicalPath: string; readonly redirectPath?: string | null; readonly routeKind: "alias" | "archive"; readonly routePath: string; readonly routeValue: string; readonly submissionsAllowed: boolean; };
 export type PublicCampaignListItemResponse = { readonly archiveSlug: string; readonly canonicalPath: string; readonly canonicalUrl: string; readonly carrierName: string; readonly endsOn: string; readonly name: string; readonly presentationTheme: string | null; readonly purpose: string; readonly startsOn: string; };
 export type PublicCampaignListResponse = { readonly items: Array<PublicCampaignListItemResponse>; };
@@ -2366,6 +2366,22 @@ export class LeonAidApiClient {
   ): Promise<PrivacySubjectReportResponse> {
     return this.request<PrivacySubjectReportResponse>(
       "/api/v1/admin/privacy/lookup",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      },
+      options,
+    );
+  }
+
+  async revokePrivacyPhotoConsent(
+    commitmentId: string,
+    body: RevokePrivacyConsentRequest,
+    options: RequestOptions = {},
+  ): Promise<void> {
+    return this.requestVoid(
+      `/api/v1/admin/privacy/orders/${encodeURIComponent(String(commitmentId))}/photo-consent/revoke`,
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },

@@ -38,6 +38,16 @@ from leonaid.domain.delivery_geo import GeoPoint
 ERASED_RECIPIENT_NAME = "Anonymisiert"
 
 
+# A consent with the legal basis the acknowledged notice stood for.
+_CONSENT_SELECT = """
+    SELECT consent.*, basis.version AS basis_version,
+           basis.public_order_legal_basis AS legal_basis
+    FROM consent_record AS consent
+    LEFT JOIN legal_configuration_version AS basis
+      ON basis.id = consent.legal_configuration_version_id
+"""
+
+
 def _consent(row: asyncpg.Record) -> ConsentRecord:
     return ConsentRecord(
         id=row["id"],
@@ -54,6 +64,8 @@ def _consent(row: asyncpg.Record) -> ConsentRecord:
         legal_basis_status=LegalBasisStatus(str(row["legal_basis_status"])),
         granted_at=row["granted_at"],
         revoked_at=row["revoked_at"],
+        legal_basis=row["legal_basis"],
+        legal_configuration_version=row["basis_version"],
     )
 
 
@@ -120,11 +132,22 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
     ) -> PrivacySubjectReport:
         retention = await AsyncpgPrivacyRepository._active_retention(connection)
         consents = await connection.fetch(
-            """
-            SELECT *
-            FROM consent_record
-            WHERE normalized_recipient = $1
-            ORDER BY granted_at, id
+            f"""
+            {_CONSENT_SELECT}
+            WHERE consent.normalized_recipient = $1
+               -- An inquiry without an e-mail address has its consent under
+               -- the phone number, linked to the same CRM person.
+               OR (
+                   consent.channel = 'phone'
+                   AND consent.twenty_person_id IN (
+                       SELECT twenty_person_id FROM consent_record
+                       WHERE normalized_recipient = $1
+                       UNION
+                       SELECT twenty_person_id FROM commitment
+                       WHERE lower(customer_snapshot ->> 'email') = $1
+                   )
+               )
+            ORDER BY consent.granted_at, consent.id
             """,
             normalized_email,
         )
@@ -144,6 +167,10 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                 COALESCE(public_reference, id::text) AS label,
                 twenty_company_id, twenty_person_id,
                 delivery_window_id, delivery_window_snapshot, delivery_contact_snapshot,
+                -- The buyer's consent, not that of an invoice recipient.
+                CASE WHEN lower(customer_snapshot ->> 'email') = $1
+                    THEN photo_consent_at END AS photo_consent_at,
+                photo_consent_text_version, photo_consent_revoked_at,
                 geo.lat AS geo_lat, geo.lon AS geo_lon
             FROM commitment
             LEFT JOIN LATERAL (
@@ -249,6 +276,17 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                         if row["geo_lat"] is not None
                         else None
                     ),
+                    photo_consent_at=row["photo_consent_at"],
+                    photo_consent_text_version=(
+                        row["photo_consent_text_version"]
+                        if row["photo_consent_at"] is not None
+                        else None
+                    ),
+                    photo_consent_revoked_at=(
+                        row["photo_consent_revoked_at"]
+                        if row["photo_consent_at"] is not None
+                        else None
+                    ),
                 )
                 for row in commitments
             ),
@@ -328,19 +366,37 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                 )
                 if row is None:
                     return None
+                purpose = PrivacyPurpose(str(row["purpose"]))
+                # The consent to the newsletter or to one inquiry ends on its
+                # own; every other record stands for contact by the club.
+                blocks_contact = purpose not in (
+                    PrivacyPurpose.CLUB_NEWSLETTER,
+                    PrivacyPurpose.INBOX_CASE_HANDLING,
+                )
+                ends_newsletter = (
+                    blocks_contact or purpose is PrivacyPurpose.CLUB_NEWSLETTER
+                )
                 await connection.execute(
                     """
                     UPDATE consent_record
                     SET revoked_at = COALESCE(revoked_at, $2)
                     WHERE id = $1
+                       OR (
+                           $3 AND purpose = 'club_newsletter'
+                           AND normalized_recipient = $4
+                       )
                     """,
                     consent_id,
                     occurred_at,
+                    ends_newsletter,
+                    row["normalized_recipient"],
                 )
-                for purpose in (
-                    PrivacyPurpose.ACQUISITION,
-                    PrivacyPurpose.MARKETING,
-                ):
+                suppressed = (
+                    (PrivacyPurpose.ACQUISITION, PrivacyPurpose.MARKETING)
+                    if blocks_contact
+                    else ()
+                )
+                for suppressed_purpose in suppressed:
                     await connection.execute(
                         """
                         INSERT INTO suppression_entry (
@@ -358,47 +414,125 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                         """,
                         uuid4(),
                         row["normalized_recipient"],
-                        purpose.value,
+                        suppressed_purpose.value,
                         reason,
                         occurred_at,
                         consent_id,
                     )
-                await connection.execute(
-                    """
-                    INSERT INTO audit_event (
-                        id, action_id, actor_user_id, event_type,
-                        entity_type, entity_id, request_id, payload, occurred_at
-                    )
-                    VALUES (
-                        $1, $2, $3, 'privacy_contact_suppressed',
-                        'consent_record', $4, $5, $6::jsonb, $7
-                    )
-                    """,
-                    uuid4(),
-                    row["action_id"],
-                    actor_user_id,
-                    consent_id,
-                    request_id,
-                    json.dumps(
-                        {
-                            "channel": "email",
-                            "purposes": ["acquisition", "marketing"],
-                            "reason": reason,
-                            "subjectHash": subject_digest(
-                                str(row["normalized_recipient"]),
-                                self._subject_hmac_secret,
-                            ),
-                        },
-                        separators=(",", ":"),
+                await self._audit_withdrawal(
+                    connection,
+                    action_id=row["action_id"],
+                    actor_user_id=actor_user_id,
+                    event_type=(
+                        "privacy_contact_suppressed"
+                        if blocks_contact
+                        else "privacy_consent_revoked"
                     ),
-                    occurred_at,
+                    entity=("consent_record", consent_id),
+                    request_id=request_id,
+                    channel=str(row["channel"]),
+                    purposes=[item.value for item in suppressed] or [purpose.value],
+                    reason=reason,
+                    recipient=str(row["normalized_recipient"]),
+                    occurred_at=occurred_at,
                 )
                 updated = await connection.fetchrow(
-                    "SELECT * FROM consent_record WHERE id = $1",
+                    f"{_CONSENT_SELECT} WHERE consent.id = $1",
                     consent_id,
                 )
                 assert updated is not None
                 return _consent(updated)
+
+    async def revoke_photo_consent(
+        self,
+        *,
+        commitment_id: UUID,
+        actor_user_id: UUID,
+        reason: str,
+        request_id: str,
+        occurred_at: datetime,
+    ) -> bool:
+        async with self._pool.acquire() as connection:
+            async with connection.transaction():
+                row = await connection.fetchrow(
+                    """
+                    SELECT action_id, photo_consent_revoked_at,
+                           lower(customer_snapshot ->> 'email') AS recipient
+                    FROM commitment
+                    WHERE id = $1 AND photo_consent_at IS NOT NULL
+                    FOR UPDATE
+                    """,
+                    commitment_id,
+                )
+                if row is None:
+                    return False
+                if row["photo_consent_revoked_at"] is not None:
+                    return True
+                await connection.execute(
+                    """
+                    UPDATE commitment
+                    SET photo_consent_revoked_at = $2, updated_at = $2
+                    WHERE id = $1
+                    """,
+                    commitment_id,
+                    occurred_at,
+                )
+                await self._audit_withdrawal(
+                    connection,
+                    action_id=row["action_id"],
+                    actor_user_id=actor_user_id,
+                    event_type="privacy_consent_revoked",
+                    entity=("commitment", commitment_id),
+                    request_id=request_id,
+                    channel=None,
+                    purposes=["delivery_photos"],
+                    reason=reason,
+                    recipient=str(row["recipient"] or ""),
+                    occurred_at=occurred_at,
+                )
+                return True
+
+    async def _audit_withdrawal(
+        self,
+        connection: asyncpg.Connection[Any],
+        *,
+        action_id: UUID | None,
+        actor_user_id: UUID,
+        event_type: str,
+        entity: tuple[str, UUID],
+        request_id: str,
+        channel: str | None,
+        purposes: list[str],
+        reason: str,
+        recipient: str,
+        occurred_at: datetime,
+    ) -> None:
+        await connection.execute(
+            """
+            INSERT INTO audit_event (
+                id, action_id, actor_user_id, event_type,
+                entity_type, entity_id, request_id, payload, occurred_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+            """,
+            uuid4(),
+            action_id,
+            actor_user_id,
+            event_type,
+            entity[0],
+            entity[1],
+            request_id,
+            json.dumps(
+                {
+                    **({"channel": channel} if channel else {}),
+                    "purposes": purposes,
+                    "reason": reason,
+                    "subjectHash": subject_digest(recipient, self._subject_hmac_secret),
+                },
+                separators=(",", ":"),
+            ),
+            occurred_at,
+        )
 
     async def suppressed_channels(
         self,
@@ -486,6 +620,10 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                         END,
                         delivery_contact_snapshot = NULL,
                         message_snapshot = NULL,
+                        photo_consent_revoked_at = CASE
+                            WHEN photo_consent_at IS NOT NULL
+                            THEN COALESCE(photo_consent_revoked_at, $4)
+                        END,
                         updated_at = $4
                     WHERE id = ANY($1::uuid[])
                     """,
@@ -565,9 +703,9 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                     """
                     UPDATE consent_record
                     SET revoked_at = COALESCE(revoked_at, $2)
-                    WHERE normalized_recipient = $1
+                    WHERE id = ANY($1::uuid[])
                     """,
-                    normalized_email,
+                    [item.id for item in report.consents],
                     occurred_at,
                 )
                 await connection.execute(
