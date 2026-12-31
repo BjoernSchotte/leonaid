@@ -42,8 +42,10 @@ from leonaid.domain.actions import (
 
 
 from leonaid.adapters.postgres.invoice_profiles import ensure_invoice_profiles
+from leonaid.application.identity import MemberHistoryOrigin
 from leonaid.adapters.postgres.identity import (
     actor_still_manages,
+    audit_lead_membership,
     lock_admin_access,
 )
 from leonaid.adapters.postgres.delivery import (
@@ -232,6 +234,16 @@ class AsyncpgCharityActionRepository(CharityActionRepository):
                         action.id,
                         responsible_admin_user_id,
                         occurred_at,
+                    )
+                    await audit_lead_membership(
+                        connection,
+                        action_id=action.id,
+                        user_id=responsible_admin_user_id,
+                        enabled=True,
+                        via=MemberHistoryOrigin.ACTION_CREATED,
+                        actor_user_id=responsible_admin_user_id,
+                        request_id=request_id,
+                        occurred_at=occurred_at,
                     )
                     await self._audit(
                         connection,
@@ -663,6 +675,19 @@ class AsyncpgCharityActionRepository(CharityActionRepository):
                     "",
                     occurred_at=occurred_at,
                 )
+                current_ids = {
+                    row["user_id"]
+                    for row in await connection.fetch(
+                        """
+                        SELECT user_id
+                        FROM action_membership
+                        WHERE action_id = $1
+                          AND role = 'charity_admin'
+                          AND active_until IS NULL
+                        """,
+                        action.id,
+                    )
+                }
                 await connection.execute(
                     """
                     UPDATE action_membership
@@ -705,6 +730,17 @@ class AsyncpgCharityActionRepository(CharityActionRepository):
                         action.id,
                         user_id,
                         occurred_at,
+                    )
+                for user_id in sorted(current_ids ^ responsible_user_ids, key=str):
+                    await audit_lead_membership(
+                        connection,
+                        action_id=action.id,
+                        user_id=user_id,
+                        enabled=user_id in responsible_user_ids,
+                        via=MemberHistoryOrigin.ACTION_ADMINS,
+                        actor_user_id=actor_user_id,
+                        request_id=request_id,
+                        occurred_at=occurred_at,
                     )
                 await self._audit(
                     connection,

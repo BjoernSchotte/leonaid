@@ -1,9 +1,15 @@
+import type { ReactNode } from "react";
+
 import { Button } from "./button";
 import { Modal } from "./modal";
 
 export interface ConfirmDialogProps {
   /** Default "Abbrechen". */
   readonly cancelLabel?: string;
+  /** A field the decision needs, below the description. */
+  readonly children?: ReactNode;
+  /** The decision is not complete yet. */
+  readonly confirmDisabled?: boolean;
   readonly confirmLabel: string;
   readonly description: string;
   readonly onConfirm: () => void;
@@ -17,6 +23,8 @@ export interface ConfirmDialogProps {
 /** A small alert dialog that names the consequence before a critical change. */
 export function ConfirmDialog({
   cancelLabel = "Abbrechen",
+  children,
+  confirmDisabled = false,
   confirmLabel,
   description,
   onConfirm,
@@ -38,7 +46,12 @@ export function ConfirmDialog({
           >
             {cancelLabel}
           </Button>
-          <Button loading={pending} onClick={onConfirm} variant={tone}>
+          <Button
+            disabled={confirmDisabled}
+            loading={pending}
+            onClick={onConfirm}
+            variant={tone}
+          >
             {pending ? "Wird gespeichert …" : confirmLabel}
           </Button>
         </>
@@ -48,6 +61,8 @@ export function ConfirmDialog({
       role="alertdialog"
       size="sm"
       title={title}
-    />
+    >
+      {children}
+    </Modal>
   );
 }

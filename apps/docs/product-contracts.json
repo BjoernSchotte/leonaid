@@ -161,8 +161,17 @@
     },
     {
       "file": "src/leonaid/domain/identity.py",
+      "contains": ["PRIVACY_OFFICER = \"privacy_officer\""]
+    },
+    {
+      "file": "packages/features/src/action-admin/member-detail.tsx",
       "contains": [
-        "PRIVACY_OFFICER = \"privacy_officer\""
+        "Änderungsverlauf",
+        "Eigener Wunsch",
+        "Nicht mehr im Club",
+        "Gerät verloren",
+        "Verdacht auf Missbrauch",
+        "Anderer Grund"
       ]
     }
   ],

@@ -72,7 +72,7 @@ export type Case = { readonly actionId: string | null; readonly assigneeUserId: 
 export type CasePermissions = { readonly canManage: boolean; };
 export type Cases = { readonly items: Array<Case>; readonly nextOffset: number | null; };
 export type ChangeMemberRoleRequest = { readonly enabled: boolean; readonly expectedRevision: number; };
-export type ChangeMemberStatusRequest = { readonly expectedRevision: number; readonly status: "active" | "suspended" | "archived"; };
+export type ChangeMemberStatusRequest = { readonly expectedRevision: number; readonly reason?: "own_request" | "left_club" | "device_lost" | "misuse_suspected" | "other" | null; readonly status: "active" | "suspended" | "archived"; };
 export type ChangeSiteEditionSegmentRequest = { readonly commandId: string; readonly revision: number; readonly segment: string; };
 export type CharityActionConfigurationResponse = { readonly action: CharityActionResponse; readonly offerings: Array<ConfiguredOfferingResponse>; readonly orderForm: OrderFormConfigurationResponse | null; readonly template: ActionTemplateSnapshotResponse; };
 export type CharityActionListResponse = { readonly items: Array<CharityActionSummaryResponse>; };
@@ -258,6 +258,8 @@ export type MemberDirectoryActionResponse = { readonly actionId: string; readonl
 export type MemberDirectoryMemberResponse = { readonly actionMemberships: Array<MemberDirectoryMembershipResponse>; readonly activeSessionCount: number; readonly displayName: string; readonly email: string; readonly globalRoleLabels: Array<string>; readonly globalRoles: Array<"system_admin" | "finance_reader" | "finance_manager" | "privacy_officer">; readonly lastLoginAt: string | null; readonly revision: number; readonly status: "invited" | "active" | "suspended" | "archived"; readonly statusLabel: string; readonly userId: string; };
 export type MemberDirectoryMembershipResponse = { readonly actionId: string; readonly actionName: string; readonly role: "charity_admin" | "acquirer" | "finance_reader" | "driver"; readonly roleLabel: string; };
 export type MemberDirectoryResponse = { readonly actions: Array<MemberDirectoryActionResponse>; readonly items: Array<MemberDirectoryMemberResponse>; readonly nextCursor: string | null; readonly partial: boolean; readonly total: number; };
+export type MemberHistoryEntryResponse = { readonly actionName: string | null; readonly actorDisplayName: string | null; readonly eventType: "identity.account.created" | "identity.account.status_changed" | "identity.global_role.granted" | "identity.global_role.revoked" | "identity.action_membership.granted" | "identity.action_membership.revoked" | "identity.email_change.requested" | "identity.email_change.confirmed"; readonly id: string; readonly newStatus: "invited" | "active" | "suspended" | "archived" | null; readonly occurredAt: string; readonly previousStatus: "invited" | "active" | "suspended" | "archived" | null; readonly reason: "own_request" | "left_club" | "device_lost" | "misuse_suspected" | "other" | null; readonly roleLabel: string | null; readonly via: "invitation" | "action_created" | "action_admins" | null; };
+export type MemberHistoryResponse = { readonly items: Array<MemberHistoryEntryResponse>; };
 export type MemberRoleChangeResponse = { readonly actionId: string | null; readonly actionName: string | null; readonly enabled: boolean; readonly replayed: boolean; readonly revision: number; readonly role: "system_admin" | "finance_reader" | "finance_manager" | "privacy_officer" | "charity_admin" | "acquirer" | "driver"; readonly roleLabel: string; readonly scope: "global" | "action"; readonly userId: string; };
 export type MemberStatusChangeResponse = { readonly displayName: string; readonly previousStatus: "active" | "suspended"; readonly previousStatusLabel: string; readonly replayed: boolean; readonly revision: number; readonly revokedSessionCount: number; readonly status: "active" | "suspended" | "archived"; readonly statusLabel: string; readonly userId: string; };
 export type MovePlacement = { readonly after?: string | null; readonly before?: string | null; readonly edge?: "start" | "end" | null; };
@@ -2250,6 +2252,17 @@ export class LeonAidApiClient {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       },
+      options,
+    );
+  }
+
+  async getMemberHistory(
+    userId: string,
+    options: RequestOptions = {},
+  ): Promise<MemberHistoryResponse> {
+    return this.request<MemberHistoryResponse>(
+      `/api/v1/admin/members/${encodeURIComponent(String(userId))}/history`,
+      { method: "GET" },
       options,
     );
   }
