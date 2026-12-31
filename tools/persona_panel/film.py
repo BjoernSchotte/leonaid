@@ -74,7 +74,7 @@ LOG_SLACK_MS = 50
 MAX_LAG_MS = 3000
 COUNTER = re.compile(r"\s*\(\d+\s*(?:of|von)\s*\d+\)\s*", re.I)
 # Subtitles have at most two lines on the film.
-CAPTION_LIMIT = 90
+CAPTION_LIMIT = 80
 # The screencast refuses longer goal and verdict lines on its cards; the full
 # verdict stays in the report.
 CARD_LIMIT = 140
