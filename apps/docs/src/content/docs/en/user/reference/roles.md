@@ -7,7 +7,7 @@ diataxis: reference
 contentRevision: 8
 reviewedRevision: 8
 verifiedAgainst: f9a96438a29c73b108ce0ea7915ec7b292f80493
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 | Role                                           | Scope                             | Current permissions                                                                                                                                                                                                                                                                                                                         |
