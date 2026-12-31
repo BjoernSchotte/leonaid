@@ -80,6 +80,14 @@ const statusReasonLabels: Readonly<Record<StatusReason, string>> = {
   other: "Anderer Grund",
 };
 
+const originLabels: Readonly<
+  Record<NonNullable<MemberHistoryEntryResponse["via"]>, string>
+> = {
+  action_admins: "in den Aktionseinstellungen",
+  action_created: "beim Anlegen der Aktion",
+  invitation: "per Einladung",
+};
+
 /** What happened, in the words of the member administration. */
 function historyText(entry: MemberHistoryEntryResponse): string {
   const role = `${entry.roleLabel ?? "Rolle"}${
@@ -135,6 +143,7 @@ function MemberHistory({
         <li key={entry.id}>
           <span>
             <strong>{historyText(entry)}</strong>
+            {entry.via ? ` · ${originLabels[entry.via]}` : ""}
             {entry.reason ? ` · ${statusReasonLabels[entry.reason]}` : ""}
             <time dateTime={entry.occurredAt}>
               {formatDateTime(entry.occurredAt)}
@@ -321,6 +330,8 @@ export function MemberDetail({
     },
     onSuccess: async (result) => {
       setPendingRole(undefined);
+      setAddActionRole("");
+      setAddGlobalRole("");
       toast?.show({
         title: `${result.roleLabel} wurde ${
           result.enabled ? "zugewiesen" : "entzogen"
@@ -407,6 +418,9 @@ export function MemberDetail({
     onSuccess: (_result, { email }) => {
       setEmailOpen(false);
       setRequestedEmail(email);
+      void queryClient.invalidateQueries({
+        queryKey: ["member-history", row.userId],
+      });
       toast?.show({
         title: "Bestätigung an die neue Adresse gesendet.",
         tone: "success",
@@ -784,7 +798,10 @@ export function MemberDetail({
               className="role-add-action"
               data-testid="member-role-add-action"
               id={`role-add-action-${member.userId}`}
-              onChange={(event) => setAddActionId(event.target.value)}
+              onChange={(event) => {
+                setAddActionId(event.target.value);
+                setAddActionRole("");
+              }}
               value={addAction?.actionId ?? ""}
             >
               {actions.map((action) => (

@@ -2926,6 +2926,7 @@ async def get_member_history(
                     "previous_status": entry.previous_status,
                     "new_status": entry.new_status,
                     "reason": entry.reason,
+                    "via": entry.via,
                 }
             )
             for entry in entries

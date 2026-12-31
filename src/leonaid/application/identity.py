@@ -47,6 +47,14 @@ class AccountStatusReason(StrEnum):
     OTHER = "other"
 
 
+class MemberHistoryOrigin(StrEnum):
+    """How a change came about, if not through the member administration."""
+
+    INVITATION = "invitation"
+    ACTION_CREATED = "action_created"
+    ACTION_ADMINS = "action_admins"
+
+
 class PreferredSurface(StrEnum):
     """The app a member chose as start area (specs/multi-domain §6.7)."""
 
@@ -264,6 +272,7 @@ class MemberHistoryEntry:
     previous_status: AccountStatus | None = None
     new_status: AccountStatus | None = None
     reason: AccountStatusReason | None = None
+    via: MemberHistoryOrigin | None = None
 
 
 @dataclass(frozen=True, slots=True)

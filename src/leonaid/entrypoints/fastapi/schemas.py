@@ -292,6 +292,13 @@ class MemberHistoryEntryResponse(TransportModel):
     previous_status: Literal["invited", "active", "suspended", "archived"] | None
     new_status: Literal["invited", "active", "suspended", "archived"] | None
     reason: AccountStatusReasonValue | None
+    via: Literal["invitation", "action_created", "action_admins"] | None = Field(
+        description=(
+            "How the change came about: an accepted invitation, the creation of "
+            "the action, or its list of responsible admins. Null: changed in "
+            "the member administration or on the server."
+        )
+    )
 
 
 class MemberHistoryResponse(TransportModel):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,6 +22,7 @@ from leonaid.application.identity import (
     MemberDirectoryMembership,
     MemberDirectorySnapshot,
     MemberHistoryEntry,
+    MemberHistoryOrigin,
     RoleAssignmentChange,
     PreferredSurface,
 )
@@ -66,6 +68,66 @@ async def lock_admin_access(connection: asyncpg.Connection[Any]) -> datetime:
     )
     locked_at: datetime = await connection.fetchval("SELECT clock_timestamp()")
     return locked_at
+
+
+async def audit_lead_membership(
+    connection: asyncpg.Connection[Any],
+    *,
+    action_id: UUID,
+    user_id: UUID,
+    enabled: bool,
+    via: MemberHistoryOrigin,
+    actor_user_id: UUID,
+    request_id: str,
+    occurred_at: datetime,
+) -> None:
+    """Record a charity admin role that a command of the action gave or took.
+
+    The action's own event names only the resulting admins; the account's
+    history needs one event per person, as for a role changed directly.
+    """
+
+    await connection.execute(
+        """
+        INSERT INTO audit_event (
+            id, action_id, actor_user_id, event_type, entity_type,
+            entity_id, request_id, payload, occurred_at
+        )
+        SELECT $1, $2, $3, $4, 'action_membership', id, $5, $6::jsonb, $7
+        FROM action_membership
+        WHERE action_id = $2 AND user_id = $8 AND role = 'charity_admin'
+        """,
+        uuid4(),
+        action_id,
+        actor_user_id,
+        (
+            "identity.action_membership.granted"
+            if enabled
+            else "identity.action_membership.revoked"
+        ),
+        request_id,
+        json.dumps(
+            {
+                "userId": str(user_id),
+                "role": ActionRole.CHARITY_ADMIN.value,
+                "enabled": enabled,
+                "via": via.value,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+        occurred_at,
+        user_id,
+    )
+
+
+def _stored[T: StrEnum](kind: type[T], value: str | None) -> T | None:
+    """A stored value; None for one that only a newer version knows."""
+
+    try:
+        return kind(value) if value else None
+    except ValueError:
+        return None
 
 
 async def load_admin_coverage(
@@ -869,6 +931,7 @@ class AsyncpgIdentityRepository:
                     event.event_type,
                     event.occurred_at,
                     event.payload,
+                    event.actor_user_id,
                     actor.display_name AS actor_display_name,
                     action.name AS action_name
                 FROM audit_event AS event
@@ -914,6 +977,15 @@ class AsyncpgIdentityRepository:
             new = payload.get("newStatus")
             reason = payload.get("reason")
             role = payload.get("role")
+            via = payload.get("via")
+            if (
+                not via
+                and row["event_type"] == "identity.action_membership.granted"
+                and row["actor_user_id"] == user_id
+                and "revision" not in payload
+            ):
+                # Written before accepted invitations named themselves.
+                via = MemberHistoryOrigin.INVITATION.value
             entries.append(
                 MemberHistoryEntry(
                     id=row["id"],
@@ -924,7 +996,8 @@ class AsyncpgIdentityRepository:
                     role=str(role) if role else None,
                     previous_status=AccountStatus(previous) if previous else None,
                     new_status=AccountStatus(new) if new else None,
-                    reason=AccountStatusReason(reason) if reason else None,
+                    reason=_stored(AccountStatusReason, reason),
+                    via=_stored(MemberHistoryOrigin, via),
                 )
             )
         return tuple(entries)

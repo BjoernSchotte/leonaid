@@ -1024,6 +1024,12 @@ describe("several roles on one account", () => {
         expect.anything(),
       ),
     );
+    // The next role is chosen anew.
+    await waitFor(() =>
+      expect(
+        (pane.getByTestId("member-global-role-add") as HTMLSelectElement).value,
+      ).toBe(""),
+    );
   });
 
   it("shows since when and why an account is suspended, and its history", async () => {
@@ -1035,6 +1041,7 @@ describe("several roles on one account", () => {
       previousStatus: null,
       reason: null,
       roleLabel: null,
+      via: null,
     };
     client.getMemberHistory.mockResolvedValue({
       items: [
@@ -1054,6 +1061,7 @@ describe("several roles on one account", () => {
           id: "h-2",
           occurredAt: "2026-11-01T10:00:00Z",
           roleLabel: "Ausfahrer",
+          via: "invitation",
         },
         {
           ...entry,
@@ -1075,7 +1083,7 @@ describe("several roles on one account", () => {
     );
     expect(entries[0]).toMatch(/Zugang gesperrt · Nicht mehr im Club.*Sina/);
     expect(entries[1]).toContain(
-      "Rolle erhalten: Ausfahrer in Krapfentaxi 2026",
+      "Rolle erhalten: Ausfahrer in Krapfentaxi 2026 · per Einladung",
     );
     expect(entries[2]).toMatch(/Zugang angelegt.*Auf dem Server/);
   });

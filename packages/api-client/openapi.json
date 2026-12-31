@@ -12929,6 +12929,23 @@
               }
             ],
             "title": "Rolelabel"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invitation",
+                  "action_created",
+                  "action_admins"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the change came about: an accepted invitation, the creation of the action, or its list of responsible admins. Null: changed in the member administration or on the server.",
+            "title": "Via"
           }
         },
         "required": [
@@ -12940,7 +12957,8 @@
           "roleLabel",
           "previousStatus",
           "newStatus",
-          "reason"
+          "reason",
+          "via"
         ],
         "title": "MemberHistoryEntryResponse",
         "type": "object"
