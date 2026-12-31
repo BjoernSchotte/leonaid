@@ -2,6 +2,7 @@
 """Persona panel: sheets, golden accounts and the hook guards."""
 
 import json
+import re
 import shlex
 from pathlib import Path
 import sys
@@ -24,7 +25,20 @@ ROLE_OF_SHEET = {
     "CAR": "ACQUIRER",
     "FIN": "FINANCE",
     "SYS": "SYSTEM_ADMIN",
+    "BER": "ACQUIRER",
+    "FEL": "CHARITY_ADMIN",
+    "KAI": "CHARITY_ADMIN",
+    "FRI": "FINANCE_MANAGER",
+    "MAR": "FINANCE_MANAGER",
+    "DAN": "PRIVACY_OFFICER",
 }
+# Action roles a multi-role sheet must hold in the golden memberships.
+MEMBERSHIPS_OF_SHEET = {
+    "KAI": {"CHARITY_ADMIN", "ACQUIRER"},
+    "MAR": {"CHARITY_ADMIN", "ACQUIRER"},
+}
+# Accounts that `./leonaid demo-tours` adds on top of the golden data.
+DEMO_ACCOUNT = re.compile(r'Driver\("\w+", "([^"]+)"')
 APP = "https://dev.example.invalid:28081"
 PUBLIC = "https://localhost:28081"
 
@@ -54,17 +68,35 @@ class SheetTests(unittest.TestCase):
         dataset = json.loads(
             (ROOT / "tests/fixtures/golden/v1/dataset.json").read_text("utf-8")
         )
-        users = {user["email"]: user for user in dataset["users"]}
-        self.assertEqual(
-            [sheet.id for sheet in sheets], ["KLA", "ANN", "CAR", "FIN", "SYS", "PUB"]
+        demo = set(
+            DEMO_ACCOUNT.findall((ROOT / "tools/seed/demo_tours.py").read_text("utf-8"))
         )
+        users = {user["email"]: user for user in dataset["users"]}
+        memberships: dict[str, set[str]] = {}
+        for membership in dataset["actionMemberships"]:
+            memberships.setdefault(membership["userId"], set()).add(membership["role"])
+        self.assertEqual(
+            [sheet.id for sheet in sheets],
+            [
+                "KLA", "ANN", "CAR", "FIN", "SYS", "BER", "FEL",
+                "KAI", "FRI", "MAR", "DAN", "DRV", "PUB",
+            ],
+        )  # fmt: skip
         for sheet in sheets:
             if sheet.account is None:
                 self.assertEqual(sheet.host, "public")
                 continue
+            if sheet.account in demo:
+                continue
             user = users[sheet.account]
             self.assertEqual(user["status"], "ACTIVE", sheet.id)
             self.assertEqual(user["role"], ROLE_OF_SHEET[sheet.id], sheet.id)
+            self.assertLessEqual(
+                MEMBERSHIPS_OF_SHEET.get(sheet.id, set()),
+                memberships.get(user["id"], set()),
+                sheet.id,
+            )
+        self.assertIn("dora.fahrer@leonaid.invalid", demo)
 
     def test_sheet_fields(self) -> None:
         (sheet,) = parse(SHEET)

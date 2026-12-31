@@ -77,20 +77,22 @@ command and nothing else.
    address. If it reports that Mailpit is missing, ask the person to start
    the `dev-mail` profile of that instance; if an account has no sign-in
    mail, the instance needs `./leonaid seed`.
+
 4. Call the workflow in the same turn as the command. The first run of a
    changed workflow, agent or hook uses one persona only. If the turn ended
    before the call, ask the person to send the command again instead of
    starting the run from a later message.
 
    ```js
-   Workflow({ name: "persona-panel", args: {} })                       // all prepared personas
-   Workflow({ name: "persona-panel", args: { personas: ["KLA"] } })
-   Workflow({ name: "persona-panel", args: { check: true } })          // only lists them
+   Workflow({ name: "persona-panel", args: {} }); // all prepared personas
+   Workflow({ name: "persona-panel", args: { personas: ["KLA"] } });
+   Workflow({ name: "persona-panel", args: { check: true } }); // only lists them
    ```
 
    Optional arguments are listed at the top of the workflow file: `testData`
    per persona, `out`, `maxActions` (40), `parallel` (3), `personaModel`
    (`haiku`), `personaEffort` (`medium`) and `language` (`German`).
+
 5. After the run, close the sessions:
    `python3 tools/persona_panel/sign_in.py stop`.
 
@@ -105,9 +107,10 @@ synthetic.
 ## Limits
 
 - Results are synthetic: no user research, never cite them as user evidence.
-- Only the personas with a golden-data account play signed in; there is no
-  sheet for the privacy officer or the driver yet (no golden login; the
-  driver also needs `./leonaid demo-tours` and the delivery flag).
+- The driver (DRV) needs `./leonaid demo-tours` on the instance; without the
+  delivery feature switched on she finds no tour, which the report shows.
+- Gesa Gesperrt, the suspended golden account, has no sheet: she cannot sign
+  in, which the identity suites already prove.
 - Personas create `persona-test-<id>-…` records, PUB a real public order.
   They stay in the instance until removed or `./leonaid reset`.
 - Fresh sign-in steps (approving invoices, role changes) stop the persona by

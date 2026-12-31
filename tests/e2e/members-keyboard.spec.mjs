@@ -64,7 +64,7 @@ test("member list: j/k, Enter, Esc, x, filter and invite by keyboard", async ({
       page.getByRole("heading", { level: 1, name: "Mitglieder" }),
     ).toBeVisible();
     const rows = memberRows(page);
-    await expect(rows).toHaveCount(8);
+    await expect(rows).toHaveCount(12);
     // Status and roles are read-only in the list: no letter key, no chip
     // menu. Role changes stay in the pane behind the fresh sign-in.
     await expect(page.locator(".list-hint")).not.toContainText("Status");

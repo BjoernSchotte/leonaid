@@ -56,6 +56,40 @@ LOGIN_PERSONAS = (
         destination_label="Betrieb und Feature-Flags",
         destination_url="http://127.0.0.1:8080/admin/system",
     ),
+    LoginPersona(
+        heading="Data protection officer",
+        email="dana.datenschutz@leonaid.invalid",
+        dataset_role="PRIVACY_OFFICER",
+        product_role="Global privacy_officer (Datenschutz)",
+        destination_label="Datenschutz",
+        destination_url="http://127.0.0.1:8080/admin/privacy",
+    ),
+    LoginPersona(
+        heading="Finance manager",
+        email="frieda.freigabe@leonaid.invalid",
+        dataset_role="FINANCE_MANAGER",
+        product_role="Global finance_manager",
+        destination_label="Rechnungen und Zahlungsstatus",
+        destination_url="http://127.0.0.1:8080/admin/invoices",
+    ),
+    LoginPersona(
+        heading="Finance manager, charity admin and acquirer",
+        email="mara.mehrfach@leonaid.invalid",
+        dataset_role="FINANCE_MANAGER",
+        product_role=(
+            "Global finance_manager; charity admin and acquirer for Krapfentaxi 2026"
+        ),
+        destination_label="Rechnungen und Zahlungsstatus",
+        destination_url="http://127.0.0.1:8080/admin/invoices",
+    ),
+    LoginPersona(
+        heading="Charity admin and acquirer",
+        email="kai.kombi@leonaid.invalid",
+        dataset_role="CHARITY_ADMIN",
+        product_role="Charity admin and acquirer for Krapfentaxi 2026",
+        destination_label="Bestellungen",
+        destination_url="http://127.0.0.1:8080/admin/orders",
+    ),
 )
 
 

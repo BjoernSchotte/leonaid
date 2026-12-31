@@ -24,7 +24,9 @@
       "SYSTEM_ADMIN",
       "CHARITY_ADMIN",
       "ACQUIRER",
-      "FINANCE"
+      "FINANCE",
+      "FINANCE_MANAGER",
+      "PRIVACY_OFFICER"
     ],
     "userStatus": [
       "ACTIVE",

@@ -138,8 +138,10 @@ traceable exports for further accounting processes.
 - a charity admin holds the same finance actions only in actions they manage.
 
 The golden-data user **Finn Finanzen** is `finance_reader` on purpose and
-proves the read-only case. The PoC has no permanently maintained golden login
-for `finance_manager` yet; the role exists technically.
+proves the read-only case. **Frieda Freigabe** is `finance_manager` only;
+**Mara Mehrfach** is `finance_manager` and, in Krapfentaxi 2026, charity admin
+and acquirer at the same time. **Kai Kombi** is charity admin and acquirer of
+that action.
 
 **Interface:** ERP-light area of the back-office web app.
 
@@ -157,6 +159,7 @@ blocks for an exact email address, export the data access report, revoke a
 consent and run the anonymization with the typed confirmation. The audit
 records them as the actor. No users, global roles, system or legal settings.
 Only the system admin grants the role; it combines with any other role.
+The golden-data user **Dana Datenschutz** holds only this role.
 
 ### System admin
 

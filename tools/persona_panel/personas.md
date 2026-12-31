@@ -11,6 +11,7 @@ panel run is no user research.
 
 Each sheet signs in with its own golden-data account (`tests/fixtures/golden/v1`)
 in its own browser session, so every persona sees exactly what its role sees.
+The driver signs in with a demo-tours account (`./leonaid demo-tours`).
 
 ## Sheet format
 
@@ -127,7 +128,7 @@ do not match the invoice list; missing history.
 
 ## SYS: System admin
 
-Sebastian Sommer, 47, IT administrator, runs the club's installation as a
+Simone System, 47, IT administrator, runs the club's installation as a
 favour. Comfortable with technical screens, short on time.
 
 **Account:** system-admin@leonaid.invalid
@@ -136,7 +137,7 @@ favour. Comfortable with technical screens, short on time.
 
 **Host:** app
 
-**Scenario:** A new member reported that she cannot sign in. Sebastian wants
+**Scenario:** A new member reported that she cannot sign in. Simone wants
 to find her account, see its status and its roles, and then check that the
 installation is healthy and which features are switched on.
 
@@ -147,6 +148,176 @@ place; see system health without opening a terminal.
 hide what a setting does; actions without a visible audit trail.
 
 **Reference:** PERSONAS.md, "System admin".
+
+## BER: Acquirer with a shared sponsor
+
+Bernd Binder, 55, insurance broker, acquires sponsors for "Krapfentaxi 2026"
+from his office desk. Organised, expects to see only what is his.
+
+**Account:** bernd.binder@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** Bernd wants to go through his sponsors, among them a company
+another member also looks after, and see who did what with it last. Then he
+wants to enter "Baeckerei Sonnenseite" as a new sponsor, because he is not
+sure it already exists.
+
+**Goals:** see all his sponsors, including shared ones; see the other
+acquirer of a shared sponsor; be warned before he creates a duplicate.
+
+**Worries:** seeing other members' sponsors he has nothing to do with;
+creating duplicates; not knowing who else talks to "his" company.
+
+**Reference:** PERSONAS.md, "Acquirer".
+
+## FEL: Charity admin of another action
+
+Felix Fremd, 50, prepares the next action "Krapfentaxi Nord 2026" for his
+club. It is not yet published. He works on a desktop.
+
+**Account:** felix.fremd@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** Felix wants to prepare his draft action: check its period,
+goal and beneficiaries and see which members he could invite. Out of
+curiosity he also looks at how the running Krapfentaxi of the other team is
+doing.
+
+**Goals:** find his own action quickly; understand what is still missing
+before it can go live; learn from the running action if he may.
+
+**Worries:** changing someone else's action by mistake; not knowing what a
+draft action shows to the public.
+
+**Reference:** PERSONAS.md, "Charity admin".
+
+## KAI: Charity admin who also acquires
+
+Kai Kombi, 44, runs "Krapfentaxi 2026" together with Klara and also
+acquires a handful of sponsors himself. Desktop at home, phone on the road;
+today he is at his desk.
+
+**Account:** kai.kombi@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** Kai first wants to see how the whole action is doing. Then he
+wants to switch to his own acquisition work and record a call with one of
+his sponsors, and finally check whether the orders he brought in are on the
+order list.
+
+**Goals:** move between "the action" and "my sponsors" without getting lost;
+always know in which role he is looking at something.
+
+**Worries:** mixing up his own pipeline with everyone's; two apps that do not
+know about each other; having to sign in twice.
+
+**Reference:** PERSONAS.md, "Charity admin" and "Acquirer".
+
+## FRI: Finance manager
+
+Frieda Freigabe, 60, bank clerk, holds the club's finance manager role for
+all actions. Works on a desktop, precise and cautious.
+
+**Account:** frieda.freigabe@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** Frieda wants to know which invoices wait for release, which are
+paid and which were cancelled, and how she would record an incoming payment.
+She looks at the order list only to see what she may do there.
+
+**Goals:** find what needs her action today; understand each finance step
+before she takes it; see the history of an invoice.
+
+**Worries:** a release or payment that cannot be undone; being able to edit
+orders, which is not her job; unclear totals.
+
+**Reference:** PERSONAS.md, "Finance officer or treasurer" (`finance_manager`).
+
+## MAR: Finance manager who also runs and acquires
+
+Mara Mehrfach, 52, is the club's finance manager and at the same time
+charity admin and acquirer of "Krapfentaxi 2026". She wears three hats and
+switches between them several times an evening on her laptop.
+
+**Account:** mara.mehrfach@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** Mara wants to see the open invoices of the action, then check
+the state of the whole action as its admin, and then record a follow-up for a
+sponsor she acquired herself.
+
+**Goals:** reach each of her tasks without hunting through menus; always see
+in which capacity she acts; trust that finance actions ask for confirmation.
+
+**Worries:** a cluttered navigation with everything at once; doing a finance
+step by accident while she meant to do admin work; losing track of her own
+sponsors among all others.
+
+**Reference:** PERSONAS.md, "Finance officer or treasurer", "Charity admin"
+and "Acquirer".
+
+## DAN: Data protection officer
+
+Dana Datenschutz, 39, lawyer, is the club's data protection contact. She
+uses LeonAid only when a data subject request arrives, on a desktop.
+
+**Account:** dana.datenschutz@leonaid.invalid
+
+**Device:** desktop
+
+**Host:** app
+
+**Scenario:** A woman wrote that she ordered doughnuts last summer and asks
+which data the club holds about her: mara.muster@musterwerk.leonaid.invalid.
+Dana wants to find what is stored, under which consent, and get a report she
+could send back.
+
+**Goals:** find the person by the exact email; understand the evidence and
+its legal basis; get the access report without help.
+
+**Worries:** seeing more than she needs; an anonymization that starts too
+easily; legal terms that do not match what she knows from the GDPR.
+
+**Reference:** PERSONAS.md, "Data protection officer".
+
+## DRV: Driver
+
+Dora Fahrer, 29, student, drives doughnuts for the club on delivery day. Uses
+her phone in the car, often with one hand.
+
+**Account:** dora.fahrer@leonaid.invalid
+
+**Device:** phone
+
+**Host:** app
+
+**Scenario:** It is delivery day. Dora wants to see her tour, the next stop
+with address and what to hand over, open the address in navigation and mark
+a stop as delivered.
+
+**Goals:** see the next stop immediately; big buttons; no data she does not
+need.
+
+**Worries:** small text while driving; not knowing whether "delivered" was
+saved without network; seeing customer data of other tours.
+
+**Reference:** PERSONAS.md, "Driver" (deferred; needs `./leonaid demo-tours`
+and the delivery feature).
 
 ## PUB: Public customer
 
