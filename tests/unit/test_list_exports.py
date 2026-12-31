@@ -197,7 +197,7 @@ def test_order_row_uses_ui_labels_lines_and_the_delivery_address() -> None:
         ),
         donation=OrderDonationState(pledged_minor=1_500),
     )
-    table = orders_table([record])
+    table = orders_table([record], delivers=False)
     assert table.headers == ORDER_HEADERS
     row = dict(zip(table.headers, table.rows[0], strict=True))
     assert row["Bestellnummer"] == order.public_reference
@@ -227,12 +227,18 @@ def test_order_row_uses_ui_labels_lines_and_the_delivery_address() -> None:
 
 def test_order_without_delivery_address_falls_back_to_the_billing_address() -> None:
     record = CommitmentRecord(commitment(), STAMP, None)
-    row = dict(zip(ORDER_HEADERS, orders_table([record]).rows[0], strict=True))
+    row = dict(
+        zip(ORDER_HEADERS, orders_table([record], delivers=False).rows[0], strict=True)
+    )
     assert row["Status"] == "Prüfbereit"
     assert row["Lieferempfänger"] is None
     assert row["Straße"] == "Sonnenstraße 2"
     assert row["Lieferfenster"] is None
     assert row["Rechnungsnummer"] is None and row["Rechnungsstatus"] is None
+
+    # With delivery planning on, the same order cannot be released yet.
+    delivering = orders_table([record], delivers=True).rows[0]
+    assert delivering[ORDER_HEADERS.index("Status")] == "Angaben fehlen"
 
 
 # ---------- donations ----------

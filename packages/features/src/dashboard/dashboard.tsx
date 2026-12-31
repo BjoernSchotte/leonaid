@@ -1,4 +1,7 @@
-import { useActionInUrl } from "../action-admin/action-location";
+import {
+  invoiceActionOptions,
+  useActionInUrl,
+} from "../action-admin/action-location";
 
 import {
   ArrowRight,
@@ -44,6 +47,7 @@ import { AcquirerStart } from "../acquisition/pwa-start";
 import { snapshotWindowLabel } from "../commitments/order-format";
 import { formatQuantities } from "../commitments/quantities";
 import { ADMIN_BASE, adminHref } from "@leonaid/ui/base-paths";
+import { FinanceOverview, hasFinanceOverview } from "./finance-overview";
 
 type DashboardMode = "acquirer" | "charity_admin";
 
@@ -669,6 +673,21 @@ export function RoleDashboardPage({
     queryFn: () => client.getActionDashboard(actionId),
     queryKey: ["dashboard", mode, actionId],
   });
+
+  if (
+    memberships.length === 0 &&
+    mode === "charity_admin" &&
+    hasFinanceOverview(identity) &&
+    invoiceActionOptions(identity).length > 0
+  ) {
+    return (
+      <FinanceOverview
+        client={client}
+        heading={`${greeting()}, ${identity.displayName.split(" ")[0]}`}
+        identity={identity}
+      />
+    );
+  }
 
   if (memberships.length === 0) {
     return (

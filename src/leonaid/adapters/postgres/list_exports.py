@@ -27,6 +27,15 @@ class AsyncpgListExportRepository:
         )
         return str(value) if value is not None else None
 
+    async def delivers(self, action_id: UUID) -> bool:
+        return bool(
+            await self._pool.fetchval(
+                "SELECT enabled FROM action_delivery_configuration"
+                " WHERE action_id = $1",
+                action_id,
+            )
+        )
+
     async def order_numbers(
         self, action_id: UUID, commitment_ids: Sequence[UUID]
     ) -> Mapping[UUID, str]:

@@ -859,7 +859,12 @@ export function MemberDetail({
                         )}. Sperren und Archivieren sind erst möglich, wenn eine weitere aktive Person Charity-Admin ist.`}
                 </p>
               ) : null}
-              <div className="cluster">
+              <div className="member-access-choice">
+                <p className="small muted">
+                  {member.status === "active"
+                    ? "Sperren: Die Person wird sofort abgemeldet. Sie können den Zugang jederzeit reaktivieren."
+                    : "Reaktivieren: Die Person kann sich wieder anmelden."}
+                </p>
                 {member.status === "active" ? (
                   <Button
                     data-testid="member-status-suspend"
@@ -882,6 +887,13 @@ export function MemberDetail({
                     Reaktivieren
                   </Button>
                 )}
+              </div>
+              <div className="member-access-choice">
+                <p className="small muted">
+                  Archivieren: beendet den Zugang endgültig, er lässt sich nicht
+                  reaktivieren. Rechnungen, Dokumente und Verlauf bleiben
+                  erhalten.
+                </p>
                 <Button
                   data-testid="member-status-archive"
                   disabled={busy || accessLocked}

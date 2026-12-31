@@ -32,6 +32,13 @@ from leonaid.application.crm import CompanyRecord, PersonRecord
 
 MATCH_KEY_MAX_LENGTH = 700
 
+# Trailing legal forms of a normalized company key, also spelled with dots
+# ("K. G." normalizes to "k g") and combined ("GmbH & Co. KG").
+_LEGAL_FORMS = re.compile(
+    r"(?: (?:ag|co|e ?g|e ?k|e ?v|g?gmbh|gbr|haftungsbeschraenkt|k ?g|kgaa"
+    r"|mbb|mbh|ohg|partg|partgmbb|se|ug))+$"
+)
+
 
 def normalize_match_name(value: str) -> str:
     """Return the PoC match key shared by imports and interactive matching."""
@@ -53,6 +60,16 @@ def normalize_match_name(value: str) -> str:
 
 def company_match_key(name: str) -> str:
     return normalize_match_name(name)
+
+
+def company_base_key(name: str) -> str:
+    """The match key without its legal form: "baeckerei sonnenseite".
+
+    Equal base keys are only a hint for a person to decide ("Müller GmbH" and
+    "Müller OHG" may be two companies); they never match automatically.
+    """
+
+    return _LEGAL_FORMS.sub("", company_match_key(name))
 
 
 def person_match_key(given_name: str, family_name: str) -> str:
@@ -131,6 +148,24 @@ class CrmMatchLookup(Protocol):
     ) -> tuple[PersonRecord, ...]: ...
 
 
+class SimilarCompanyLookup(Protocol):
+    """The bounded CRM queries for companies with another legal form."""
+
+    async def find_companies_by_match_key(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
+    async def find_companies_by_match_key_prefix(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
+
 def _unique[RecordT: (CompanyRecord, PersonRecord)](
     groups: Iterable[tuple[RecordT, ...]],
 ) -> tuple[RecordT, ...]:
@@ -166,6 +201,40 @@ async def find_company_matches(
         ),
     )
     return company_matches(_unique((by_key, by_name)), normalized_key)
+
+
+async def find_similar_companies(
+    crm: SimilarCompanyLookup,
+    company_name: str,
+    *,
+    correlation_id: str,
+) -> tuple[CompanyRecord, ...]:
+    """Companies whose name differs only in the legal form, or lacks one.
+
+    Reads the stored keys, so a company created in the Twenty UI appears after
+    the next key repair. Exact matches are not part of the result.
+    """
+
+    base_key = company_base_key(company_name)
+    if not base_key:
+        return ()
+    without_form, with_form = await asyncio.gather(
+        crm.find_companies_by_match_key(
+            base_key,
+            correlation_id=f"{correlation_id}:base",
+        ),
+        crm.find_companies_by_match_key_prefix(
+            base_key,
+            correlation_id=f"{correlation_id}:form",
+        ),
+    )
+    exact_key = company_match_key(company_name)
+    return tuple(
+        record
+        for record in _unique((without_form, with_form))
+        if company_base_key(record.data.name) == base_key
+        and company_match_key(record.data.name) != exact_key
+    )
 
 
 async def find_person_matches(

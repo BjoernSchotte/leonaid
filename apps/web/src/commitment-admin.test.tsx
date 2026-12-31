@@ -260,7 +260,7 @@ const rowNames = () =>
 describe("legacy orders URLs", () => {
   it("maps a status tab to the list view's filter", () => {
     expect(legacyOrdersSearch("?status=review_ready&action=a")).toBe(
-      "?action=a&view=all&f.status=review_ready",
+      "?action=a&view=all&f.status=review_ready&f.status=incomplete",
     );
     expect(legacyOrdersSearch("?status=all")).toBe("?view=all");
     expect(legacyOrdersSearch("?status=bogus")).toBe("");
@@ -311,6 +311,60 @@ describe("orders list", () => {
     expect(screen.getAllByRole("img", { name: "Angaben fehlen" })).toHaveLength(
       1,
     );
+  });
+
+  it("does not call an order Prüfbereit while its release would fail", async () => {
+    const client = fakeClient();
+    vi.mocked(client.getDeliveryConfiguration).mockResolvedValue({
+      actionId,
+      enabled: true,
+      revision: 1,
+      timezone: "Europe/Berlin",
+      windows: [],
+    } as unknown as Awaited<
+      ReturnType<LeonAidApiClient["getDeliveryConfiguration"]>
+    >);
+    await renderPage("?view=all&f.status=incomplete", client);
+    // Review-ready, but without delivery address and window.
+    await waitFor(() =>
+      expect(rowNames()).toEqual(["Café Mitte", "Musterwerk GmbH"]),
+    );
+    cleanup();
+    await renderPage("?view=all&f.status=review_ready", client);
+    expect(rowNames()).toEqual([]);
+    cleanup();
+    await renderPage("?view=all&open=c1", client);
+    await waitFor(() => {
+      const pane = document.querySelector('[data-commitment-id="c1"]');
+      expect(pane?.textContent).toContain("Angaben fehlen");
+      expect(pane?.textContent).not.toContain("Prüfbereit");
+    });
+  });
+
+  it("tells a role without order access why nothing is listed", () => {
+    window.history.replaceState(null, "", "/admin/orders");
+    const client = fakeClient();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ToastProvider>
+          <HotkeyProvider>
+            <CommitmentAdminPage
+              client={client}
+              identity={{
+                ...identity,
+                actionMemberships: [],
+                globalRoles: ["finance_reader"],
+                invoiceActions: [{ actionId, actionName: "Krapfentaxi" }],
+              }}
+            />
+          </HotkeyProvider>
+        </ToastProvider>
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Kein Zugriff auf Bestellungen" }),
+    ).toBeTruthy();
+    expect(client.listCommitments).not.toHaveBeenCalled();
   });
 
   it("keeps the old status links working", async () => {

@@ -2798,6 +2798,12 @@ class SponsorMatchResponse(TransportModel):
     normalized_key: str
     input: SponsorDraftResponse
     candidates: list[SponsorMatchCandidateResponse]
+    similar_candidates: list[SponsorMatchCandidateResponse] = Field(
+        description=(
+            "Only without an exact match: companies whose name differs in the "
+            "legal form. Select one, or create the sponsor without a selection."
+        )
+    )
 
 
 class ResolveSponsorMatchRequest(TransportModel):

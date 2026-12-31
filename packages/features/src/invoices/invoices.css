@@ -288,3 +288,13 @@
 .inv-ledger-note {
   display: block;
 }
+
+/* A final command with its effect, set apart from the next step. */
+.inv-cancel-section {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-3);
+}
+.inv-cancel-section p {
+  margin: 0;
+}

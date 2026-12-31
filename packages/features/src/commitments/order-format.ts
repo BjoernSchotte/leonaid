@@ -68,6 +68,26 @@ export function detailsMissing(
   );
 }
 
+/**
+ * What the order list and its pane show. A review-ready order can still lack
+ * data, for example when delivery planning was switched on after it came in.
+ * Its invoice cannot be released yet, so it is not shown as "Prüfbereit".
+ */
+export type OrderDisplayStatus = OrderStatus | "incomplete";
+
+export const displayStatusLabels: Readonly<Record<OrderDisplayStatus, string>> =
+  { ...statusLabels, incomplete: "Angaben fehlen" };
+
+export function displayStatus(
+  commitment: CommitmentResponse,
+  deliveryOn: boolean,
+): OrderDisplayStatus {
+  return commitment.status === "review_ready" &&
+    detailsMissing(commitment, deliveryOn)
+    ? "incomplete"
+    : commitment.status;
+}
+
 /** "08" for a full hour, "08:30" otherwise (prototype: "07–09 Uhr"). */
 export function clock(value: string) {
   const time = value.slice(0, 5);

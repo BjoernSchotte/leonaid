@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
@@ -330,6 +331,29 @@ async def test_no_repository_call_without_any_readable_type() -> None:
         == ()
     )
     assert repository.criteria == []
+
+
+@pytest.mark.asyncio
+async def test_an_order_that_lacks_data_is_not_called_review_ready() -> None:
+    order = replace(
+        hit(
+            SearchResultType.ORDER,
+            title="Krapfenhaus GmbH",
+            status="review_ready",
+            detail="B-1042",
+        ),
+        incomplete=True,
+    )
+    service = SearchService(RecordingRepository((order,)), clock=lambda: NOW)
+
+    results = await service.search(
+        principal(global_roles=frozenset({GlobalRole.SYSTEM_ADMIN})),
+        SearchQuery("Krapf"),
+    )
+
+    assert [item.context for item in results] == [
+        "B-1042 · Krapfentaxi · Angaben fehlen"
+    ]
 
 
 @pytest.mark.asyncio

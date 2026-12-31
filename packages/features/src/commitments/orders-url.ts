@@ -29,6 +29,8 @@ export function legacyOrdersSearch(search: string): string | null {
     if (!hasListState && (status === "all" || statuses.has(status))) {
       params.set("view", "all");
       if (status !== "all") params.set("f.status", status);
+      // The old link meant the stored status; the list splits it in two.
+      if (status === "review_ready") params.append("f.status", "incomplete");
     }
   }
 

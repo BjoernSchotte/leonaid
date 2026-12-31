@@ -23,6 +23,7 @@ from leonaid.application.crm import (
 from leonaid.application.crm_matching import (
     find_company_matches,
     find_person_matches,
+    find_similar_companies,
     normalize_match_name,
 )
 from leonaid.application.errors import Conflict
@@ -152,6 +153,9 @@ class SponsorMatchResult:
     normalized_key: str
     input: SponsorDraft
     candidates: tuple[SponsorMatchCandidate, ...]
+    # Without an exact match: companies that differ only in the legal form.
+    # The acquirer decides whether one of them is meant.
+    similar_candidates: tuple[SponsorMatchCandidate, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -345,6 +349,7 @@ class SponsorMatchingService:
                     correlation_id=f"{request_id}:recover",
                 )
                 if expected_status is SponsorMatchStatus.NO_MATCH
+                and selected_twenty_id is None
                 else None
             )
             if recovered is not None:
@@ -362,13 +367,10 @@ class SponsorMatchingService:
                         "sponsor_match_changed",
                         "Der CRM-Bestand hat sich geändert. Bitte die Treffer erneut prüfen.",
                     )
-                if preview.status is SponsorMatchStatus.NO_MATCH:
-                    if selected_twenty_id is not None:
-                        raise Conflict(
-                            "sponsor_match_selection_invalid",
-                            "Für eine Neuanlage darf kein bestehender Treffer "
-                            "gewählt sein.",
-                        )
+                if (
+                    preview.status is SponsorMatchStatus.NO_MATCH
+                    and selected_twenty_id is None
+                ):
                     candidate, contact_twenty_id = await self._create_candidate(
                         draft,
                         primary_id=primary_id,
@@ -440,42 +442,61 @@ class SponsorMatchingService:
         evaluated_at: datetime,
     ) -> SponsorMatchResult:
         records: tuple[CompanyRecord | PersonRecord, ...]
+        similar: tuple[CompanyRecord, ...] = ()
         if draft.party_kind is CrmPartyKind.COMPANY:
-            records = await self._matching_companies(
-                draft,
+            assert draft.company_name is not None
+            records = await find_company_matches(
+                self._crm,
+                draft.company_name,
                 correlation_id=f"{request_id}:company-preview",
             )
+            if not records:
+                similar = await find_similar_companies(
+                    self._crm,
+                    draft.company_name,
+                    correlation_id=f"{request_id}:company-similar",
+                )
         else:
             records = await self._matching_people(
                 draft,
                 correlation_id=f"{request_id}:person-preview",
             )
-        party_ids = tuple(record.twenty_id for record in records)
+        party_ids = tuple(record.twenty_id for record in (*records, *similar))
         assigned = await self._repository.assigned_acquirers(
             action_id,
             draft.party_kind,
             party_ids,
             evaluated_at=evaluated_at,
         )
-        candidates = tuple(
-            sorted(
-                (
+
+        def sorted_candidates(
+            found: tuple[CompanyRecord | PersonRecord, ...],
+        ) -> tuple[SponsorMatchCandidate, ...]:
+            return tuple(
+                sorted(
                     (
-                        self._company_candidate(record, assigned)
-                        if isinstance(record, CompanyRecord)
-                        else self._person_candidate(record, assigned)
-                    )
-                    for record in records
-                ),
-                key=lambda item: (item.display_name.casefold(), str(item.twenty_id)),
+                        (
+                            self._company_candidate(record, assigned)
+                            if isinstance(record, CompanyRecord)
+                            else self._person_candidate(record, assigned)
+                        )
+                        for record in found
+                    ),
+                    key=lambda item: (
+                        item.display_name.casefold(),
+                        str(item.twenty_id),
+                    ),
+                )
             )
-        )
+
+        candidates = sorted_candidates(records)
         return SponsorMatchResult(
             status=match_status(len(candidates)),
             party_kind=draft.party_kind,
             normalized_key=draft.normalized_key,
             input=draft,
             candidates=candidates,
+            similar_candidates=sorted_candidates(similar),
         )
 
     async def _authorize(
@@ -491,19 +512,6 @@ class SponsorMatchingService:
             evaluated_at=evaluated_at,
         ):
             raise concealed_resource()
-
-    async def _matching_companies(
-        self,
-        draft: SponsorDraft,
-        *,
-        correlation_id: str,
-    ) -> tuple[CompanyRecord, ...]:
-        assert draft.company_name is not None
-        return await find_company_matches(
-            self._crm,
-            draft.company_name,
-            correlation_id=correlation_id,
-        )
 
     async def _matching_people(
         self,
@@ -527,7 +535,7 @@ class SponsorMatchingService:
     ) -> SponsorMatchCandidate:
         if selected_twenty_id is None and len(preview.candidates) == 1:
             return preview.candidates[0]
-        for candidate in preview.candidates:
+        for candidate in (*preview.candidates, *preview.similar_candidates):
             if candidate.twenty_id == selected_twenty_id:
                 return candidate
         raise Conflict(

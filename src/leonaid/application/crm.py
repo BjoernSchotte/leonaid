@@ -261,6 +261,15 @@ class CrmGateway(Protocol):
         correlation_id: str,
     ) -> tuple[CompanyRecord, ...]: ...
 
+    async def find_companies_by_match_key_prefix(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]:
+        """Companies whose key is ``match_key`` followed by further words."""
+        ...
+
     async def get_company(
         self,
         twenty_id: UUID,

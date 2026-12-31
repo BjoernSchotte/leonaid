@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from uuid import UUID
@@ -15,8 +16,10 @@ from leonaid.application.crm import (
 )
 from leonaid.application.crm_matching import (
     candidate_company_query,
+    company_base_key,
     company_match_key,
     company_matches,
+    find_similar_companies,
     normalize_match_name,
     person_match_key,
     person_matches,
@@ -144,3 +147,61 @@ def test_stored_match_keys_equal_the_draft_keys_for_every_spelling_variant() -> 
     assert person_match_key("", "") == ""
     # The ASCII-folded token is the name-search fallback for unkeyed records.
     assert candidate_company_query("Großbäckerei Übermut K.G.") == "grossbaeckerei"
+
+
+@pytest.mark.parametrize(
+    ("name", "base"),
+    [
+        ("Baeckerei Sonnenseite", "baeckerei sonnenseite"),
+        ("Bäckerei Sonnenseite KG", "baeckerei sonnenseite"),
+        ("Bäckerei Sonnenseite K. G.", "baeckerei sonnenseite"),
+        ("Müller GmbH & Co. KG", "mueller"),
+        ("Müller UG (haftungsbeschränkt)", "mueller"),
+        ("Sportfreunde Stein e.V.", "sportfreunde stein"),
+        ("KG Stein", "kg stein"),
+        ("AG", "ag"),
+        ("Verlag", "verlag"),
+    ],
+)
+def test_base_key_drops_only_trailing_legal_forms(name: str, base: str) -> None:
+    assert company_base_key(name) == base
+
+
+def test_similar_companies_differ_only_in_the_legal_form() -> None:
+    def company(number: int, name: str) -> CompanyRecord:
+        return CompanyRecord(twenty_id=UUID(int=number), data=CompanyData(name=name))
+
+    stored = (
+        company(1, "Müller"),
+        company(2, "Müller GmbH"),
+        company(3, "Mueller OHG"),
+        company(4, "Müller Bau GmbH"),
+        company(5, "Müllerei GmbH"),
+    )
+
+    class Crm:
+        async def find_companies_by_match_key(
+            self, match_key: str, *, correlation_id: str
+        ) -> tuple[CompanyRecord, ...]:
+            return tuple(
+                item
+                for item in stored
+                if company_match_key(item.data.name) == match_key
+            )
+
+        async def find_companies_by_match_key_prefix(
+            self, match_key: str, *, correlation_id: str
+        ) -> tuple[CompanyRecord, ...]:
+            return tuple(
+                item
+                for item in stored
+                if company_match_key(item.data.name).startswith(f"{match_key} ")
+            )
+
+    def similar(name: str) -> list[str]:
+        found = asyncio.run(find_similar_companies(Crm(), name, correlation_id="test"))
+        return [item.data.name for item in found]
+
+    assert similar("Mueller") == ["Müller GmbH", "Mueller OHG"]
+    assert similar("Müller GmbH") == ["Müller", "Mueller OHG"]
+    assert similar("Meier") == []

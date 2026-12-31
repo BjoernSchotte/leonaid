@@ -16,7 +16,11 @@ import {
   WrapEmail,
 } from "../invoices/invoice-detail";
 import { formatDateTime, formatFileSize } from "../invoices/invoice-format";
-import { commandKey, forgetCommandKey } from "../invoices/invoice-model";
+import {
+  commandKey,
+  documentProducedAt,
+  forgetCommandKey,
+} from "../invoices/invoice-model";
 import { donationErrorMessage } from "./donation-model";
 
 /**
@@ -114,7 +118,7 @@ export function DonationDocument({
       documentId={generated.id}
       filename={generated.filename ?? fallbackFilename}
       kind={kind}
-      producedAt={generated.availableAt ?? generated.createdAt}
+      producedAt={documentProducedAt(generated)}
       sizeBytes={generated.sizeBytes}
       version={generated.version}
     />

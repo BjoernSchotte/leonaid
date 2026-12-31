@@ -4,10 +4,10 @@ description: Cancel an invoice, find and send the cancellation invoice, and mark
 docId: DOC-P054
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
-reviewer: Björn Schotte
+contentRevision: 3
+reviewedRevision: 3
+verifiedAgainst: c259ff675db12ce4e327682dcc67bc8bbb782f3f
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Role:** charity admin of the action or global `finance_manager`. Both can also
@@ -25,7 +25,8 @@ The interface is German. This page gives the German labels in bold.
 
 1. Open **Rechnungen** in the back office and select the invoice. The detail
    pane opens.
-2. Select **Stornieren**.
+2. In the section **Rechnung stornieren** at the bottom, select
+   **Stornieren**.
 3. Enter the **Grund der Stornierung** (reason), at least eight characters. It
    stays internal: the section **Storno** of the invoice shows it, the
    cancellation invoice does not.

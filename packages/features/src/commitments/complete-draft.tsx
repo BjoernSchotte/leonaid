@@ -116,6 +116,7 @@ export function CompleteDraft({
               }}
               invoiceAddress={order.invoiceRecipient}
               disabled={complete.isPending}
+              noWindowHint="Der Entwurf bleibt bis dahin gespeichert."
               refresh={() => void context.refetch()}
               refreshing={context.isFetching}
             />
