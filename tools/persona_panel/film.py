@@ -2,6 +2,7 @@
 """Films of persona sessions: compose input, rendering and an index page.
 
     film.py REPORT_DIR [--render [--max-mb N]] [ID ...]
+    film.py REPORT_DIR --index
 
 Without IDs it takes every persona with a video (<ID>.webm) in REPORT_DIR.
 
@@ -20,7 +21,8 @@ locked-down container without network into REPORT_DIR/films/<ID>/, and writes
 REPORT_DIR/films/index.html: each film with the persona's final screenshot
 and links to its report and the run's synthesis. --max-mb N (or env
 LEONAID_FILM_MAX_MB) sets the size budget of one film; 0 or none means no
-budget. Without it the screencast's own default applies.
+budget. Without it the screencast's own default applies. --index only
+rebuilds films/index.html from what the folder holds.
 """
 
 from __future__ import annotations
@@ -290,63 +292,146 @@ def render(folder: Path, sheet_id: str, budget: str | None = None) -> None:
     print(f"{sheet_id}: films/{sheet_id}/review.mp4")
 
 
+def report_of(folder: Path, sheet_id: str) -> dict[str, Any]:
+    path = folder / f"{sheet_id}.json"
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text("utf-8"))
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
 def index(folder: Path, sheets: dict[str, Sheet]) -> Path:
-    """films/index.html: every rendered film with screenshot and report."""
-    rows = []
+    """films/index.html: one mobile-first page with every persona's film,
+    goal, verdict, final screenshot and report; a persona without a film
+    still shows what exists."""
+    cards = []
     for sheet_id, sheet in sheets.items():
         film = folder / "films" / sheet_id / "review.mp4"
-        if not film.exists():
+        still = folder / f"{sheet_id}-final.png"
+        report = report_of(folder, sheet_id)
+        if not (film.exists() or still.exists() or report):
             continue
-        name = html.escape(f"{sheet.name}, {sheet.role}")
-        links = [f'<a href="{sheet_id}/review.mp4">Film</a>']
-        for label, linked in (
-            ("Bericht", f"{sheet_id}.md"),
-            ("Endstand", f"{sheet_id}-final.png"),
-        ):
-            if (folder / linked).exists():
-                links.append(f'<a href="../{linked}">{label}</a>')
-        still = (
-            f'<img src="../{sheet_id}-final.png" alt="Endstand von {name}">'
-            if (folder / f"{sheet_id}-final.png").exists()
-            else ""
-        )
-        rows.append(
-            f"<section><h2>{html.escape(sheet_id)}: {name}</h2>"
-            f'<div class="pair"><video controls preload="metadata" '
-            f'src="{sheet_id}/review.mp4"><track kind="captions" srclang="de" '
-            f'src="{sheet_id}/review.vtt" default></video>{still}</div>'
-            f"<p>{' · '.join(links)}</p></section>"
+        name = html.escape(sheet.name)
+        role = html.escape(sheet.role)
+        device = "Handy" if sheet.device == "phone" else "Desktop"
+        parts = [
+            f'<header><span class="id">{html.escape(sheet_id)}</span>'
+            f"<div><h2>{name}</h2><p>{role} · {device}</p></div></header>"
+        ]
+        if film.exists():
+            track = (
+                f'<track kind="captions" srclang="de" label="Deutsch" '
+                f'src="{sheet_id}/review.vtt" default>'
+                if (folder / "films" / sheet_id / "review.vtt").exists()
+                else ""
+            )
+            parts.append(
+                f'<video controls playsinline preload="metadata" '
+                f'src="{sheet_id}/review.mp4">{track}</video>'
+            )
+        else:
+            parts.append('<p class="missing">Kein Film für diese Sitzung.</p>')
+        for label, key in (("Ziel", "goal"), ("Urteil", "verdict")):
+            text = " ".join(str(report.get(key) or "").split())
+            if text:
+                parts.append(
+                    f'<p class="quote"><b>{label}:</b> {html.escape(text)}</p>'
+                )
+        if still.exists():
+            parts.append(
+                f"<details><summary>Endstand</summary>"
+                f'<img loading="lazy" src="../{still.name}" '
+                f'alt="Letzter Bildschirm von {name}"></details>'
+            )
+        links = [
+            f'<a href="../{linked}">{label}</a>'
+            for label, linked in (
+                ("Bericht", f"{sheet_id}.md"),
+                ("Film laden", f"films/{sheet_id}/review.mp4"),
+            )
+            if (folder / linked).exists()
+        ]
+        if links:
+            parts.append(f'<p class="links">{" · ".join(links)}</p>')
+        cards.append(
+            f'<article id="{html.escape(sheet_id)}">{"".join(parts)}</article>'
         )
     synthesis = (
-        '<p><a href="../synthesis.md">Synthese des Laufs</a></p>'
+        '<a class="button" href="../synthesis.md">Synthese des Laufs</a>'
         if (folder / "synthesis.md").exists()
         else ""
     )
+    jump = " ".join(
+        f'<a href="#{html.escape(i)}">{html.escape(i)}</a>'
+        for i in sheets
+        if (folder / "films" / i / "review.mp4").exists()
+    )
     page = f"""<!DOCTYPE html>
 <html lang="de"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Persona-Panel {html.escape(folder.name)}</title>
 <style>
-body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 72rem;
-  padding: 0 1rem; color: #14232b; }}
-.pair {{ display: grid; grid-template-columns: 3fr 1fr; gap: 1rem; align-items: start; }}
-video, img {{ width: 100%; border: 1px solid #c9d3d8; border-radius: 6px; }}
-section {{ margin-block: 2.5rem; }}
-</style></head><body>
+:root {{ --bg: #f4f7f8; --card: #fff; --ink: #14232b; --muted: #55666f;
+  --line: #d5dee2; --accent: #0f7a63; }}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --bg: #0c171c; --card: #13232a; --ink: #e8f0f2; --muted: #9db0b8;
+    --line: #24383f; --accent: #5fd3b3; }} }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; background: var(--bg); color: var(--ink);
+  font: 16px/1.5 system-ui, -apple-system, sans-serif;
+  padding: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    2rem max(1rem, env(safe-area-inset-left)); }}
+main {{ max-width: 46rem; margin: 0 auto; }}
+h1 {{ font-size: 1.5rem; line-height: 1.2; margin: .5rem 0; }}
+.lead {{ color: var(--muted); margin: 0 0 1rem; }}
+nav {{ position: sticky; top: 0; z-index: 1; background: var(--bg);
+  display: flex; gap: .5rem; overflow-x: auto; padding: .5rem 0;
+  scrollbar-width: none; }}
+nav a, .button {{ flex: none; text-decoration: none; color: var(--accent);
+  border: 1px solid var(--line); border-radius: 999px; padding: .35rem .8rem;
+  background: var(--card); font-weight: 600; font-size: .9rem; }}
+.button {{ display: inline-block; margin-bottom: 1rem; }}
+article {{ background: var(--card); border: 1px solid var(--line);
+  border-radius: 14px; padding: 1rem; margin: 1rem 0; scroll-margin-top: 3.5rem; }}
+header {{ display: flex; gap: .75rem; align-items: center; margin-bottom: .75rem; }}
+header h2 {{ font-size: 1.1rem; margin: 0; }}
+header p {{ margin: 0; color: var(--muted); font-size: .9rem; }}
+.id {{ flex: none; width: 2.75rem; height: 2.75rem; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 700; font-size: .8rem;
+  background: var(--accent); color: var(--card); }}
+video {{ display: block; width: 100%; aspect-ratio: 16 / 9; background: #000;
+  border-radius: 10px; }}
+.quote {{ margin: .75rem 0 0; }}
+.missing {{ color: var(--muted); font-style: italic; }}
+details {{ margin-top: .75rem; }}
+summary {{ cursor: pointer; color: var(--accent); font-weight: 600; min-height: 44px;
+  display: flex; align-items: center; }}
+details img {{ display: block; max-width: 100%; max-height: 80vh; margin: .5rem auto 0;
+  border: 1px solid var(--line); border-radius: 8px; }}
+.links {{ margin: .75rem 0 0; font-size: .95rem; }}
+.links a {{ color: var(--accent); }}
+</style></head><body><main>
 <h1>Persona-Panel {html.escape(folder.name)}</h1>
-<p>Synthetische Sitzungen: erfundene Personas, keine Nutzerforschung.</p>
+<p class="lead">Synthetische Sitzungen: erfundene Personas, keine Nutzerforschung.</p>
 {synthesis}
-{"".join(rows) or "<p>Keine Filme.</p>"}
-</body></html>
+<nav aria-label="Personas">{jump}</nav>
+{"".join(cards) or "<p>Keine Filme.</p>"}
+</main></body></html>
 """
     target = folder / "films" / "index.html"
+    target.parent.mkdir(mode=0o700, exist_ok=True)
     target.write_text(page, encoding="utf-8")
     return target
 
 
 def main(argv: list[str]) -> int:
     rendering = "--render" in argv
-    argv = [arg for arg in argv if arg != "--render"]
+    only_index = "--index" in argv
+    argv = [arg for arg in argv if arg not in {"--render", "--index"}]
     budget_text = os.environ.get("LEONAID_FILM_MAX_MB")
     if "--max-mb" in argv:
         at = argv.index("--max-mb")
@@ -367,6 +452,9 @@ def main(argv: list[str]) -> int:
     failed = []
     try:
         sheets = {sheet.id: sheet for sheet in load()}
+        if only_index:
+            print(f"index: {index(folder, sheets)}")
+            return 0
         ids = argv[1:] or sorted(
             path.stem for path in folder.glob("*.webm") if path.stem in sheets
         )
