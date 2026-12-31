@@ -4,8 +4,8 @@ description: Create, review and activate the § 5 DDG details and the texts of t
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 8
-reviewedRevision: 8
+contentRevision: 9
+reviewedRevision: 9
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Björn Schotte
 ---
@@ -70,9 +70,9 @@ app and in the acquisition app, the links are below your name or in the
    whole section. The template marks this with a `[[ … ]]` note that LeonAid
    reports as an open placeholder until you remove it. The system administration switches on the
    feature flag **Offline-Erfassung in der Akquise-App** only once a notice
-   with this section is active. Claude Code proposed the text; like every
-   version it applies only after **Prüfen und aktivieren** (review by Björn
-   Schotte open).
+   with this section is active. Björn Schotte reviewed and approved the text
+   legally; like every version it applies only after **Prüfen und
+   aktivieren**.
    The notice also contains the section "Benachrichtigungen auf deinem
    Gerät": that LeonAid stores, per device, the address at the notification
    service of the browser or operating system (Google, Apple, Mozilla or
@@ -82,8 +82,8 @@ app and in the acquisition app, the links are below your name or in the
    address deletes it. Keep it only when notifications are active; it too
    carries a `[[ … ]]` note. The system administration switches on the
    feature flag **Benachrichtigungen in der Akquise-App** only once a notice
-   with this section is active. Claude Code proposed this text as well (legal
-   review open).
+   with this section is active. Björn Schotte reviewed and approved this
+   text legally as well.
 4. Format: separate paragraphs with an empty line. `## ` at the start of a line
    starts a heading, `- ` a list item.
 5. Choose **Als Entwurf speichern**.

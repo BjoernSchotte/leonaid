@@ -4,8 +4,8 @@ description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz a
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 8
-reviewedRevision: 8
+contentRevision: 9
+reviewedRevision: 9
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Björn Schotte
 ---
@@ -75,9 +75,9 @@ deinem Namen beziehungsweise im Menü **Mehr**.
    Vorlage markiert das mit einem `[[ … ]]`-Hinweis, den LeonAid bis zum
    Entfernen als offenen Platzhalter meldet. Die System-Administration schaltet das
    Feature-Flag **Offline-Erfassung in der Akquise-App** erst ein, wenn ein
-   Hinweis mit diesem Abschnitt aktiv ist. Den Text hat Claude Code
-   vorgeschlagen; wie jede Fassung gilt er erst nach **Prüfen und
-   aktivieren** (Prüfung durch Björn Schotte offen).
+   Hinweis mit diesem Abschnitt aktiv ist. Den Text hat Björn Schotte
+   rechtlich geprüft und freigegeben; wie jede Fassung gilt er erst nach
+   **Prüfen und aktivieren**.
    Der Hinweis enthält außerdem den Abschnitt „Benachrichtigungen auf deinem
    Gerät“: dass LeonAid je Gerät die Adresse beim Benachrichtigungsdienst
    des Browsers oder Betriebssystems (Google, Apple, Mozilla oder Microsoft)
@@ -88,8 +88,8 @@ deinem Namen beziehungsweise im Menü **Mehr**.
    Benachrichtigungen aktiv sind; auch er trägt einen `[[ … ]]`-Hinweis. Die
    System-Administration schaltet das Feature-Flag **Benachrichtigungen in
    der Akquise-App** erst ein, wenn ein Hinweis mit diesem Abschnitt aktiv
-   ist. Auch diesen Text hat Claude Code vorgeschlagen (rechtliche Prüfung
-   offen).
+   ist. Auch diesen Text hat Björn Schotte rechtlich geprüft und
+   freigegeben.
 4. Format: Trenne Absätze durch eine Leerzeile. `## ` am Zeilenanfang beginnt
    eine Überschrift, `- ` einen Listenpunkt.
 5. Wähle **Als Entwurf speichern**.
