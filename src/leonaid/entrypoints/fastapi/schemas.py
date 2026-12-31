@@ -257,9 +257,45 @@ class MemberDirectoryMemberResponse(TransportModel):
     active_session_count: int = Field(ge=0)
 
 
+AccountStatusReasonValue = Literal[
+    "own_request", "left_club", "device_lost", "misuse_suspected", "other"
+]
+
+
 class ChangeMemberStatusRequest(TransportModel):
     status: Literal["active", "suspended", "archived"]
     expected_revision: int = Field(ge=1)
+    reason: AccountStatusReasonValue | None = Field(
+        default=None,
+        description="Why the account is suspended or archived; kept in the audit log.",
+    )
+
+
+class MemberHistoryEntryResponse(TransportModel):
+    id: UUID
+    event_type: Literal[
+        "identity.account.created",
+        "identity.account.status_changed",
+        "identity.global_role.granted",
+        "identity.global_role.revoked",
+        "identity.action_membership.granted",
+        "identity.action_membership.revoked",
+        "identity.email_change.requested",
+        "identity.email_change.confirmed",
+    ]
+    occurred_at: datetime
+    actor_display_name: str | None = Field(
+        description="Null: changed from the server's command line."
+    )
+    action_name: str | None
+    role_label: str | None
+    previous_status: Literal["invited", "active", "suspended", "archived"] | None
+    new_status: Literal["invited", "active", "suspended", "archived"] | None
+    reason: AccountStatusReasonValue | None
+
+
+class MemberHistoryResponse(TransportModel):
+    items: list[MemberHistoryEntryResponse]
 
 
 class MemberStatusChangeResponse(TransportModel):

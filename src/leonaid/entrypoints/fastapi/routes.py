@@ -193,11 +193,13 @@ from leonaid.application.feature_flags import FeatureFlagService
 from leonaid.application.identity import (
     ROLE_LABELS,
     STATUS_LABELS,
+    AccountStatusReason,
     IdentityAdministrationService,
     PreferredSurface,
     IdentityQueryService,
     MemberDirectoryQuery,
     RoleAssignmentChange,
+    role_label,
 )
 from leonaid.application.invitations import InvitationService
 from leonaid.application.document_logos import DocumentLogoService
@@ -457,6 +459,8 @@ from leonaid.entrypoints.fastapi.schemas import (
     LoginDispatchResponse,
     LogoutResponse,
     MemberDirectoryMemberResponse,
+    MemberHistoryEntryResponse,
+    MemberHistoryResponse,
     MemberDirectoryResponse,
     SearchResponse,
     SearchResultResponse,
@@ -2879,6 +2883,50 @@ async def get_member(
     return MemberDirectoryMemberResponse.model_validate(member)
 
 
+@router.get(
+    "/api/v1/admin/members/{user_id}/history",
+    operation_id="getMemberHistory",
+    response_model=MemberHistoryResponse,
+    responses=AUTHENTICATED_ERROR_RESPONSES,
+    tags=["identity"],
+)
+async def get_member_history(
+    user_id: UUID,
+    request: Request,
+    response: Response,
+) -> MemberHistoryResponse:
+    actor = await identity_service(request).authenticate(session_token(request))
+    entries = await identity_service(request).member_history(actor, user_id)
+    response.headers["Cache-Control"] = "no-store"
+    return MemberHistoryResponse(
+        items=[
+            MemberHistoryEntryResponse.model_validate(
+                {
+                    "id": entry.id,
+                    "event_type": entry.event_type,
+                    "occurred_at": entry.occurred_at,
+                    "actor_display_name": entry.actor_display_name,
+                    "action_name": entry.action_name,
+                    "role_label": (
+                        role_label(
+                            entry.role,
+                            in_action=entry.event_type.startswith(
+                                "identity.action_membership."
+                            ),
+                        )
+                        if entry.role
+                        else None
+                    ),
+                    "previous_status": entry.previous_status,
+                    "new_status": entry.new_status,
+                    "reason": entry.reason,
+                }
+            )
+            for entry in entries
+        ]
+    )
+
+
 @router.patch(
     "/api/v1/admin/members/{user_id}/status",
     operation_id="changeMemberStatus",
@@ -2900,6 +2948,7 @@ async def change_member_status(
         expected_revision=body.expected_revision,
         idempotency_key=request.headers.get("Idempotency-Key", ""),
         request_id=request_id(request),
+        reason=AccountStatusReason(body.reason) if body.reason else None,
     )
     response.headers["Cache-Control"] = "no-store"
     return MemberStatusChangeResponse(

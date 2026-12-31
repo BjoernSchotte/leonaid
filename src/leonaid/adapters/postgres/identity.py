@@ -12,6 +12,7 @@ import asyncpg
 from leonaid.application.errors import Conflict
 from leonaid.application.identity import (
     AccountStatusChange,
+    AccountStatusReason,
     ROLE_LABELS,
     STATUS_LABELS,
     AuthenticatedIdentity,
@@ -19,6 +20,7 @@ from leonaid.application.identity import (
     MemberDirectoryMember,
     MemberDirectoryMembership,
     MemberDirectorySnapshot,
+    MemberHistoryEntry,
     RoleAssignmentChange,
     PreferredSurface,
 )
@@ -850,6 +852,83 @@ class AsyncpgIdentityRepository:
             ),
         )
 
+    async def member_history(
+        self, user_id: UUID, *, limit: int
+    ) -> tuple[MemberHistoryEntry, ...]:
+        """Read the account's history from the audit log.
+
+        Sign-ins, sessions and failed attempts are left out: they are no
+        change of the account.
+        """
+
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT
+                    event.id,
+                    event.event_type,
+                    event.occurred_at,
+                    event.payload,
+                    actor.display_name AS actor_display_name,
+                    action.name AS action_name
+                FROM audit_event AS event
+                LEFT JOIN user_account AS actor ON actor.id = event.actor_user_id
+                LEFT JOIN charity_action AS action ON action.id = event.action_id
+                WHERE (
+                    event.entity_type IN ('user_account', 'user_global_role')
+                    AND event.entity_id = $1
+                    AND event.event_type IN (
+                        'identity.account.created',
+                        'identity.account.status_changed',
+                        'identity.global_role.granted',
+                        'identity.global_role.revoked'
+                    )
+                ) OR (
+                    event.entity_type = 'action_membership'
+                    AND event.payload ->> 'userId' = $1::text
+                    AND event.event_type IN (
+                        'identity.action_membership.granted',
+                        'identity.action_membership.revoked'
+                    )
+                ) OR (
+                    event.entity_type = 'email_change_request'
+                    AND event.entity_id IN (
+                        SELECT id FROM email_change_request WHERE user_id = $1
+                    )
+                    AND event.event_type IN (
+                        'identity.email_change.requested',
+                        'identity.email_change.confirmed'
+                    )
+                )
+                ORDER BY event.occurred_at DESC, event.id DESC
+                LIMIT $2
+                """,
+                user_id,
+                limit,
+            )
+        entries: list[MemberHistoryEntry] = []
+        for row in rows:
+            raw = row["payload"]
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+            previous = payload.get("previousStatus")
+            new = payload.get("newStatus")
+            reason = payload.get("reason")
+            role = payload.get("role")
+            entries.append(
+                MemberHistoryEntry(
+                    id=row["id"],
+                    event_type=str(row["event_type"]),
+                    occurred_at=row["occurred_at"],
+                    actor_display_name=row["actor_display_name"],
+                    action_name=row["action_name"],
+                    role=str(role) if role else None,
+                    previous_status=AccountStatus(previous) if previous else None,
+                    new_status=AccountStatus(new) if new else None,
+                    reason=AccountStatusReason(reason) if reason else None,
+                )
+            )
+        return tuple(entries)
+
     async def transition_account_status(
         self,
         user_id: UUID,
@@ -860,6 +939,7 @@ class AsyncpgIdentityRepository:
         idempotency_key: str,
         request_hash: str,
         request_id: str,
+        reason: AccountStatusReason | None = None,
     ) -> AccountStatusChange | None:
         async with self._pool.acquire() as connection:
             async with connection.transaction():
@@ -1025,6 +1105,7 @@ class AsyncpgIdentityRepository:
                         "revision": changed.revision,
                         "revokedSessionCount": revoked_session_count,
                         "idempotencyKey": idempotency_key,
+                        **({"reason": reason.value} if reason else {}),
                     },
                     occurred_at=occurred_at,
                 )

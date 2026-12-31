@@ -33,6 +33,20 @@ from leonaid.platform.navigation import NavigationItem
 from leonaid.platform.base_paths import ADMIN_BASE, PWA_BASE
 
 
+class AccountStatusReason(StrEnum):
+    """Why an account was suspended or archived.
+
+    A fixed choice, not free text: the audit log keeps it for good, and it
+    must not collect remarks about a person.
+    """
+
+    OWN_REQUEST = "own_request"
+    LEFT_CLUB = "left_club"
+    DEVICE_LOST = "device_lost"
+    MISUSE_SUSPECTED = "misuse_suspected"
+    OTHER = "other"
+
+
 class PreferredSurface(StrEnum):
     """The app a member chose as start area (specs/multi-domain §6.7)."""
 
@@ -71,7 +85,12 @@ class IdentityRepository(Protocol):
         idempotency_key: str,
         request_hash: str,
         request_id: str,
+        reason: AccountStatusReason | None = None,
     ) -> AccountStatusChange | None: ...
+
+    async def member_history(
+        self, user_id: UUID, *, limit: int
+    ) -> tuple[MemberHistoryEntry, ...]: ...
 
     async def grant_global_role(
         self,
@@ -232,6 +251,22 @@ class MemberDirectoryPage:
 
 
 @dataclass(frozen=True, slots=True)
+class MemberHistoryEntry:
+    """One audited change of an account, read for its history."""
+
+    id: UUID
+    event_type: str
+    occurred_at: datetime
+    # None: done from the server's command line, or the account is gone.
+    actor_display_name: str | None
+    action_name: str | None = None
+    role: str | None = None
+    previous_status: AccountStatus | None = None
+    new_status: AccountStatus | None = None
+    reason: AccountStatusReason | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AccountStatusChange:
     account: UserAccount
     previous_status: AccountStatus
@@ -260,6 +295,19 @@ ROLE_LABELS: dict[GlobalRole | ActionRole, str] = {
     ActionRole.FINANCE_READER: "Finanzen",
     ActionRole.DRIVER: "Ausfahrer",
 }
+
+MEMBER_HISTORY_LIMIT = 50
+
+
+def role_label(value: str, *, in_action: bool) -> str:
+    """The label of a stored role; both kinds have a ``finance_reader``."""
+
+    try:
+        return ROLE_LABELS[ActionRole(value) if in_action else GlobalRole(value)]
+    except ValueError:
+        # A role an older version knew.
+        return value
+
 
 STATUS_LABELS: dict[AccountStatus, str] = {
     AccountStatus.INVITED: "Eingeladen",
@@ -853,6 +901,20 @@ class IdentityQueryService:
             "Das Mitglied wurde nicht gefunden.",
         )
 
+    async def member_history(
+        self,
+        actor: IdentityPrincipal,
+        user_id: UUID,
+    ) -> tuple[MemberHistoryEntry, ...]:
+        """The latest account and role changes, newest first."""
+
+        require_system_admin(actor)
+        # Answers 404 for an unknown account instead of an empty history.
+        await self.get_member(actor, user_id)
+        return await self._repository.member_history(
+            user_id, limit=MEMBER_HISTORY_LIMIT
+        )
+
 
 class IdentityAdministrationService:
     def __init__(
@@ -897,8 +959,14 @@ class IdentityAdministrationService:
         expected_revision: int,
         idempotency_key: str,
         request_id: str,
+        reason: AccountStatusReason | None = None,
     ) -> AccountStatusChange:
         self.require_system_admin(actor)
+        if reason is not None and target is AccountStatus.ACTIVE:
+            raise ApplicationError(
+                "account_status_reason_invalid",
+                "Ein Grund gehört nur zum Sperren oder Archivieren.",
+            )
         if actor.account.id == target_user_id and target in {
             AccountStatus.SUSPENDED,
             AccountStatus.ARCHIVED,
@@ -923,7 +991,7 @@ class IdentityAdministrationService:
         request_hash = hashlib.sha256(
             (
                 f"{actor.account.id}:{target_user_id}:{target.value}:"
-                f"{expected_revision}"
+                f"{expected_revision}" + (f":{reason.value}" if reason else "")
             ).encode("utf-8")
         ).hexdigest()
         changed = await self._repository.transition_account_status(
@@ -934,6 +1002,7 @@ class IdentityAdministrationService:
             idempotency_key=idempotency_key,
             request_hash=request_hash,
             request_id=request_id,
+            reason=reason,
         )
         if changed is None:
             raise ResourceNotFound(
