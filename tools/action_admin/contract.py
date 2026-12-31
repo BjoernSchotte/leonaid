@@ -416,6 +416,23 @@ async def exercise(
             or persisted["management_audits"] != 4
         ):
             raise ContractFailure("management snapshot or audit is incomplete")
+        lead_changes = await connection.fetch(
+            """
+            SELECT event_type, count(DISTINCT payload ->> 'userId') AS people
+            FROM audit_event
+            WHERE action_id = $1
+              AND entity_type = 'action_membership'
+              AND payload ->> 'via' = 'action_admins'
+            GROUP BY event_type
+            ORDER BY event_type
+            """,
+            action_id,
+        )
+        if [(row["event_type"], row["people"]) for row in lead_changes] != [
+            ("identity.action_membership.granted", 1),
+            ("identity.action_membership.revoked", 1),
+        ]:
+            raise ContractFailure(f"admin changes are not audited: {lead_changes}")
         return action_id
 
 

@@ -227,3 +227,8 @@
 .member-access-choice p {
   margin: 0;
 }
+
+.member-detail .member-status-since {
+  display: block;
+  margin-block-start: var(--s-1);
+}

@@ -1,13 +1,13 @@
 ---
 title: Sponsoren sortieren
-description: Die Sponsorenliste in der Akquise-Übersicht und in der Akquise-App nach Fälligkeit, Name, Ort, Status oder Akquisiteur ordnen.
+description: Die Sponsorenliste in der Akquise-Übersicht und in der Akquise-App ordnen, zum Beispiel nach Fälligkeit, Name oder Status.
 docId: DOC-P062
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
-verifiedAgainst: f597c8157b5d35c2d6d1bbb3b401bee4726fe22c
-reviewer: Björn Schotte
+contentRevision: 2
+reviewedRevision: 2
+verifiedAgainst: 207354262c3393e88a9d5fedc733fd11370d83eb
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 Ohne Auswahl steht oben, was zuerst fällig ist. So sieht die Liste aus, bis du
@@ -16,10 +16,17 @@ eine andere Reihenfolge wählst.
 ## In der Akquise-Übersicht (Verwaltung)
 
 1. Öffne **Akquise** und wähle die Charity-Aktion.
-2. Klicke auf eine Spaltenüberschrift: **Sponsor** (Name), **Akquisiteure**,
-   **Status** oder **Nächster Schritt** (Fälligkeit).
+2. Klicke auf eine Spaltenüberschrift: **Sponsor** (Name), **Akquisiteur**,
+   **Status**, **Letzter Kontakt** oder **Nächster Schritt** (Fälligkeit).
 3. Ein zweiter Klick auf dieselbe Spalte dreht die Reihenfolge um. Ein Pfeil
    neben der Überschrift zeigt die aktive Spalte und die Richtung.
+
+Jede Zeile gehört zu einem Akquisiteur. Betreuen mehrere denselben Sponsor, hat
+er mehrere Zeilen, und unter dem Namen steht „gemeinsam mit“. Hast du selbst
+Sponsoren in der Aktion, zeigt **Nur meine** allein deine Zeilen.
+
+**Akquisiteure und ihr letzter Kontakt** über der Liste zeigt, wer zuletzt wann
+einen Kontakt erfasst hat. Wer am längsten keinen erfasst hat, steht oben.
 
 ## In der Akquise-App
 
@@ -37,4 +44,6 @@ eine andere Reihenfolge wählst.
   Kleinschreibung zählen nicht, „Ä“ steht bei „A“, „9“ vor „10“.
 - Sponsoren ohne Fälligkeit, Ort oder Akquisiteur stehen in beiden Richtungen
   am Ende.
+- **Letzter Kontakt** beginnt mit den Sponsoren, zu denen noch kein Kontakt
+  erfasst ist.
 - **Status** folgt dem Ablauf: Offen, Kontaktiert, Zugesagt, Abgesagt.

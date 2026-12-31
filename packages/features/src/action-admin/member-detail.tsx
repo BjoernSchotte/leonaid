@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 import {
   Clock,
   KeyRound,
@@ -17,6 +22,8 @@ import {
   type CurrentIdentityResponse,
   type LeonAidApiClient,
   type MemberDirectoryActionResponse,
+  type MemberHistoryEntryResponse,
+  type MemberHistoryResponse,
 } from "@leonaid/api-client";
 import {
   Badge,
@@ -62,6 +69,92 @@ import {
 } from "./member-model";
 
 type AccessStatus = "active" | "suspended" | "archived";
+
+type StatusReason = NonNullable<MemberHistoryEntryResponse["reason"]>;
+
+const statusReasonLabels: Readonly<Record<StatusReason, string>> = {
+  own_request: "Eigener Wunsch",
+  left_club: "Nicht mehr im Club",
+  device_lost: "Gerät verloren",
+  misuse_suspected: "Verdacht auf Missbrauch",
+  other: "Anderer Grund",
+};
+
+const originLabels: Readonly<
+  Record<NonNullable<MemberHistoryEntryResponse["via"]>, string>
+> = {
+  action_admins: "in den Aktionseinstellungen",
+  action_created: "beim Anlegen der Aktion",
+  invitation: "per Einladung",
+};
+
+/** What happened, in the words of the member administration. */
+function historyText(entry: MemberHistoryEntryResponse): string {
+  const role = `${entry.roleLabel ?? "Rolle"}${
+    entry.actionName ? ` in ${entry.actionName}` : ""
+  }`;
+  switch (entry.eventType) {
+    case "identity.account.created":
+      return "Zugang angelegt";
+    case "identity.account.status_changed":
+      if (entry.newStatus === "suspended") return "Zugang gesperrt";
+      if (entry.newStatus === "archived") return "Zugang archiviert";
+      return entry.previousStatus === "invited"
+        ? "Einladung angenommen, Zugang aktiv"
+        : "Zugang reaktiviert";
+    case "identity.global_role.granted":
+    case "identity.action_membership.granted":
+      return `Rolle erhalten: ${role}`;
+    case "identity.global_role.revoked":
+    case "identity.action_membership.revoked":
+      return `Rolle entzogen: ${role}`;
+    case "identity.email_change.requested":
+      return "Neue Anmeldeadresse angefragt";
+    case "identity.email_change.confirmed":
+      return "Neue Anmeldeadresse bestätigt";
+  }
+}
+
+function MemberHistory({
+  history,
+}: {
+  readonly history: UseQueryResult<MemberHistoryResponse>;
+}) {
+  if (history.isPending)
+    return <p className="small subtle">Verlauf wird geladen …</p>;
+  if (history.isError)
+    return (
+      <StatusMessage tone="error">
+        <strong>Verlauf konnte nicht geladen werden</strong>
+        <Button
+          onClick={() => void history.refetch()}
+          size="sm"
+          variant="secondary"
+        >
+          Erneut laden
+        </Button>
+      </StatusMessage>
+    );
+  if (!history.data.items.length)
+    return <p className="small subtle">Noch keine Änderungen.</p>;
+  return (
+    <ol className="timeline" data-testid="member-history">
+      {history.data.items.map((entry) => (
+        <li key={entry.id}>
+          <span>
+            <strong>{historyText(entry)}</strong>
+            {entry.via ? ` · ${originLabels[entry.via]}` : ""}
+            {entry.reason ? ` · ${statusReasonLabels[entry.reason]}` : ""}
+            <time dateTime={entry.occurredAt}>
+              {formatDateTime(entry.occurredAt)}
+              {` · ${entry.actorDisplayName ?? "Auf dem Server"}`}
+            </time>
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
 
 type RoleCommand =
   | {
@@ -162,6 +255,7 @@ export function MemberDetail({
     readonly status: AccessStatus;
     readonly key: string;
   }>();
+  const [statusReason, setStatusReason] = useState<StatusReason | "">("");
   const [statusError, setStatusError] = useState<ActionErrorMessage>();
   const [emailOpen, setEmailOpen] = useState(false);
   const [newEmail, setNewEmail] = useState("");
@@ -184,10 +278,23 @@ export function MemberDetail({
     staleTime: 15_000,
   });
 
+  // Account changes of a person are for system admins only.
+  const mayReadHistory =
+    identity.globalRoles.includes("system_admin") && !partial;
+  const history = useQuery({
+    enabled: mayReadHistory,
+    queryFn: () => client.getMemberHistory(row.userId),
+    queryKey: ["member-history", row.userId],
+    retry: (failureCount, error) =>
+      !(error instanceof ApiError) && failureCount < 2,
+    staleTime: 15_000,
+  });
+
   const refresh = async (userId: string) => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["members"] }),
       queryClient.invalidateQueries({ queryKey: ["member-detail", userId] }),
+      queryClient.invalidateQueries({ queryKey: ["member-history", userId] }),
     ]);
   };
 
@@ -223,6 +330,8 @@ export function MemberDetail({
     },
     onSuccess: async (result) => {
       setPendingRole(undefined);
+      setAddActionRole("");
+      setAddGlobalRole("");
       toast?.show({
         title: `${result.roleLabel} wurde ${
           result.enabled ? "zugewiesen" : "entzogen"
@@ -254,7 +363,13 @@ export function MemberDetail({
     }) =>
       client.changeMemberStatus(
         member.userId,
-        { expectedRevision: member.revision, status },
+        {
+          expectedRevision: member.revision,
+          status,
+          ...(status !== "active" && statusReason
+            ? { reason: statusReason }
+            : {}),
+        },
         { headers: { "Idempotency-Key": key } },
       ),
     onSuccess: async (result) => {
@@ -303,6 +418,9 @@ export function MemberDetail({
     onSuccess: (_result, { email }) => {
       setEmailOpen(false);
       setRequestedEmail(email);
+      void queryClient.invalidateQueries({
+        queryKey: ["member-history", row.userId],
+      });
       toast?.show({
         title: "Bestätigung an die neue Adresse gesendet.",
         tone: "success",
@@ -401,6 +519,7 @@ export function MemberDetail({
 
   function askStatus(status: AccessStatus) {
     setStatusError(undefined);
+    setStatusReason("");
     statusChange.reset();
     setPendingStatus({
       status,
@@ -435,14 +554,23 @@ export function MemberDetail({
   const chosenActionRole =
     addActionRole && addActionRoles.includes(addActionRole)
       ? addActionRole
-      : addActionRoles[0];
+      : undefined;
   const addGlobalRoles = GLOBAL_ROLES.filter(
     (role) => !member.globalRoles.includes(role),
   );
+  // No default: a preselected role reads like one the person has.
   const chosenGlobalRole =
     addGlobalRole && addGlobalRoles.includes(addGlobalRole)
       ? addGlobalRole
-      : addGlobalRoles[0];
+      : undefined;
+  const lastStatusChange =
+    member.status === "suspended" || member.status === "archived"
+      ? history.data?.items.find(
+          (entry) =>
+            entry.eventType === "identity.account.status_changed" &&
+            entry.newStatus === member.status,
+        )
+      : undefined;
 
   const pendingCommand = pendingRole?.command;
   const pendingLabel = pendingCommand ? roleLabel(pendingCommand) : "";
@@ -528,6 +656,15 @@ export function MemberDetail({
                     shape={memberStatusShapes[member.status]}
                     status={memberStatusLabels[member.status]}
                   />
+                  {lastStatusChange ? (
+                    <span className="small subtle member-status-since">
+                      {`seit ${formatDateTime(lastStatusChange.occurredAt)} · ${
+                        lastStatusChange.reason
+                          ? statusReasonLabels[lastStatusChange.reason]
+                          : "ohne Angabe eines Grundes"
+                      }`}
+                    </span>
+                  ) : null}
                 </span>
               ),
             },
@@ -661,7 +798,10 @@ export function MemberDetail({
               className="role-add-action"
               data-testid="member-role-add-action"
               id={`role-add-action-${member.userId}`}
-              onChange={(event) => setAddActionId(event.target.value)}
+              onChange={(event) => {
+                setAddActionId(event.target.value);
+                setAddActionRole("");
+              }}
               value={addAction?.actionId ?? ""}
             >
               {actions.map((action) => (
@@ -687,7 +827,9 @@ export function MemberDetail({
             >
               {addActionRoles.length === 0 ? (
                 <option value="">Alle Rollen vergeben</option>
-              ) : null}
+              ) : (
+                <option value="">Rolle wählen</option>
+              )}
               {addActionRoles.map((role) => (
                 <option key={role} value={role}>
                   {actionRoleLabels[role]}
@@ -696,7 +838,7 @@ export function MemberDetail({
             </Select>
             <Button
               data-testid="member-role-add-submit"
-              disabled={addActionRoles.length === 0 || busy}
+              disabled={!chosenActionRole || busy}
               icon={Plus}
               size="sm"
               type="submit"
@@ -774,6 +916,7 @@ export function MemberDetail({
                 }
                 value={chosenGlobalRole ?? ""}
               >
+                <option value="">Systemrolle wählen</option>
                 {addGlobalRoles.map((role) => (
                   <option key={role} value={role}>
                     {globalRoleLabels[role]}
@@ -782,7 +925,7 @@ export function MemberDetail({
               </Select>
               <Button
                 data-testid="member-global-role-add-submit"
-                disabled={busy}
+                disabled={!chosenGlobalRole || busy}
                 icon={Plus}
                 size="sm"
                 type="submit"
@@ -910,6 +1053,12 @@ export function MemberDetail({
         </DetailSection>
       ) : null}
 
+      {mayReadHistory ? (
+        <DetailSection title="Änderungsverlauf">
+          <MemberHistory history={history} />
+        </DetailSection>
+      ) : null}
+
       {partial ? (
         <p className="small subtle" data-testid="member-scope-pane-note">
           Sie sehen ausschließlich Rollen in Ihren verwalteten Aktionen. Globale
@@ -943,6 +1092,7 @@ export function MemberDetail({
         tone={pendingCommand?.enabled ? "primary" : "danger"}
       />
       <ConfirmDialog
+        confirmDisabled={pendingStatus?.status !== "active" && !statusReason}
         confirmLabel={statusDialog.confirm}
         description={statusDialog.description}
         onConfirm={() => {
@@ -960,7 +1110,30 @@ export function MemberDetail({
         pending={statusChange.isPending}
         title={statusDialog.title}
         tone={pendingStatus?.status === "active" ? "primary" : "danger"}
-      />
+      >
+        {pendingStatus && pendingStatus.status !== "active" ? (
+          <Field
+            hint="Steht im Änderungsverlauf. Nur System-Admins sehen ihn."
+            label="Grund"
+            required
+          >
+            <Select
+              data-testid="member-status-reason"
+              onChange={(event) =>
+                setStatusReason(event.target.value as StatusReason | "")
+              }
+              value={statusReason}
+            >
+              <option value="">Grund wählen</option>
+              {Object.entries(statusReasonLabels).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ) : null}
+      </ConfirmDialog>
       <Modal
         description="Die neue Adresse wird erst nach eigener Bestätigung aktiv. Danach enden alle bisherigen Sitzungen."
         footer={

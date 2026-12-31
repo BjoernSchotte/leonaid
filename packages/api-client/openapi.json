@@ -46,6 +46,45 @@
         "title": "AcceptInvitationRequest",
         "type": "object"
       },
+      "AcquirerActivityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastcontactat"
+          },
+          "sponsorCount": {
+            "minimum": 0.0,
+            "title": "Sponsorcount",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "sponsorCount",
+          "lastContactAt"
+        ],
+        "title": "AcquirerActivityResponse",
+        "type": "object"
+      },
       "AcquirerDashboardResponse": {
         "additionalProperties": false,
         "properties": {
@@ -72,6 +111,14 @@
       "AcquisitionActivityBoardResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirers": {
+            "description": "Every active acquirer of the action, the longest silent first; for `scope=action` only.",
+            "items": {
+              "$ref": "#/components/schemas/AcquirerActivityResponse"
+            },
+            "title": "Acquirers",
+            "type": "array"
+          },
           "actionId": {
             "format": "uuid",
             "title": "Actionid",
@@ -222,6 +269,30 @@
       "AcquisitionActivityWorkItemResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquirerdisplayname"
+          },
+          "acquirerUserId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose assignment this row is.",
+            "title": "Acquireruserid"
+          },
           "assignedAcquirers": {
             "items": {
               "$ref": "#/components/schemas/AssignedAcquirerResponse"
@@ -278,6 +349,19 @@
               }
             ],
             "title": "Email"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sponsor's latest recorded contact in this action, by any acquirer; set for `scope=action` only.",
+            "title": "Lastcontactat"
           },
           "nextAction": {
             "anyOf": [
@@ -3216,6 +3300,25 @@
             "minimum": 1.0,
             "title": "Expectedrevision",
             "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "own_request",
+                  "left_club",
+                  "device_lost",
+                  "misuse_suspected",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the account is suspended or archived; kept in the audit log.",
+            "title": "Reason"
           },
           "status": {
             "enum": [
@@ -12796,6 +12899,169 @@
           "partial"
         ],
         "title": "MemberDirectoryResponse",
+        "type": "object"
+      },
+      "MemberHistoryEntryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actionName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actionname"
+          },
+          "actorDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: changed from the server's command line.",
+            "title": "Actordisplayname"
+          },
+          "eventType": {
+            "enum": [
+              "identity.account.created",
+              "identity.account.status_changed",
+              "identity.global_role.granted",
+              "identity.global_role.revoked",
+              "identity.action_membership.granted",
+              "identity.action_membership.revoked",
+              "identity.email_change.requested",
+              "identity.email_change.confirmed"
+            ],
+            "title": "Eventtype",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "newStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invited",
+                  "active",
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newstatus"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "title": "Occurredat",
+            "type": "string"
+          },
+          "previousStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invited",
+                  "active",
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousstatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "own_request",
+                  "left_club",
+                  "device_lost",
+                  "misuse_suspected",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "roleLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolelabel"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invitation",
+                  "action_created",
+                  "action_admins"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the change came about: an accepted invitation, the creation of the action, or its list of responsible admins. Null: changed in the member administration or on the server.",
+            "title": "Via"
+          }
+        },
+        "required": [
+          "id",
+          "eventType",
+          "occurredAt",
+          "actorDisplayName",
+          "actionName",
+          "roleLabel",
+          "previousStatus",
+          "newStatus",
+          "reason",
+          "via"
+        ],
+        "title": "MemberHistoryEntryResponse",
+        "type": "object"
+      },
+      "MemberHistoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberHistoryEntryResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MemberHistoryResponse",
         "type": "object"
       },
       "MemberRoleChangeResponse": {
@@ -35150,6 +35416,99 @@
           }
         },
         "summary": "Change Member Global Role",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/admin/members/{user_id}/history": {
+      "get": {
+        "operationId": "getMemberHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Get Member History",
         "tags": [
           "identity"
         ]
