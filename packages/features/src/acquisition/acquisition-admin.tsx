@@ -109,10 +109,10 @@ function SortableHeader({
   );
 }
 
-/** The assignment a link asks to open (`?open=<id>`, e.g. a search hit). */
 /** The latest contacts of the action the board loads (Core's maximum). */
 const CONTACT_LIMIT = 100;
 
+/** The assignment a link asks to open (`?open=<id>`, e.g. a search hit). */
 function requestedAssignment(): string | null {
   const value = new URLSearchParams(window.location.search).get("open");
   return value && ASSIGNMENT_ID.test(value) ? value : null;

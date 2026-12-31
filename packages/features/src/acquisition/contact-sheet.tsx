@@ -167,6 +167,7 @@ export function ContactSheet({
   const [note, setNote] = useState("");
 
   const opener = useRef<Element | null>(null);
+  const pointerDownOnBackdrop = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -265,7 +266,21 @@ export function ContactSheet({
         if (!record.isPending) onClose();
       }}
       onClick={(event) => {
-        if (event.target === ref.current && !record.isPending) onClose();
+        // A text selection that ends on the backdrop does not close it.
+        const onBackdrop =
+          pointerDownOnBackdrop.current && event.target === ref.current;
+        pointerDownOnBackdrop.current = false;
+        if (onBackdrop && !record.isPending) onClose();
+      }}
+      onClose={(event) => {
+        if (event.target !== ref.current || !open) return;
+        // Chromium closes on a repeated Esc without asking. While a contact
+        // is being saved the form comes back, so its result is seen.
+        if (record.isPending) ref.current.showModal();
+        else onClose();
+      }}
+      onPointerDown={(event) => {
+        pointerDownOnBackdrop.current = event.target === ref.current;
       }}
       ref={ref}
     >

@@ -87,8 +87,9 @@ function renderPage(
             previousState: { status: "open" },
           },
           {
-            // Saved with the contact, nothing visible changed.
-            changedAt: "2026-12-30T10:00:00Z",
+            // Saved with the contact, nothing visible changed. The contact
+            // carries its capture time, this one the receive time.
+            changedAt: "2026-12-30T10:00:04Z",
             changedByDisplayName: "Kai Kombi",
             id: "change-2",
             newState: { status: "contacted" },
@@ -211,6 +212,27 @@ describe("contacts in the administration's sponsor dialog", () => {
     const hint = await detail.findByTestId("acquisition-contact-hint");
     expect(hint.textContent).toContain("erfasst Anna Akquise");
     expect(detail.queryByTestId("acquisition-record-contact")).toBeNull();
+  });
+
+  it("closes on a backdrop click, not on a text selection that ends there", async () => {
+    renderPage(["charity_admin", "acquirer"]);
+    const detail = await openDetail();
+    const button = await detail.findByTestId("acquisition-record-contact");
+    fireEvent.click(button);
+    const dialog = screen.getByTestId("contact-sheet");
+    fireEvent.pointerDown(within(dialog).getByLabelText(/^Notiz/));
+    fireEvent.click(dialog);
+    expect(within(dialog).getByTestId("activity-submit")).toBeTruthy();
+    fireEvent.pointerDown(dialog);
+    fireEvent.click(dialog);
+    expect(within(dialog).queryByTestId("activity-submit")).toBeNull();
+    // A close the browser forces leaves the button working.
+    fireEvent.click(button);
+    (dialog as HTMLDialogElement).close();
+    fireEvent(dialog, new Event("close"));
+    expect(within(dialog).queryByTestId("activity-submit")).toBeNull();
+    fireEvent.click(button);
+    expect(within(dialog).getByTestId("activity-submit")).toBeTruthy();
   });
 
   it("offers no contact form to a manager without the acquirer role", async () => {

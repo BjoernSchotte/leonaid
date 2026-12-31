@@ -95,9 +95,6 @@ function timeline(
   history: readonly AcquisitionAssignmentHistoryResponse[],
   contacts: readonly RecordedAcquisitionActivityResponse[],
 ) {
-  const contactTimes = new Set(
-    contacts.map((contact) => Date.parse(contact.occurredAt)),
-  );
   return [
     ...history
       .map((entry) => ({
@@ -106,13 +103,9 @@ function timeline(
         id: entry.id,
         text: historyText(entry),
       }))
-      // Recording a contact also saves the assignment; without a visible
+      // Recording a contact also saves the assignment. Without a visible
       // change that entry only repeats the contact.
-      .filter(
-        (entry) =>
-          entry.text !== UNSPECIFIC_CHANGE ||
-          !contactTimes.has(Date.parse(entry.at)),
-      ),
+      .filter((entry) => entry.text !== UNSPECIFIC_CHANGE),
     // After the changes: a contact and the status it set share one moment,
     // and the contact is what happened.
     ...contacts.map((contact) => ({
@@ -307,8 +300,9 @@ export function AssignmentDetail({
             className="acq-admin-contact-hint"
             data-testid="acquisition-contact-hint"
           >
-            Kontakte zu diesem Sponsor erfasst {acquirer.acquirerDisplayName},
-            in der Akquise-App oder hier.
+            {acquirer.acquirerUserId === identity.userId
+              ? "Zum Erfassen von Kontakten fehlt Ihnen in dieser Aktion die Rolle Akquisiteur."
+              : `Kontakte zu diesem Sponsor erfasst ${acquirer.acquirerDisplayName} in der Akquise-App.`}
           </p>
         ) : null}
       </DetailSection>
