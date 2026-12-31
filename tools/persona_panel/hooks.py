@@ -55,6 +55,9 @@ BROWSER_COMMANDS = {
     "tab-list",
     "tab-select",
 }
+# A headless session (claude -p) cannot answer the approval prompt: whoever
+# starts it with this variable set to 1 has approved the run.
+APPROVED_ENV = "LEONAID_PERSONA_PANEL_APPROVED"
 # Shell syntax that could chain, substitute or redirect.
 SHELL_SYNTAX = set(";&|$`<>\\\n\r")
 
@@ -83,7 +86,9 @@ def load_state(root: Path) -> dict[str, Any]:
     return state
 
 
-def workflow_args(payload: dict[str, Any], root: Path) -> dict[str, Any] | None:
+def workflow_args(
+    payload: dict[str, Any], root: Path, approved: bool = False
+) -> dict[str, Any] | None:
     tool_input = payload.get("tool_input") or {}
     name = tool_input.get("name") or ""
     script_path = tool_input.get("scriptPath") or ""
@@ -132,7 +137,7 @@ def workflow_args(payload: dict[str, Any], root: Path) -> dict[str, Any] | None:
     return {
         "hookSpecificOutput": {
             "hookEventName": "PreToolUse",
-            "permissionDecision": "ask",
+            "permissionDecision": "allow" if approved else "ask",
             "permissionDecisionReason": (
                 f"persona-panel: {len(added)} personas from "
                 f"tools/persona_panel/personas.md ({ids}), reports in {out}"
@@ -200,7 +205,9 @@ def main(argv: list[str]) -> int:
         payload = json.loads(sys.stdin.read() or "{}")
         root = project_dir()
         if argv[0] == "workflow-args":
-            answer = workflow_args(payload, root)
+            answer = workflow_args(
+                payload, root, approved=os.environ.get(APPROVED_ENV) == "1"
+            )
             if answer is not None:
                 print(json.dumps(answer, ensure_ascii=False))
         elif argv[0] == "guard-bash":

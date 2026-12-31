@@ -96,6 +96,18 @@ command and nothing else.
 5. After the run, close the sessions:
    `python3 tools/persona_panel/sign_in.py stop`.
 
+## Headless run
+
+A separate non-interactive session cannot answer the approval prompt. Start
+it with the approval in its environment; the person who runs this command
+approves the run:
+
+```sh
+LEONAID_PERSONA_PANEL_APPROVED=1 claude -p --model <model> --effort medium \
+  --allowedTools "Bash(python3 tools/persona_panel/sign_in.py:*)" Workflow Read \
+  -- "/persona-panel https://ms-s1-max.local:28081"
+```
+
 ## Report back
 
 Give the merge step's summary, the report folder (under the git-ignored

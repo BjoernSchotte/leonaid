@@ -239,6 +239,15 @@ class HookTests(unittest.TestCase):
         self.assertTrue(sheet["sheet"].startswith("## KLA: Charity admin"))
         self.assertTrue(Path(args["out"]).is_dir())
 
+    def test_headless_start_approves_the_run(self) -> None:
+        payload = {"tool_input": {"name": "persona-panel", "args": {}}}
+        answer = workflow_args(payload, self.root, approved=True)
+        assert answer is not None
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "allow")
+        answer = workflow_args(payload, self.root)
+        assert answer is not None
+        self.assertEqual(answer["hookSpecificOutput"]["permissionDecision"], "ask")
+
     def test_workflow_args_without_selection_plays_all_prepared(self) -> None:
         answer = workflow_args(
             {"tool_input": {"name": "persona-panel", "args": "{}"}}, self.root
