@@ -360,7 +360,7 @@
                 "type": "null"
               }
             ],
-            "description": "The latest recorded contact; set for `scope=action` only.",
+            "description": "The sponsor's latest recorded contact in this action, by any acquirer; set for `scope=action` only.",
             "title": "Lastcontactat"
           },
           "nextAction": {

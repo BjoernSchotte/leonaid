@@ -1,6 +1,6 @@
 ---
 title: Sponsoren sortieren
-description: Die Sponsorenliste in der Akquise-Übersicht und in der Akquise-App nach Fälligkeit, Name, Ort, Status, Akquisiteur oder letztem Kontakt ordnen.
+description: Die Sponsorenliste in der Akquise-Übersicht und in der Akquise-App ordnen, zum Beispiel nach Fälligkeit, Name oder Status.
 docId: DOC-P062
 audience: [user]
 diataxis: how-to

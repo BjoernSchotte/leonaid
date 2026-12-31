@@ -116,7 +116,8 @@ class AcquirerActivity:
 
 @dataclass(frozen=True, slots=True)
 class ContactOverview:
-    # By assignment; one without a contact is missing.
+    # By company or person, whoever recorded it: a sponsor who was called just
+    # before a handover is not silent. One without a contact is missing.
     last_contacts: dict[UUID, datetime]
     # Every active acquirer, also one without a sponsor or a contact.
     acquirers: tuple[AcquirerActivity, ...]
@@ -447,7 +448,7 @@ class AcquisitionActivityService:
                             evaluated_at=generated_at,
                             local_timezone=self._local_timezone,
                         ),
-                        last_contact_at=overview.last_contacts.get(assignment.id),
+                        last_contact_at=overview.last_contacts.get(assignment.party_id),
                     )
                     for assignment in assignments
                 ),

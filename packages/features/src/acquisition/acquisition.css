@@ -434,6 +434,11 @@
   white-space: nowrap;
   cursor: pointer;
 }
+@media (pointer: coarse) {
+  .acq-admin-own-filter {
+    min-height: 3rem;
+  }
+}
 .acq-admin-own-filter[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent-ink);

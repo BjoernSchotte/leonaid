@@ -119,6 +119,8 @@ function SortableHeader({
 }
 
 function LastContact({ at }: { readonly at?: string | null }) {
+  // An older server does not send it.
+  if (at === undefined) return <>–</>;
   return at ? (
     <time dateTime={at} title={formatDateTime(at)}>
       {relativeDay(isoDay(at))}
@@ -134,7 +136,7 @@ function SharedWith({
 }: {
   readonly item: AcquisitionActivityWorkItemResponse;
 }) {
-  if (!item.acquirerUserId) return null;
+  if (!item.acquirerUserId || item.status === "handed_over") return null;
   const others = item.assignedAcquirers.filter(
     (person) => person.userId !== item.acquirerUserId,
   );
@@ -287,7 +289,18 @@ export function AcquisitionAdminPage({
     );
   };
   const [search, setSearch] = useState("");
-  const [onlyOwn, setOnlyOwn] = useState(false);
+  const [onlyOwn, setOnlyOwn] = useState(query.get("mine") === "1");
+  const toggleOwn = () => {
+    setOnlyOwn(!onlyOwn);
+    const url = new URL(window.location.href);
+    if (onlyOwn) url.searchParams.delete("mine");
+    else url.searchParams.set("mine", "1");
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  };
   const board = useQuery({
     enabled: Boolean(actionId),
     queryFn: () =>
@@ -297,8 +310,9 @@ export function AcquisitionAdminPage({
       }),
     queryKey: ["acquisition-admin-board", actionId],
   });
+  // A handed-over sponsor belongs to someone else.
   const isOwn = (item: AcquisitionActivityWorkItemResponse) =>
-    item.acquirerUserId === identity.userId;
+    item.acquirerUserId === identity.userId && item.status !== "handed_over";
   // Offered to a manager who also acquires, with sponsors of their own.
   const hasOwn = board.data?.workItems.some(isOwn) ?? false;
   const normalizedSearch = search.trim().toLocaleLowerCase("de-DE");
@@ -311,6 +325,7 @@ export function AcquisitionAdminPage({
         item.partyDisplayName,
         item.postalCode,
         item.city,
+        item.acquirerDisplayName,
         ...item.assignedAcquirers.map((acquirer) => acquirer.displayName),
       ]
         .filter(Boolean)
@@ -435,7 +450,7 @@ export function AcquisitionAdminPage({
             aria-pressed={onlyOwn}
             className="acq-admin-own-filter"
             data-testid="acquisition-admin-own"
-            onClick={() => setOnlyOwn(!onlyOwn)}
+            onClick={toggleOwn}
             type="button"
           >
             Nur meine

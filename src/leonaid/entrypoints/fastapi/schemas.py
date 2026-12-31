@@ -2981,7 +2981,10 @@ class AcquisitionActivityWorkItemResponse(TransportModel):
     acquirer_display_name: str | None = None
     last_contact_at: datetime | None = Field(
         default=None,
-        description="The latest recorded contact; set for `scope=action` only.",
+        description=(
+            "The sponsor's latest recorded contact in this action, by any "
+            "acquirer; set for `scope=action` only."
+        ),
     )
 
 

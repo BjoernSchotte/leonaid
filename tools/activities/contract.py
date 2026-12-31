@@ -436,7 +436,6 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             item
             for item in managed.json()["workItems"]
             if item["partyId"] == str(MUSTERWERK_ID)
-            and item["acquirerUserId"] == str(ANNA_ID)
         ]
         acquirers = {item["userId"]: item for item in managed.json()["acquirers"]}
         silent = [item["lastContactAt"] for item in managed.json()["acquirers"]]
@@ -445,7 +444,9 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             for item in managed.json()["workItems"]
         )
         if (
-            [item["lastContactAt"] for item in rows] != [recorded_at]
+            # The sponsor's contact, also on a row of someone else.
+            {item["lastContactAt"] for item in rows} != {recorded_at}
+            or str(ANNA_ID) not in {item["acquirerUserId"] for item in rows}
             or acquirers[str(ANNA_ID)]["lastContactAt"] != recorded_at
             or acquirers[str(ANNA_ID)]["sponsorCount"] != anna_rows
             or silent != sorted(silent, key=lambda value: value or "")

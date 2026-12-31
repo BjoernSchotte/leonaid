@@ -1454,10 +1454,12 @@ class AsyncpgAcquisitionPolicyRepository(
         async with self._pool.acquire() as connection:
             contacts = await connection.fetch(
                 f"""
-                SELECT assignment_id, max(occurred_at) AS last_contact_at
+                SELECT
+                    COALESCE(twenty_company_id, twenty_person_id) AS party_id,
+                    max(occurred_at) AS last_contact_at
                 FROM acquisition_activity
                 WHERE action_id = $1 AND {_IS_CONTACT}
-                GROUP BY assignment_id
+                GROUP BY party_id
                 """,
                 action_id,
             )
@@ -1473,14 +1475,14 @@ class AsyncpgAcquisitionPolicyRepository(
                           AND assignment.acquirer_user_id = account.id
                           AND assignment.status <> 'handed_over'
                     ) AS sponsor_count,
-                    (
-                        SELECT max(occurred_at)
-                        FROM acquisition_activity
-                        WHERE action_id = $1
-                          AND actor_user_id = account.id
-                          AND {_IS_CONTACT}
-                    ) AS last_contact_at
+                    contact.last_contact_at
                 FROM user_account AS account
+                LEFT JOIN (
+                    SELECT actor_user_id, max(occurred_at) AS last_contact_at
+                    FROM acquisition_activity
+                    WHERE action_id = $1 AND {_IS_CONTACT}
+                    GROUP BY actor_user_id
+                ) AS contact ON contact.actor_user_id = account.id
                 WHERE account.status = 'active'
                   AND EXISTS (
                     SELECT 1
@@ -1494,15 +1496,13 @@ class AsyncpgAcquisitionPolicyRepository(
                         OR membership.active_until > $2
                       )
                   )
-                ORDER BY last_contact_at NULLS FIRST, account.display_name
+                ORDER BY contact.last_contact_at NULLS FIRST, account.display_name
                 """,
                 action_id,
                 evaluated_at,
             )
         return ContactOverview(
-            last_contacts={
-                row["assignment_id"]: row["last_contact_at"] for row in contacts
-            },
+            last_contacts={row["party_id"]: row["last_contact_at"] for row in contacts},
             acquirers=tuple(
                 AcquirerActivity(
                     user_id=row["id"],

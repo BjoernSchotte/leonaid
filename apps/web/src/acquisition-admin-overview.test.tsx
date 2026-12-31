@@ -73,7 +73,11 @@ function renderPage(userId: string) {
           workItems: [
             workItem("1", kai, "2026-12-02T10:00:00Z"),
             workItem("2", anna, null, shared),
-            workItem("3", kai, "2026-11-02T10:00:00Z", shared),
+            workItem("3", kai, null, shared),
+            workItem("4", kai, "2026-11-02T10:00:00Z", {
+              assignedAcquirers: [anna],
+              status: "handed_over",
+            }),
           ],
         }),
         { headers: { "Content-Type": "application/json" } },
@@ -116,7 +120,7 @@ const rows = async () =>
 describe("acquisition overview of the administration", () => {
   it("names one acquirer per row and who shares the sponsor", async () => {
     renderPage("kai");
-    const [own, annas, shared] = await rows();
+    const [own, annas, shared, handedOver] = await rows();
     expect(own!.textContent).toContain("Kai Kombi");
     expect(within(own!).getByText("Ich")).toBeTruthy();
     expect(own!.textContent).not.toContain("gemeinsam mit");
@@ -124,6 +128,10 @@ describe("acquisition overview of the administration", () => {
     expect(annas!.textContent).toContain("gemeinsam mit Kai Kombi");
     expect(annas!.textContent).toContain("Noch keiner");
     expect(shared!.textContent).toContain("gemeinsam mit Anna Akquise");
+    // Handed over: the former acquirer shares nothing and owns nothing.
+    expect(handedOver!.textContent).toContain("Kai Kombi");
+    expect(handedOver!.textContent).not.toContain("gemeinsam mit");
+    expect(within(handedOver!).queryByText("Ich")).toBeNull();
   });
 
   it("filters to the own sponsors", async () => {
@@ -133,8 +141,24 @@ describe("acquisition overview of the administration", () => {
     fireEvent.click(filter);
     expect(filter.getAttribute("aria-pressed")).toBe("true");
     expect(await rows()).toHaveLength(2);
+    expect(window.location.search).toContain("mine=1");
     fireEvent.click(filter);
-    expect(await rows()).toHaveLength(3);
+    expect(await rows()).toHaveLength(4);
+    expect(window.location.search).not.toContain("mine");
+  });
+
+  it("finds a row by the acquirer it names", async () => {
+    renderPage("klara");
+    await rows();
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "kai" },
+    });
+    expect((await rows()).map((row) => row.dataset.assignmentId)).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+    ]);
   });
 
   it("offers no own filter to a manager without sponsors", async () => {
@@ -158,6 +182,7 @@ describe("acquisition overview of the administration", () => {
     expect((await rows()).map((row) => row.dataset.assignmentId)).toEqual([
       "2",
       "3",
+      "4",
       "1",
     ]);
   });

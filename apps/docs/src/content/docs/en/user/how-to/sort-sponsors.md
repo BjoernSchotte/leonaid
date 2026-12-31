@@ -1,6 +1,6 @@
 ---
 title: Sort sponsors
-description: Order the sponsor list in the acquisition overview and in the acquisition app by due date, name, place, status, acquirer or last contact.
+description: Order the sponsor list in the acquisition overview and in the acquisition app, for example by due date, name or status.
 docId: DOC-P062
 audience: [user]
 diataxis: how-to
