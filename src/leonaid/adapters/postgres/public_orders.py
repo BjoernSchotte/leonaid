@@ -524,13 +524,20 @@ class AsyncpgPublicOrderRepository(PublicOrderRepository):
                 twenty_company_id, twenty_person_id,
                 normalized_recipient, purpose, channel,
                 text_version, source, evidence_kind, legal_basis_status,
-                granted_at
+                granted_at, legal_configuration_version_id
             )
             VALUES (
                 $1, $2, $3, $4, $5, $6,
                 'public_order_fulfilment', 'email',
                 $7, 'public_order_form',
-                'notice_acknowledgement', 'confirmed', $8
+                'notice_acknowledgement', 'confirmed', $8,
+                (
+                    SELECT version.id
+                    FROM legal_configuration_state AS state
+                    JOIN legal_configuration_version AS version
+                      ON version.id = state.active_version_id
+                    WHERE version.consent_text_version = $7
+                )
             )
             """,
             uuid4(),

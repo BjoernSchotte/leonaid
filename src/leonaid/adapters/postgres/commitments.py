@@ -485,7 +485,8 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                     commitment.idempotency_key,
                     commitment.created_at,
                     commitment.captured_at,
-                    commitment.photo_consent_at,
+                    CASE WHEN commitment.photo_consent_revoked_at IS NULL
+                        THEN commitment.photo_consent_at END AS photo_consent_at,
                     commitment.donation_pledge_minor,
                     donation.id AS donation_id,
                     donation.number AS donation_number,
@@ -1375,7 +1376,8 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                 customer_snapshot, invoice_recipient_snapshot,
                 delivery_recipient_snapshot, delivery_window_id, delivery_window_snapshot, delivery_contact_snapshot, message_snapshot, public_reference,
                 currency, total_minor, idempotency_key, captured_at,
-                photo_consent_at
+                CASE WHEN photo_consent_revoked_at IS NULL
+                    THEN photo_consent_at END AS photo_consent_at
             FROM commitment
             WHERE id = $1
             """,

@@ -22,6 +22,9 @@ class PrivacyPurpose(StrEnum):
     PUBLIC_ORDER_FULFILMENT = "public_order_fulfilment"
     ACQUISITION = "acquisition"
     MARKETING = "marketing"
+    # Written by the order form and by the inbox module; evidence only.
+    CLUB_NEWSLETTER = "club_newsletter"
+    INBOX_CASE_HANDLING = "inbox_case_handling"
 
 
 class ContactChannel(StrEnum):
@@ -87,6 +90,10 @@ class ConsentRecord:
     legal_basis_status: LegalBasisStatus
     granted_at: datetime
     revoked_at: datetime | None
+    # The legal basis in force when the notice was acknowledged, and the
+    # version of the legal configuration it comes from. None: none on file.
+    legal_basis: str | None = None
+    legal_configuration_version: int | None = None
 
     def __post_init__(self) -> None:
         require_aware(self.granted_at, "Consent-Zeitpunkt")
@@ -163,6 +170,10 @@ class PrivacyOrderDelivery:
     delivery_contact: DeliveryContactSnapshot | None
     # Geocoded or pinned coordinates of the delivery address (delivery_geo).
     coordinates: GeoPoint | None = None
+    # The buyer's consent to photos at the delivery; it lives on the order.
+    photo_consent_at: datetime | None = None
+    photo_consent_text_version: str | None = None
+    photo_consent_revoked_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

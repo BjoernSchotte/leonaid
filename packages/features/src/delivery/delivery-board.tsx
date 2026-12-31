@@ -57,9 +57,11 @@ import {
   dayMonth,
   deliveryTimeRange,
   dropAddress,
+  dayOption,
   longDay,
   weekday,
 } from "./delivery-shared";
+import { useNow } from "./use-now";
 import { DriverNote, PhotoConsentNote } from "./driver-note";
 import {
   DeliveryViewSwitch,
@@ -343,6 +345,7 @@ function DeliveryListPage({
   const showError = (error: unknown) =>
     toast?.show({ title: errorText(error), tone: "error" });
 
+  const now = useNow(30_000).getTime();
   const data = board.data;
   const zone = data?.timezone ?? "Europe/Berlin";
   const manager = data?.manager ?? surface === "web";
@@ -546,9 +549,12 @@ function DeliveryListPage({
       (drop) => drop.state === "open" && deliverable(drop),
     ) ?? [];
 
+  const past = (window: DeliveryBoardWindowResponse) =>
+    new Date(window.endsAt).getTime() < now;
+  // A past window needs no driver any more, only its result.
   const unassigned = manager
     ? windows.flatMap((group) =>
-        group.window.closure
+        group.window.closure || past(group.window)
           ? []
           : group.window.drops.filter(
               (drop) =>
@@ -580,17 +586,31 @@ function DeliveryListPage({
 
   // A past, still open window with nothing left to tick: only closing it
   // remains (design §7).
-  const now = Date.now();
   const readyToClose = manager
     ? windows.find(
         (group) =>
           !group.window.closure &&
-          new Date(group.window.endsAt).getTime() < now &&
+          past(group.window) &&
           group.window.drops.some(deliverable) &&
           group.window.drops.every(
-            (drop) => !deliverable(drop) || drop.state === "delivered",
+            (drop) => !deliverable(drop) || drop.state !== "open",
           ),
       )
+    : undefined;
+  const missedToClose =
+    readyToClose?.window.drops.filter(
+      (drop) => deliverable(drop) && drop.state === "missed",
+    ).length ?? 0;
+
+  const pastWithOpen = manager
+    ? windows.flatMap((group) => {
+        const open = group.window.drops.filter(
+          (drop) => drop.state === "open" && deliverable(drop),
+        ).length;
+        return !group.window.closure && past(group.window) && open
+          ? [{ ...group, open }]
+          : [];
+      })[0]
     : undefined;
 
   const driverOptions = [
@@ -697,7 +717,7 @@ function DeliveryListPage({
                 >
                   {data.days.map((item) => (
                     <option key={item} value={item}>
-                      {longDay(item)}
+                      {dayOption(item, zone)}
                     </option>
                   ))}
                 </select>
@@ -804,6 +824,20 @@ function DeliveryListPage({
               }
               consequence={`${unassigned.length} ${unassigned.length === 1 ? "Lieferung hat" : "Lieferungen haben"} noch keinen Fahrer, und die Aktion hat noch keine Ausfahrer. Laden Sie jemanden mit der Rolle „Ausfahrer“ ein.`}
             />
+          ) : pastWithOpen && !unassigned.length ? (
+            <NextStep
+              action={
+                <Button
+                  data-testid="delivery-next-past"
+                  icon={CheckCheck}
+                  onClick={() => setClosing(pastWithOpen.window.id)}
+                  variant="primary"
+                >
+                  Fenster abschließen
+                </Button>
+              }
+              consequence={`${pastWithOpen.label} ist vorbei, ${pastWithOpen.open} ${pastWithOpen.open === 1 ? "Lieferung ist" : "Lieferungen sind"} noch offen. Haken Sie ab, was angekommen ist, und schließen Sie das Fenster dann ab.`}
+            />
           ) : manager && readyToClose && !unassigned.length ? (
             <NextStep
               action={
@@ -816,7 +850,7 @@ function DeliveryListPage({
                   Fenster abschließen
                 </Button>
               }
-              consequence={`${readyToClose.label}: alles geliefert. Schließen Sie das Fenster ab, damit es als erledigt gilt.`}
+              consequence={`${readyToClose.label}: ${missedToClose ? `alles abgehakt, ${missedToClose} nicht zugestellt` : "alles geliefert"}. Schließen Sie das Fenster ab, damit es als erledigt gilt.`}
             />
           ) : null}
           {manager && unassigned.length && data?.drivers.length ? (

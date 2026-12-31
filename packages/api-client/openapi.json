@@ -15175,6 +15175,18 @@
             "title": "Id",
             "type": "string"
           },
+          "legalBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legal basis in force for the acknowledged notice; null: none on file. An explicit consent is its own basis.",
+            "title": "Legalbasis"
+          },
           "legalBasisStatus": {
             "enum": [
               "legal_review_pending",
@@ -15183,11 +15195,25 @@
             "title": "Legalbasisstatus",
             "type": "string"
           },
+          "legalConfigurationVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legal configuration version it comes from.",
+            "title": "Legalconfigurationversion"
+          },
           "purpose": {
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
@@ -15400,6 +15426,43 @@
               }
             ],
             "title": "Deliverywindowsnapshot"
+          },
+          "photoConsentAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consent to photos at the delivery; null: none.",
+            "title": "Photoconsentat"
+          },
+          "photoConsentRevokedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that consent was withdrawn; null: it holds.",
+            "title": "Photoconsentrevokedat"
+          },
+          "photoConsentTextVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoconsenttextversion"
           }
         },
         "required": [
@@ -15629,7 +15692,9 @@
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
@@ -36218,6 +36283,112 @@
           }
         },
         "summary": "Lookup Privacy Subject",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/orders/{commitment_id}/photo-consent/revoke": {
+      "post": {
+        "operationId": "revokePrivacyPhotoConsent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "commitment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Commitment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokePrivacyConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Änderung kollidiert mit dem aktuellen Zustand."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Revoke Privacy Photo Consent",
         "tags": [
           "privacy"
         ]
