@@ -3,21 +3,21 @@ apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 images:
   - name: ghcr.io/bjoernschotte/leonaid/campaign-site
-    digest: sha256:220af53524fec2f24da2beb07ea5f1db7559c837aac5c8b44c9f0391d9ec6525
+    digest: sha256:860f26f46fab79b265dbf618972158f3d6b0d679863aa9abe22f8cea3b6d56fc
   - name: ghcr.io/bjoernschotte/leonaid/core
-    digest: sha256:158cd99288a6dd036bdca4021372744f58147dc64c781fca1b4383173c5932cb
+    digest: sha256:5e560859433c627d1979eaed002d975379b0e3c452f36d4b3538c1be4551503d
   - name: ghcr.io/bjoernschotte/leonaid/proxy
     digest: sha256:a2859a60da0bc1aff4bfff0cae09ed8fdd615d66e720a2805543f5a2a9468af6
   - name: ghcr.io/bjoernschotte/leonaid/public
-    digest: sha256:44d2ba47ee90a4dfddca23e09c535eb16510dcee42216f3e0e381be3efe5d80b
+    digest: sha256:a09fd9df0be18f5de761519ca2e1f964ddb2fa87d331dc3606700af52979230f
   - name: ghcr.io/bjoernschotte/leonaid/pwa
-    digest: sha256:007eb3d5c568160f708083c1f912d77ec638810369eb5438f11e67cda66c5e0c
+    digest: sha256:f5ddb6896961d9dc6d661956303e0955f2186a05ceea630930b14a7345fa86af
   - name: ghcr.io/bjoernschotte/leonaid/survey-validator
     digest: sha256:b28ed6a2a12b223d35e5a3020954273525cb61d94565dc971c7755ed68aa8c82
   - name: ghcr.io/bjoernschotte/leonaid/web
-    digest: sha256:8865c33e65c8f461cb230a225fd04eeff7da94cb3fe28855597299042669ee06
+    digest: sha256:1399e764600cd4d9525567eaf7acbc9235d7ae95c92335b7e7fe641de5aec24d
 configMapGenerator:
   - name: leonaid-release
     literals:
-      - LEONAID_SERVICE_VERSION=edge-8c33baa
-      - LEONAID_RELEASE_COMMIT=8c33baa7b6898b2a74cb855ba5702714bb4c736b
+      - LEONAID_SERVICE_VERSION=edge-d237ea4
+      - LEONAID_RELEASE_COMMIT=d237ea4e26b3fb8147feb3898ca1ef48fbdd551c
