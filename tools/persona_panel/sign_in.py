@@ -1,0 +1,371 @@
+#!/usr/bin/env python3
+"""Open one browser session per persona and sign each in with its own account.
+
+    sign_in.py start --url https://host:28081 [--public-url URL]
+                     [--ca-file CRT] [ID ...]
+    sign_in.py stop
+
+`start` gives every selected persona its own playwright-cli session
+(`persona-<id>`, an isolated browser profile), locked at network level to the
+persona's host (PLAYWRIGHT_MCP_ALLOWED_ORIGINS), sized to its device. An app
+persona is signed in the real way: sign-in mail, code from the instance's
+Mailpit at /mail/, completion through the API, and the session cookie handed
+to its browser. The persona agent never sees a code or a cookie. The run
+state for the hooks goes to .local/persona-panel/sessions.json.
+
+`stop` closes and deletes those sessions and the state.
+
+Only for a local or LAN dev instance: every host must resolve to a loopback,
+private or Tailscale address, and the instance must serve Mailpit at /mail/.
+The HTTPS calls trust the Caddy root of the local proxy container that
+publishes the port (or --ca-file) besides the system store.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import time
+from typing import Any
+import urllib.error
+import urllib.parse
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.persona_panel.sheets import Sheet, SheetError, load, select
+
+ROOT = Path(__file__).resolve().parents[2]
+STATE = ROOT / ".local" / "persona-panel" / "sessions.json"
+SESSION_COOKIE = "__Host-leonaid_session"
+LOGIN_SUBJECT = "LeonAid-Login"
+CODE = re.compile(r"\bCode ([0-9]{6})\b")
+TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+CADDY_ROOT = "/data/caddy/pki/authorities/local/root.crt"
+MAIL_WAIT_SECONDS = 90
+
+
+class Failure(Exception):
+    pass
+
+
+def origin_of(url: str) -> str:
+    parts = urllib.parse.urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        raise Failure(f"{url!r} is no http(s) address")
+    return f"{parts.scheme}://{parts.netloc}"
+
+
+def require_dev_host(origin: str) -> None:
+    """Refuse every host that does not resolve to a local or LAN address."""
+    host = urllib.parse.urlsplit(origin).hostname or ""
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror as error:
+        raise Failure(f"{host} does not resolve: {error}") from error
+    for info in infos:
+        address = ipaddress.ip_address(info[4][0])
+        if not (
+            address.is_loopback
+            or address.is_private
+            or address.is_link_local
+            or address in TAILSCALE
+        ):
+            raise Failure(
+                f"{host} resolves to {address}: the persona panel runs only "
+                "against a local or LAN dev instance"
+            )
+
+
+def caddy_root(origin: str) -> Path:
+    """The root certificate of the local Caddy CA that serves `origin`.
+
+    Dev stacks sign with their own Caddy CA. The proxy container that
+    publishes the origin's port on this machine holds it; nothing else is
+    trusted besides the system store.
+    """
+    port = urllib.parse.urlsplit(origin).port or 443
+    names = subprocess.run(
+        ["docker", "ps", "--filter", f"publish={port}", "--format", "{{.Names}}"],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    ).stdout.split()
+    if len(names) != 1:
+        raise Failure(
+            f"expected one local container publishing port {port}, found "
+            f"{names or 'none'}; pass --ca-file with the stack's Caddy root"
+        )
+    result = subprocess.run(
+        ["docker", "exec", names[0], "cat", CADDY_ROOT],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    if result.returncode != 0 or "BEGIN CERTIFICATE" not in result.stdout:
+        raise Failure(f"{names[0]} holds no Caddy root at {CADDY_ROOT}")
+    path = STATE.parent / f"caddy-root-{port}.crt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(result.stdout, encoding="utf-8")
+    return path
+
+
+class Instance:
+    """HTTP access to one dev instance, its API and its Mailpit."""
+
+    def __init__(self, origin: str, ca_file: Path | None) -> None:
+        self.origin = origin
+        self.tls = ssl.create_default_context(
+            cafile=str(ca_file) if ca_file is not None else None
+        )
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        *,
+        body: dict[str, Any] | None = None,
+        agent: str = "leonaid-persona-panel",
+    ) -> tuple[int, list[str], str]:
+        data = json.dumps(body).encode() if body is not None else None
+        request = urllib.request.Request(self.origin + path, data=data, method=method)
+        request.add_header("Origin", self.origin)
+        # The login rate limit keys on address and User-Agent: one bucket
+        # per persona keeps a full panel under the per-client limit.
+        request.add_header("User-Agent", agent)
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(request, timeout=20, context=self.tls) as reply:
+                return (
+                    reply.status,
+                    reply.headers.get_all("Set-Cookie") or [],
+                    reply.read().decode("utf-8", "replace"),
+                )
+        except urllib.error.HTTPError as error:
+            return error.code, [], error.read().decode("utf-8", "replace")
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise Failure(f"{self.origin}{path} does not answer: {error}") from error
+
+    def require_app(self) -> None:
+        status, _, _ = self.call("GET", "/api/v1/platform")
+        if status != 200:
+            raise Failure(f"{self.origin} answered {status}; start the dev stack first")
+        status, _, _ = self.call("GET", "/mail/api/v1/messages?limit=1")
+        if status != 200:
+            raise Failure(
+                f"no Mailpit at {self.origin}/mail/ (status {status}); start the "
+                "dev-mail profile (see the persona-panel skill)"
+            )
+
+    def login_mail_ids(self, email: str) -> set[str]:
+        query = urllib.parse.urlencode({"query": f"to:{email} subject:{LOGIN_SUBJECT}"})
+        status, _, text = self.call("GET", f"/mail/api/v1/search?{query}")
+        if status != 200:
+            raise Failure(f"Mailpit search answered {status}")
+        return {message["ID"] for message in json.loads(text).get("messages") or []}
+
+    def sign_in(self, email: str, agent: str) -> str:
+        """The session token of a fresh code sign-in; never printed."""
+        before = self.login_mail_ids(email)
+        status, _, text = self.call(
+            "POST", "/api/v1/auth/login", body={"email": email}, agent=agent
+        )
+        if status != 202:
+            raise Failure(
+                f"sign-in request for {email} answered {status}: {text[:200]}"
+            )
+        deadline = time.monotonic() + MAIL_WAIT_SECONDS
+        while not (fresh := self.login_mail_ids(email) - before):
+            if time.monotonic() > deadline:
+                raise Failure(
+                    f"no sign-in mail for {email}; is the account seeded "
+                    "('./leonaid seed') and the worker running?"
+                )
+            time.sleep(1)
+        codes = []
+        for message_id in fresh:
+            status, _, detail = self.call("GET", f"/mail/api/v1/message/{message_id}")
+            if status == 200:
+                found = CODE.search(json.loads(detail).get("Text") or "")
+                if found:
+                    created = json.loads(detail).get("Date") or ""
+                    codes.append((created, found.group(1)))
+        if not codes:
+            raise Failure(f"the sign-in mail for {email} carries no code")
+        code = max(codes)[1]
+        status, cookies, text = self.call(
+            "POST",
+            "/api/v1/auth/login/complete",
+            body={"email": email, "code": code},
+            agent=agent,
+        )
+        tokens = [
+            cookie.split(";", 1)[0].split("=", 1)[1]
+            for cookie in cookies
+            if cookie.startswith(SESSION_COOKIE + "=")
+        ]
+        if status != 200 or len(tokens) != 1:
+            raise Failure(f"code sign-in for {email} answered {status}: {text[:200]}")
+        return tokens[0]
+
+
+def browser(session: str, *args: str, allowed_origin: str | None = None) -> str:
+    """Run one playwright-cli command in a persona session."""
+    env = dict(os.environ)
+    if allowed_origin is not None:
+        # Read when the session's browser starts; it then blocks every
+        # request to another origin, clicked links and redirects included.
+        env["PLAYWRIGHT_MCP_ALLOWED_ORIGINS"] = allowed_origin
+        # Chromium does not trust the stack's Caddy CA. The origin is a
+        # loopback or LAN host (require_dev_host) and the cookie handoff
+        # itself goes over verified TLS (Instance).
+        env["PLAYWRIGHT_MCP_IGNORE_HTTPS_ERRORS"] = "true"
+    result = subprocess.run(
+        ["playwright-cli", f"--session={session}", *args],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    output = result.stdout + result.stderr
+    if result.returncode != 0 or "### Error" in output:
+        raise Failure(f"playwright-cli {args[0]} in {session} failed: {output[-400:]}")
+    return output
+
+
+def discard_session(session: str) -> None:
+    for command in ("session-stop", "session-delete"):
+        subprocess.run(
+            ["playwright-cli", command, session],
+            cwd=ROOT,
+            capture_output=True,
+            timeout=60,
+            check=False,
+        )
+
+
+def prepare(sheet: Sheet, origin: str, instance: Instance | None) -> None:
+    discard_session(sheet.session)
+    browser(sheet.session, "open", origin + "/", allowed_origin=origin)
+    browser(sheet.session, "resize", *map(str, sheet.viewport))
+    if sheet.account is None or instance is None:
+        return
+    token = instance.sign_in(sheet.account, f"leonaid-persona-panel/{sheet.id.lower()}")
+    cookie = {
+        "name": SESSION_COOKIE,
+        "value": token,
+        "url": origin + "/",
+        "secure": True,
+        "httpOnly": True,
+        "sameSite": "Lax",
+    }
+    check = (
+        "async page => {"
+        f" await page.context().addCookies([{json.dumps(cookie)}]);"
+        f" const me = await page.request.get({json.dumps(origin + '/api/v1/identity/me')});"
+        f" await page.goto({json.dumps(origin + '/')});"
+        " return me.status();"
+        " }"
+    )
+    output = browser(sheet.session, "run-code", check)
+    if "### Result\n200" not in output:
+        raise Failure(f"{sheet.id}: the browser is not signed in after the handoff")
+
+
+def start(
+    url: str, public_url: str | None, wanted: list[str], ca_file: Path | None
+) -> int:
+    if shutil.which("playwright-cli") is None:
+        raise Failure("playwright-cli is not installed (npm i -g @playwright/cli)")
+    origin = origin_of(url)
+    public_origin = origin_of(public_url) if public_url else None
+    sheets = select(load(), wanted)
+    skipped = [s.id for s in sheets if s.host == "public" and public_origin is None]
+    if skipped and wanted:
+        raise Failure(f"{', '.join(skipped)} need --public-url")
+    sheets = [s for s in sheets if s.id not in skipped]
+    if not sheets:
+        raise Failure("no persona to prepare")
+    require_dev_host(origin)
+    if origin.startswith("https://") and ca_file is None:
+        ca_file = caddy_root(origin)
+    instance = Instance(origin, ca_file)
+    instance.require_app()
+    if public_origin is not None and any(s.host == "public" for s in sheets):
+        require_dev_host(public_origin)
+        status, _, _ = Instance(public_origin, ca_file).call("GET", "/")
+        if status >= 400:
+            raise Failure(f"the public host {public_origin} answered {status}")
+    prepared: dict[str, dict[str, Any]] = {}
+    try:
+        for sheet in sheets:
+            persona_origin = origin if sheet.host == "app" else public_origin
+            assert persona_origin is not None
+            prepare(sheet, persona_origin, instance if sheet.account else None)
+            prepared[sheet.id] = {
+                "session": sheet.session,
+                "origin": persona_origin,
+                "device": sheet.device,
+                "signedIn": sheet.account is not None,
+            }
+            print(f"{sheet.id}: ready in session {sheet.session} at {persona_origin}")
+    except BaseException:
+        for sheet_id in prepared:
+            discard_session(prepared[sheet_id]["session"])
+        raise
+    STATE.parent.mkdir(parents=True, exist_ok=True)
+    STATE.write_text(
+        json.dumps({"url": origin, "personas": prepared}, indent=1) + "\n",
+        encoding="utf-8",
+    )
+    if skipped:
+        print(f"skipped without --public-url: {', '.join(skipped)}")
+    return 0
+
+
+def stop() -> int:
+    if not STATE.exists():
+        print("no persona sessions are open")
+        return 0
+    state = json.loads(STATE.read_text(encoding="utf-8"))
+    for persona in state.get("personas", {}).values():
+        discard_session(persona["session"])
+    STATE.unlink()
+    print(f"closed {len(state.get('personas', {}))} persona sessions")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    start_parser = commands.add_parser("start")
+    start_parser.add_argument("--url", required=True)
+    start_parser.add_argument("--public-url")
+    start_parser.add_argument("--ca-file", type=Path)
+    start_parser.add_argument("ids", nargs="*")
+    commands.add_parser("stop")
+    options = parser.parse_args(argv)
+    try:
+        if options.command == "stop":
+            return stop()
+        return start(options.url, options.public_url, options.ids, options.ca_file)
+    except (Failure, SheetError) as error:
+        print(f"persona-panel: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

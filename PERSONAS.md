@@ -15,6 +15,10 @@ and the proven PoC state in
 Update `PERSONAS.md` in the same task when a persona, role, permission,
 navigation, core task or PoC boundary changes. A task is not complete in
 substance if its product or permission decision contradicts this document.
+Update the play sheets of the persona panel
+([`tools/persona_panel/personas.md`](tools/persona_panel/personas.md)) in the
+same task: they are invented, concrete users of these personas that virtual
+user tests (`/persona-panel`) play in the running app.
 
 Four guardrails apply:
 

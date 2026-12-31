@@ -51,7 +51,7 @@ python_lane() {
     tools/documents tools/feature_flags tools/golden_journey tools/handoff tools/identity tools/mail_domain tools/mail_relay \
     tools/invitations tools/invoices tools/invoice_delivery tools/invoice_settlements \
     tools/legal_configuration tools/matching tools/openapi tools/operations tools/outbox tools/pilot tools/pilot_alerting \
-    tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
+    tools/persona_panel tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
     tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
@@ -62,7 +62,7 @@ python_lane() {
     tools/documents tools/feature_flags tools/golden_journey tools/handoff tools/identity tools/mail_domain tools/mail_relay \
     tools/invitations tools/invoices tools/invoice_delivery tools/invoice_settlements \
     tools/legal_configuration tools/matching tools/openapi tools/operations tools/outbox tools/pilot tools/pilot_alerting \
-    tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
+    tools/persona_panel tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
     tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
@@ -73,7 +73,7 @@ python_lane() {
     tools/documents tools/feature_flags tools/golden_journey tools/handoff tools/identity tools/mail_domain tools/mail_relay \
     tools/invitations tools/invoices tools/invoice_delivery tools/invoice_settlements \
     tools/legal_configuration tools/matching tools/openapi tools/operations tools/outbox tools/pilot tools/pilot_alerting \
-    tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
+    tools/persona_panel tools/pilot_contract tools/pilot_decisions tools/pilot_deployment tools/pilot_import tools/pilot_install tools/pilot_readiness tools/pilot_release tools/release tools/policy tools/storage \
     tools/public_actions tools/public_orders tools/privacy tools/pwa tools/schema tools/seed tools/tasks tools/materials tools/knowledge tools/inbox \
     tools/security tools/sessions tools/templates tools/testkit tools/twenty tools/typst \
     tools/upgrade tools/upgrade_rehearsal tools/emdash_spike tools/proxy packages/testkit
@@ -114,6 +114,10 @@ python_lane() {
   docker run --rm --network none \
     -v "$root:/workspace:ro" "$PYTHON_IMAGE" \
     python /workspace/tools/ci/axe_helper.py /workspace
+  # Persona panel: play sheets against the golden accounts, hook guards.
+  docker run --rm --network none \
+    -v "$root:/workspace:ro" "$PYTHON_IMAGE" \
+    python /workspace/tools/persona_panel/hooks_test.py /workspace
   # Leitsystem only: no Hugeicons, Base UI or old token aliases.
   docker run --rm --network none \
     -v "$root:/workspace:ro" "$PYTHON_IMAGE" \

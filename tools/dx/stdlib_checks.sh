@@ -43,6 +43,7 @@ check systemd python "$w/tools/pilot_install/systemd_test.py" "$w"
 check production-secrets env PYTHONPATH="$w" python "$w/tools/pilot_install/production_secrets_test.py" "$w"
 check handoff python "$w/tools/handoff/check.py" "$w"
 check fast-plan python "$w/tools/dx/fast_plan_test.py" "$w"
+check persona-panel python "$w/tools/persona_panel/hooks_test.py" "$w"
 # The same tools/ci self-tests as CI (lint-types.sh, security.sh);
 # tools/dx/check_parity_test.py keeps the lists in step.
 check capture-command python "$w/tools/ci/capture_command_test.py" "$w"
