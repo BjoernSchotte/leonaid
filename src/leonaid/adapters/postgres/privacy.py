@@ -509,6 +509,17 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                     ),
                     occurred_at,
                 )
+                # The feed entry of a public order repeats the buyer's name.
+                await connection.execute(
+                    """
+                    UPDATE activity_event
+                    SET payload = payload
+                        || '{"buyerDisplayName": "Anonymisiert"}'::jsonb
+                    WHERE payload ? 'buyerDisplayName'
+                      AND payload ->> 'commitmentId' = ANY($1::text[])
+                    """,
+                    [str(commitment_id) for commitment_id in commitment_ids],
+                )
                 # Coordinates locate the person's address (spec §5).
                 await connection.execute(
                     "DELETE FROM delivery_geo WHERE commitment_id = ANY($1::uuid[])",

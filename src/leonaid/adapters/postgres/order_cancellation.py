@@ -23,6 +23,11 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from leonaid.adapters.postgres.activity_events import (
+    order_event_payload,
+    record_member_event,
+)
+from leonaid.application.activity_feed import ActivityEventType
 from leonaid.adapters.postgres.donations import cancel_order_donation
 from leonaid.adapters.postgres.commitments import AsyncpgCommitmentRepository
 from leonaid.adapters.postgres.delivery_board import order_link
@@ -382,37 +387,23 @@ class AsyncpgOrderCancellationRepository(OrderCancellationRepository):
             ),
             occurred_at,
         )
-        # The order's entry on the buyer's CRM timeline, next to its
-        # public_order_received event; no feed recipients.
-        await connection.execute(
-            """
-            INSERT INTO activity_event (
-                id, action_id, event_type, twenty_company_id, twenty_person_id,
-                payload, occurred_at
-            ) VALUES ($1, $2, 'commitment_cancelled', $3, $4, $5::jsonb, $6)
-            """,
-            uuid4(),
-            action_id,
-            order.buyer.company_id,
-            order.buyer.person_id,
-            json.dumps(
-                {
-                    "commitmentId": str(commitment_id),
-                    "publicReference": order.public_reference,
-                    "previousStatus": order.status.value,
-                    "totalMinor": order.total.amount_minor,
-                    "currency": order.total.currency,
-                    "quantities": [item.payload() for item in order.quantities],
-                    "invoiceNumber": (
-                        invoice.number
-                        if invoice is not None and invoice_cancellation_id
-                        else None
-                    ),
-                },
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-            occurred_at,
+        await record_member_event(
+            connection,
+            action_id=action_id,
+            event_type=ActivityEventType.ORDER_CANCELLED,
+            company_id=order.buyer.company_id,
+            person_id=order.buyer.person_id,
+            actor_user_id=actor_user_id,
+            payload={
+                **order_event_payload(order),
+                "previousStatus": order.status.value,
+                "invoiceNumber": (
+                    invoice.number
+                    if invoice is not None and invoice_cancellation_id
+                    else None
+                ),
+            },
+            occurred_at=occurred_at,
         )
         if mail_links is not None and mail_due(
             order,

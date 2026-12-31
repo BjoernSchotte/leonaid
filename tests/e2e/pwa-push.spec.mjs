@@ -46,14 +46,23 @@ async function authenticate(context) {
   ]);
 }
 
-/** Opens the app and waits until its service worker controls the page. */
+/**
+ * Opens the app and waits until its service worker is activated. `ready` alone
+ * also resolves while the worker is activating, when a push can get lost.
+ */
 async function openApp(page, path = "/app/") {
   await page.goto(`${baseUrl}${path}`);
   await expect(page.locator('[data-testid="display-name"]')).toHaveText(
     "Anna Akquise",
   );
   await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
+    const { active } = await navigator.serviceWorker.ready;
+    if (active.state === "activated") return;
+    await new Promise((resolve) => {
+      active.addEventListener("statechange", () => {
+        if (active.state === "activated") resolve();
+      });
+    });
   });
 }
 
@@ -328,6 +337,9 @@ test("a push shows a notification, and a tap opens its page", async ({
     kind: "follow_ups",
     path: "/app/activities?view=contacts",
   });
+  await expect
+    .poll(async () => (await shownNotifications(page)).map((item) => item.body))
+    .toEqual(["1 Wiedervorlage ist fällig."]);
   await deliverPush(session, registrationId, {
     count: 2,
     kind: "tasks",

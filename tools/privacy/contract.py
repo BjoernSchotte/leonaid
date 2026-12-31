@@ -39,6 +39,7 @@ DORA_EMAIL = "dora.datenschutz@leonaid.invalid"
 ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
 COMPANY_ID = UUID("40000000-0000-4000-8000-000000000001")
 FOREIGN_COMPANY_ID = UUID("40000000-0000-4000-8000-000000000002")
+FEED_EVENT_ID = UUID("a5000000-0000-4000-8000-000000000001")
 CONSENT_ID = UUID("d0000000-0000-4000-8000-000000000001")
 INVOICE_ID = UUID("90000000-0000-4000-8000-000000000002")
 LEGAL_CONFIGURATION_ID = UUID("94000000-0000-4000-8000-000000000044")
@@ -538,6 +539,20 @@ async def act(connection: asyncpg.Connection[Any]) -> None:
             or untouched["erased_at"] is not None
         ):
             raise ContractFailure("The refused erasure changed data")
+        await connection.execute(
+            """
+            INSERT INTO activity_event (
+                id, action_id, event_type, twenty_company_id, payload
+            )
+            SELECT $1, action_id, 'public_order_received', twenty_company_id,
+                jsonb_build_object(
+                    'commitmentId', id, 'buyerDisplayName', 'Musterwerk GmbH'
+                )
+            FROM commitment
+            WHERE id = '80000000-0000-4000-8000-000000000005'
+            """,
+            FEED_EVENT_ID,
+        )
         erased = await api.post(
             "/api/v1/admin/privacy/erasures",
             headers=dora,
@@ -601,6 +616,14 @@ async def assert_result(
         or commitment["message_snapshot"] is not None
     ):
         raise ContractFailure("Operational order data was not anonymized")
+    if (
+        await connection.fetchval(
+            "SELECT payload ->> 'buyerDisplayName' FROM activity_event WHERE id = $1",
+            FEED_EVENT_ID,
+        )
+        != "Anonymisiert"
+    ):
+        raise ContractFailure("The activity feed still names the erased buyer")
 
     erasure = await connection.fetchrow(
         """

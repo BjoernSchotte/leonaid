@@ -73,7 +73,7 @@ confidence.
 - add themselves as an additional acquirer after explicit confirmation;
 - record contact attempts, outcomes and follow-ups;
 - record an order or commitment;
-- see public orders from their own contacts under „Neues“ (new);
+- see orders and contacts of their own sponsors under „Neues“ (new);
 - see their own pipeline, follow-ups, activities and the next sensible step on
   the personal dashboard;
 - follow action progress with value, unit and plain text as motivation, and
