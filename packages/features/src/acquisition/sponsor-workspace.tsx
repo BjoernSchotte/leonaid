@@ -540,6 +540,9 @@ function SponsorDetail({
 
 /* ---------- New sponsor with CRM check ---------- */
 
+/** The choice "none of the similar companies": create a new sponsor. */
+const CREATE_NEW = "new";
+
 function MatchResult({
   actionId,
   confirmed,
@@ -618,9 +621,14 @@ function MatchResult({
     );
   }
 
-  const selected = match.candidates.find(
+  // Without an exact match the CRM may know the company with another legal
+  // form ("… KG"). Only the acquirer can tell whether it is the same one.
+  const similar = match.similarCandidates ?? [];
+  const options = [...match.candidates, ...similar];
+  const selected = options.find(
     (candidate) => candidate.twentyId === selectedId,
   );
+  const creates = match.status === "no_match" && !selected;
   const others =
     selected?.assignedAcquirers
       .filter((assignee) => assignee.userId !== currentUser.userId)
@@ -628,7 +636,9 @@ function MatchResult({
   const hasOtherAssignments = others.length > 0;
   const title =
     match.status === "no_match"
-      ? "Kein gleichnamiger Sponsor gefunden"
+      ? similar.length
+        ? "Ähnlicher Sponsor gefunden"
+        : "Kein gleichnamiger Sponsor gefunden"
       : match.status === "single_match"
         ? "Ein eindeutiger Treffer"
         : "Mehrere mögliche Treffer";
@@ -636,24 +646,24 @@ function MatchResult({
   return (
     <div
       className={
-        match.status === "no_match" ? "pwa-card" : "callout tone-warn pwa-match"
+        options.length === 0 ? "pwa-card" : "callout tone-warn pwa-match"
       }
     >
-      {match.status === "no_match" ? null : (
-        <Icon icon={CircleAlert} size={18} />
-      )}
+      {options.length === 0 ? null : <Icon icon={CircleAlert} size={18} />}
       <div className="stack">
         <h2 className="pwa-h2">{title}</h2>
         <p>
           {match.status === "no_match"
-            ? "LeonAid kann den neuen Datensatz jetzt anlegen."
+            ? similar.length
+              ? "Der Name unterscheidet sich nur in der Rechtsform. Ist es dieselbe Firma?"
+              : "LeonAid kann den neuen Datensatz jetzt anlegen."
             : "Prüfe die Angaben, bevor du die Zuordnung bestätigst."}
         </p>
-        {match.candidates.length > 0 ? (
+        {options.length > 0 ? (
           <fieldset className="pwa-fieldset">
             <legend className="sr-only">Treffer</legend>
             <div className="pwa-options">
-              {match.candidates.map((candidate) => (
+              {options.map((candidate) => (
                 <label
                   className={`pwa-option candidate${selectedId === candidate.twentyId ? " is-checked" : ""}`}
                   key={candidate.twentyId}
@@ -687,6 +697,25 @@ function MatchResult({
                   </span>
                 </label>
               ))}
+              {similar.length ? (
+                <label
+                  className={`pwa-option candidate${selectedId === CREATE_NEW ? " is-checked" : ""}`}
+                >
+                  <input
+                    checked={selectedId === CREATE_NEW}
+                    name="candidate"
+                    onChange={() => setSelectedId(CREATE_NEW)}
+                    type="radio"
+                    value={CREATE_NEW}
+                  />
+                  <span className="pwa-option-text">
+                    <strong>Nein, neuen Sponsor anlegen</strong>
+                    <span className="small muted">
+                      {match.input.companyName} ist eine andere Firma.
+                    </span>
+                  </span>
+                </label>
+              ) : null}
             </div>
           </fieldset>
         ) : null}
@@ -707,7 +736,7 @@ function MatchResult({
           data-testid="sponsor-resolve"
           disabled={
             resolving ||
-            (match.status !== "no_match" && selectedId.length === 0) ||
+            (options.length > 0 && selectedId.length === 0) ||
             (hasOtherAssignments && !confirmed)
           }
           icon={UserPlus}
@@ -718,7 +747,7 @@ function MatchResult({
         >
           {resolving
             ? "Zuordnung wird gespeichert …"
-            : match.status === "no_match"
+            : creates
               ? "Sponsor anlegen"
               : hasOtherAssignments
                 ? "Als weitere Akquise eintragen"
@@ -839,9 +868,10 @@ function NewSponsor({
   const resolve = useMutation({
     mutationFn: async () => {
       if (!draft || !match || !commandId) throw new Error("missing-match");
-      const selected = match.candidates.find(
-        (candidate) => candidate.twentyId === selectedId,
-      );
+      const selected = [
+        ...match.candidates,
+        ...(match.similarCandidates ?? []),
+      ].find((candidate) => candidate.twentyId === selectedId);
       const request = {
         commandId,
         // Only the acquirer's own tick confirms a shared assignment.

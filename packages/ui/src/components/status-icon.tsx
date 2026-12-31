@@ -177,6 +177,7 @@ export const statusShape: Readonly<Record<string, StatusShape>> = {
   // orders
   Entwurf: "draft",
   Prüfbereit: "review",
+  "Angaben fehlen": "open",
   Eingegangen: "open",
   Bestätigt: "progress",
   Berechnet: "progress",

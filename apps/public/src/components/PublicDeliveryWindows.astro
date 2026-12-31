@@ -5,8 +5,12 @@ import { timeZoneHint } from "@leonaid/ui/time-zone";
 interface Props {
   configuration: DeliveryConfigurationResponse;
   selectedId?: string;
+  /** Link to the contact form on the same page, when the inbox is on. */
+  contactFormHref?: string;
+  contactEmail: string;
 }
-const { configuration, selectedId } = Astro.props;
+const { configuration, selectedId, contactFormHref, contactEmail } =
+  Astro.props;
 const windows = configuration.windows.filter((window) => !window.retired);
 const days = [...new Set(windows.map((window) => window.deliveryOn))].sort();
 const dayLabel = (day: string) =>
@@ -73,6 +77,19 @@ const dayLabel = (day: string) =>
       <p role="status">
         Zurzeit ist kein Lieferfenster verfügbar. Sobald der Club neue Termine
         freigibt, können Sie hier bestellen.
+      </p>
+    )
+  }
+  {
+    !windows.some((window) => !window.fullyBooked) && (
+      <p data-delivery-contact>
+        Wann es neue Termine gibt, sagt Ihnen der Club:{" "}
+        {contactFormHref ? (
+          <a href={contactFormHref}>Kontaktformular</a>
+        ) : (
+          <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
+        )}
+        .
       </p>
     )
   }

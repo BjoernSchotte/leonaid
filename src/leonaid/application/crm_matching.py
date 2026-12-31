@@ -25,12 +25,20 @@ import asyncio
 import re
 import unicodedata
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.crm import CompanyRecord, PersonRecord
 
 MATCH_KEY_MAX_LENGTH = 700
+
+# Trailing legal forms of a normalized company key, also spelled with dots
+# ("K. G." normalizes to "k g") and combined ("GmbH & Co. KG").
+_LEGAL_FORMS = re.compile(
+    r"(?: (?:ag|co|e ?g|e ?k|e ?v|g?gmbh|gbr|haftungsbeschraenkt|k ?g|kgaa"
+    r"|mbb|mbh|ohg|partg|partgmbb|se|ug))+$"
+)
 
 
 def normalize_match_name(value: str) -> str:
@@ -53,6 +61,16 @@ def normalize_match_name(value: str) -> str:
 
 def company_match_key(name: str) -> str:
     return normalize_match_name(name)
+
+
+def company_base_key(name: str) -> str:
+    """The match key without its legal form: "baeckerei sonnenseite".
+
+    Equal base keys are only a hint for a person to decide ("Müller GmbH" and
+    "Müller OHG" may be two companies); they never match automatically.
+    """
+
+    return _LEGAL_FORMS.sub("", company_match_key(name))
 
 
 def person_match_key(given_name: str, family_name: str) -> str:
@@ -131,6 +149,38 @@ class CrmMatchLookup(Protocol):
     ) -> tuple[PersonRecord, ...]: ...
 
 
+@dataclass(frozen=True, slots=True)
+class CompanyCandidates:
+    exact: tuple[CompanyRecord, ...]
+    # Only without an exact match; a person decides about them.
+    similar: tuple[CompanyRecord, ...]
+
+
+class CompanyCandidateLookup(Protocol):
+    """The bounded CRM queries for exact and similar companies."""
+
+    async def search_companies(
+        self,
+        name_query: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
+    async def find_companies_by_match_key(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
+    async def find_companies_by_match_key_prefix(
+        self,
+        match_key: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
+
 def _unique[RecordT: (CompanyRecord, PersonRecord)](
     groups: Iterable[tuple[RecordT, ...]],
 ) -> tuple[RecordT, ...]:
@@ -166,6 +216,62 @@ async def find_company_matches(
         ),
     )
     return company_matches(_unique((by_key, by_name)), normalized_key)
+
+
+async def find_company_candidates(
+    crm: CompanyCandidateLookup,
+    company_name: str,
+    *,
+    correlation_id: str,
+) -> CompanyCandidates:
+    """The exact matches or, without one, the companies that are similar.
+
+    Similar names differ only in the legal form, or one of them lacks it. Like
+    the exact lookup this reads the stored keys and, for records that have
+    none yet, the names. Every query spends the shared Twenty quota, so the
+    legal-form queries run only without an exact match and none runs twice.
+    """
+
+    exact_key = company_match_key(company_name)
+    if not exact_key:
+        raise ValueError("Firmenname enthält keinen suchbaren Bestandteil.")
+    base_key = company_base_key(company_name)
+    by_key, by_name = await asyncio.gather(
+        crm.find_companies_by_match_key(
+            exact_key,
+            correlation_id=f"{correlation_id}:key",
+        ),
+        # Without the legal form, which may be the longest word of the name.
+        crm.search_companies(
+            candidate_company_query(base_key),
+            correlation_id=f"{correlation_id}:name",
+        ),
+    )
+    exact = company_matches(_unique((by_key, by_name)), exact_key)
+    if exact:
+        return CompanyCandidates(exact=exact, similar=())
+    queries = [
+        crm.find_companies_by_match_key_prefix(
+            base_key,
+            correlation_id=f"{correlation_id}:form",
+        )
+    ]
+    if base_key != exact_key:
+        queries.append(
+            crm.find_companies_by_match_key(
+                base_key,
+                correlation_id=f"{correlation_id}:base",
+            )
+        )
+    by_form = await asyncio.gather(*queries)
+    return CompanyCandidates(
+        exact=(),
+        similar=tuple(
+            record
+            for record in _unique((*by_form, by_name))
+            if company_base_key(record.data.name) == base_key
+        ),
+    )
 
 
 async def find_person_matches(

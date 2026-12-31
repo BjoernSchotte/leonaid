@@ -20094,6 +20094,14 @@
             "title": "Partykind",
             "type": "string"
           },
+          "similarCandidates": {
+            "description": "Only without an exact match: companies whose name differs in the legal form. Select one, or create the sponsor without a selection.",
+            "items": {
+              "$ref": "#/components/schemas/SponsorMatchCandidateResponse"
+            },
+            "title": "Similarcandidates",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "no_match",

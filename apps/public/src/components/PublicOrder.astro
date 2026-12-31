@@ -683,6 +683,8 @@ const checkIcon = "M20 6 9 17l-5-5";
                   <div class="order-delivery-details">
                     <PublicDeliveryWindows
                       configuration={deliveryConfiguration}
+                      contactEmail={orderForm.privacyContactEmail}
+                      contactFormHref={contactFormHref}
                       selectedId={redisplay?.fields.deliveryWindowId}
                     />
                     <button

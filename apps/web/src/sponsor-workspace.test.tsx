@@ -52,6 +52,7 @@ function match(
     input: {} as SponsorMatchResponse["input"],
     normalizedKey: "key",
     partyKind: "company",
+    similarCandidates: [],
     status,
   };
 }
@@ -64,7 +65,10 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** A real API client whose transport answers like the matching endpoints. */
-function matchingClient(resolves: Record<string, unknown>[]) {
+function matchingClient(
+  resolves: Record<string, unknown>[],
+  answer?: SponsorMatchResponse,
+) {
   let previews = 0;
   return new LeonAidApiClient("", async (input, init = {}) => {
     const url = String(input);
@@ -87,6 +91,7 @@ function matchingClient(resolves: Record<string, unknown>[]) {
       );
     }
     if (url.endsWith("/sponsor-match")) {
+      if (answer) return json(answer);
       previews += 1;
       return json(
         previews === 1
@@ -172,6 +177,67 @@ describe("sponsor matching", () => {
     await waitFor(() =>
       expect(form.getAttribute("data-leave-guard")).toBe("off"),
     );
+  });
+});
+
+describe("similar sponsor", () => {
+  async function check(resolves: Record<string, unknown>[]) {
+    window.history.replaceState(null, "", "/app/sponsors?view=new");
+    const answer: SponsorMatchResponse = {
+      ...match("no_match", []),
+      input: {
+        companyName: "Bäckerei Sonnenseite",
+      } as SponsorMatchResponse["input"],
+      similarCandidates: [
+        candidate("Bäckerei Sonnenseite KG", "t-shared", true),
+      ],
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HotkeyProvider>
+          <ToastProvider>
+            <SponsorWorkspace
+              client={matchingClient(resolves, answer)}
+              identity={identity}
+            />
+          </ToastProvider>
+        </HotkeyProvider>
+      </QueryClientProvider>,
+    );
+    type("sponsor-company", "Bäckerei Sonnenseite");
+    fireEvent.click(screen.getByTestId("sponsor-preview"));
+    await screen.findByRole("heading", { name: "Ähnlicher Sponsor gefunden" });
+    const resolve = screen.getByTestId("sponsor-resolve") as HTMLButtonElement;
+    // Neither a duplicate nor a takeover without a decision.
+    expect(resolve.disabled).toBe(true);
+    return resolve;
+  }
+
+  it("takes over the company with another legal form", async () => {
+    const resolves: Record<string, unknown>[] = [];
+    const resolve = await check(resolves);
+    fireEvent.click(screen.getByLabelText(/Bäckerei Sonnenseite KG/));
+    fireEvent.click(screen.getByTestId("sponsor-confirm-shared"));
+    fireEvent.click(resolve);
+    await waitFor(() => expect(resolves).toHaveLength(1));
+    expect(resolves[0]).toMatchObject({
+      confirmExistingAssignments: true,
+      expectedStatus: "no_match",
+      selectedTwentyId: "t-shared",
+    });
+  });
+
+  it("creates a new sponsor when it is another company", async () => {
+    const resolves: Record<string, unknown>[] = [];
+    const resolve = await check(resolves);
+    fireEvent.click(screen.getByLabelText(/Nein, neuen Sponsor anlegen/));
+    expect(resolve.textContent).toContain("Sponsor anlegen");
+    fireEvent.click(resolve);
+    await waitFor(() => expect(resolves).toHaveLength(1));
+    expect(resolves[0]).toMatchObject({
+      expectedStatus: "no_match",
+      selectedTwentyId: null,
+    });
   });
 });
 
