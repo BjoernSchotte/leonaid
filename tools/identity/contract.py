@@ -1056,7 +1056,7 @@ async def run(arguments: argparse.Namespace) -> None:
             first_items = system_payload.get("items")
             next_cursor = system_payload.get("nextCursor")
             if (
-                system_payload.get("total") != 8
+                system_payload.get("total") != 12
                 or system_payload.get("partial") is not False
                 or not isinstance(first_items, list)
                 or [item.get("displayName") for item in first_items]
@@ -1073,7 +1073,7 @@ async def run(arguments: argparse.Namespace) -> None:
             )
             if second_page.status_code != 200 or [
                 item.get("displayName") for item in second_page.json().get("items", [])
-            ] != ["Felix Fremd", "Finn Finanzen", "Gesa Gesperrt"]:
+            ] != ["Dana Datenschutz", "Felix Fremd", "Finn Finanzen"]:
                 raise ContractFailure("second cursor page is incorrect")
 
             suspended = await client.get(
@@ -1132,7 +1132,7 @@ async def run(arguments: argparse.Namespace) -> None:
             if (
                 klara_page.status_code != 200
                 or klara_payload.get("partial") is not True
-                or klara_payload.get("total") != 6
+                or klara_payload.get("total") != 8
                 or not isinstance(klara_items, list)
                 or {item.get("displayName") for item in klara_items}
                 != {
@@ -1141,7 +1141,9 @@ async def run(arguments: argparse.Namespace) -> None:
                     "Carla Club",
                     "Finn Finanzen",
                     "Gesa Gesperrt",
+                    "Kai Kombi",
                     "Klara Kern",
+                    "Mara Mehrfach",
                 }
                 or any(item.get("globalRoles") for item in klara_items)
                 or any(

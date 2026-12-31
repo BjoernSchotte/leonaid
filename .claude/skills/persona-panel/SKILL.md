@@ -78,10 +78,12 @@ command and nothing else.
    the `dev-mail` profile of that instance; if an account has no sign-in
    mail, the instance needs `./leonaid seed`.
 
-4. Call the workflow in the same turn as the command. The first run of a
-   changed workflow, agent or hook uses one persona only. If the turn ended
-   before the call, ask the person to send the command again instead of
-   starting the run from a later message.
+4. Call the workflow in the same turn as the command, with exactly the
+   persona IDs the command names (none named: all prepared personas). Do not
+   narrow or widen the selection yourself: to try a changed workflow on one
+   persona, the person names it. If the turn ended before the call, ask the
+   person to send the command again instead of starting the run from a later
+   message.
 
    ```js
    Workflow({ name: "persona-panel", args: {} }); // all prepared personas

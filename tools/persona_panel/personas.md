@@ -41,7 +41,7 @@ Knows office software well, has no patience for jargon.
 
 **Host:** app
 
-**Scenario:** It is two weeks before delivery day. Klara wants to know where
+**Scenario:** Delivery day is coming up. Klara wants to know where
 the action stands: how many orders came in, what they are worth, which
 invoices are still open and which acquirer has gone quiet. Then she wants to
 look at one recent order in detail and check whether it is complete.
