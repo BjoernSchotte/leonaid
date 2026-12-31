@@ -6738,7 +6738,7 @@ async def save_delivery_configuration(
 ) -> DeliveryConfigurationResponse:
     actor = await identity_service(request).authenticate(session_token(request))
     service = cast(DeliveryService, request.app.state.delivery_service)
-    current = await service.get(actor, action_id)
+    current = await service.get_for_change(actor, action_id)
     current_ids = {window.id for window in current.windows}
     if any(
         window.id is not None and window.id not in current_ids

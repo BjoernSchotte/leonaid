@@ -4,14 +4,14 @@ description: Issue the donation receipt for a paid donation, sign or send it, an
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Role:** charity admin of the action or global `finance_manager`. Only the
-charity admin of the action can send. `finance_reader` sees donation receipts
+**Role:** charity admin of the action or global `finance_manager`. Both can also
+send. `finance_reader` sees donation receipts
 but cannot change anything.
 
 The donation receipt ("Zuwendungsbestätigung") is the document a donor uses

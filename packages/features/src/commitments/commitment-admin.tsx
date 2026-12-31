@@ -423,6 +423,12 @@ interface OrderDetailProps {
   readonly onToggleReview: () => void;
   readonly onIssue: (serviceOn: string) => void;
   readonly onSaved: () => void;
+  /**
+   * Whether the account manages this action (may_manage_action). Without
+   * it — the club-wide finance manager — the order stays read-only apart
+   * from the finance commands: invoice release and order cancellation.
+   */
+  readonly mayEditOrder: boolean;
 }
 
 function OrderDetail({
@@ -431,6 +437,7 @@ function OrderDetail({
   deliveryEnabled,
   issueError,
   issuing,
+  mayEditOrder,
   onIssue,
   onSaved,
   onToggleReview,
@@ -444,7 +451,8 @@ function OrderDetail({
     ReturnType<typeof takeCancellationDraft> | false
   >(() => takeCancellationDraft(commitment.id, userId) ?? false);
   const editable =
-    commitment.status === "draft" || commitment.status === "review_ready";
+    mayEditOrder &&
+    (commitment.status === "draft" || commitment.status === "review_ready");
   const missing = detailsMissing(commitment, deliveryEnabled);
   // The server decides; this only hides a review it would refuse.
   const mayIssue = context?.mayIssue !== false;
@@ -511,21 +519,24 @@ function OrderDetail({
             </Button>
           }
           alternatives={
-            <Button
-              aria-controls={`order-edit-${commitment.id}`}
-              aria-expanded={false}
-              data-testid="commitment-edit-details"
-              onClick={() => setEditing(true)}
-              variant="ghost"
-            >
-              Angaben bearbeiten
-            </Button>
+            editable ? (
+              <Button
+                aria-controls={`order-edit-${commitment.id}`}
+                aria-expanded={false}
+                data-testid="commitment-edit-details"
+                onClick={() => setEditing(true)}
+                variant="ghost"
+              >
+                Angaben bearbeiten
+              </Button>
+            ) : null
           }
           consequence="Rechnung prüfen und verbindlich freigeben. Danach ist sie unveränderlich und erhält eine fortlaufende Nummer."
         />
       ) : commitment.status === "review_ready" && !mayIssue ? (
         <ReadOnlyNotice>
-          Die Rechnung gibt eine Person frei, die diese Aktion verwaltet.
+          Die Rechnung gibt eine Person frei, die diese Aktion verwaltet oder
+          die Rolle Finanzen verwalten hat.
         </ReadOnlyNotice>
       ) : null}
 
@@ -748,12 +759,16 @@ function OrderDetail({
         />
       </DetailSection>
 
-      <BuyerMails
-        actionId={commitment.actionId}
-        client={client}
-        commitmentId={commitment.id}
-        version={commitment.deliveryCompletionVersion}
-      />
+      {/* Buyer mails are order communication, read and resent by the
+          action's managers only. */}
+      {mayEditOrder ? (
+        <BuyerMails
+          actionId={commitment.actionId}
+          client={client}
+          commitmentId={commitment.id}
+          version={commitment.deliveryCompletionVersion}
+        />
+      ) : null}
 
       {cancellation ? (
         <DetailSection title="Storno">
@@ -958,10 +973,28 @@ export function CommitmentAdminPage({
   // Mirrors may_manage_action: a system admin manages every action, a
   // charity admin only their own (Core lists them in managedActions).
   const systemAdmin = identity.globalRoles.includes("system_admin");
-  const memberActions = useMemo(
+  const managedActions = useMemo(
     () => adminActionOptions(identity, ["charity_admin"]),
     [identity],
   );
+  // Mirrors may_manage_finances: the club-wide finance manager also works
+  // here (release, cancellation) in every action Core lists in
+  // invoiceActions, which for that role is every action.
+  const financeManager = identity.globalRoles.includes("finance_manager");
+  const memberActions = useMemo(() => {
+    if (!financeManager) return managedActions;
+    const options = [...managedActions];
+    const known = new Set(options.map((option) => option.actionId));
+    for (const action of identity.invoiceActions ?? []) {
+      if (known.has(action.actionId)) continue;
+      known.add(action.actionId);
+      options.push({
+        actionId: action.actionId,
+        actionName: action.actionName,
+      });
+    }
+    return options;
+  }, [financeManager, identity.invoiceActions, managedActions]);
   // A search hit links to ?action=<id>; keep that action selectable for the
   // whole visit, even after the selector moves to another action.
   const [unlistedActionId] = useState(() =>
@@ -994,6 +1027,8 @@ export function CommitmentAdminPage({
     );
   });
   useActionInUrl(actionId);
+  const mayEditOrder =
+    systemAdmin || managedActions.some((item) => item.actionId === actionId);
   const [reviewId, setReviewId] = useState(
     () => new URLSearchParams(window.location.search).get("invoice") ?? "",
   );
@@ -1449,6 +1484,7 @@ export function CommitmentAdminPage({
               issueInvoice.variables?.commitmentId === row.commitment.id
             }
             key={row.commitment.id}
+            mayEditOrder={mayEditOrder}
             onIssue={(serviceOn) =>
               issueInvoice.mutate({
                 commitmentId: row.commitment.id,

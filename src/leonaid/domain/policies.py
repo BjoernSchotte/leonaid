@@ -7,7 +7,7 @@ from enum import StrEnum
 from uuid import UUID
 
 from leonaid.domain.errors import DomainInvariantError
-from leonaid.domain.identity import ActionRole, IdentityPrincipal
+from leonaid.domain.identity import ActionRole, GlobalRole, IdentityPrincipal
 
 
 class PolicySurface(StrEnum):
@@ -65,4 +65,16 @@ def may_manage_action(principal: IdentityPrincipal, action_id: UUID) -> bool:
         principal,
         action_id,
         frozenset({ActionRole.CHARITY_ADMIN}),
+    )
+
+
+def may_manage_finances(principal: IdentityPrincipal, action_id: UUID) -> bool:
+    """Finance work of one action: release, send and cancel invoices, book
+    payments and refunds, record and send donations and their receipts,
+    cancel orders. The action's managers (``may_manage_action``) and the
+    club-wide ``finance_manager`` hold it; editing orders, members or the
+    action itself stays with the managers."""
+
+    return may_manage_action(principal, action_id) or (
+        GlobalRole.FINANCE_MANAGER in principal.global_roles
     )

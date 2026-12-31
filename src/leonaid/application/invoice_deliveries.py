@@ -13,7 +13,7 @@ from typing import Protocol
 from uuid import UUID, uuid4, uuid5
 
 from leonaid.application.outbox import OutboxDeferred
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import require_finance_manager
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import IdentityPrincipal
 
@@ -300,13 +300,14 @@ class InvoiceDeliveryService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> InvoiceDelivery:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="invoice_delivery_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf eine Rechnung "
-                "dieser Aktion versenden."
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf eine Rechnung dieser "
+                "Aktion versenden."
             ),
         )
         if not IDEMPOTENCY_KEY.fullmatch(idempotency_key):
@@ -353,12 +354,13 @@ class InvoiceDeliveryService:
     ) -> InvoiceDelivery:
         """Sends the cancellation invoice to the invoice's recipient."""
 
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="invoice_delivery_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf eine "
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf eine "
                 "Stornorechnung dieser Aktion versenden."
             ),
         )
@@ -392,12 +394,13 @@ class InvoiceDeliveryService:
         occurred_at: datetime | None = None,
         kind: InvoiceDeliveryKind = InvoiceDeliveryKind.INVOICE,
     ) -> InvoiceDelivery:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="invoice_delivery_retry_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf einen "
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf einen "
                 "fehlgeschlagenen Rechnungsversand neu starten."
             ),
         )

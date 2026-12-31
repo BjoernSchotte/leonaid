@@ -4,14 +4,14 @@ description: Eine Rechnung stornieren, die Stornorechnung finden und senden und 
 docId: DOC-P054
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler
-`finance_manager`. Senden kann nur der Charity-Admin der Aktion.
+`finance_manager`. Beide dürfen auch versenden.
 `finance_reader` sieht Storno und Stornorechnung, kann aber nichts ändern.
 
 Ein Storno hebt die Rechnung vollständig auf. LeonAid stellt dabei im selben

@@ -4,14 +4,14 @@ description: Cancel an invoice, find and send the cancellation invoice, and mark
 docId: DOC-P054
 audience: [user]
 diataxis: how-to
-contentRevision: 1
-reviewedRevision: 1
+contentRevision: 2
+reviewedRevision: 2
 verifiedAgainst: 176b94f63b8ff6dbd9deadb71b9ab507ee53989b
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Role:** charity admin of the action or global `finance_manager`. Only the
-charity admin of the action can send. `finance_reader` sees the cancellation
+**Role:** charity admin of the action or global `finance_manager`. Both can also
+send. `finance_reader` sees the cancellation
 and the cancellation invoice but cannot change anything.
 
 A cancellation voids the whole invoice. In the same step LeonAid issues a

@@ -27,7 +27,7 @@ from leonaid.application.invoice_deliveries import (
 )
 from leonaid.application.invoice_settlements import may_manage_invoice_settlements
 from leonaid.application.invoices import may_read_invoices
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import require_finance_manager
 from leonaid.application.rendered_documents import (
     DocumentLogoContents,
     DocumentRendering,
@@ -45,7 +45,7 @@ from leonaid.domain.donations import (
 )
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import IdentityPrincipal
-from leonaid.domain.policies import may_manage_action
+from leonaid.domain.policies import may_manage_action, may_manage_finances
 
 IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 
@@ -327,6 +327,8 @@ class DonationService:
             may_send=_may_send(actor, action_id),
             receipt_signing=listing.receipt_signing,
             receipt_notice_valid_until=listing.receipt_notice_valid_until,
+            # The lookup reads the sponsor directory (listAcquisitionParties),
+            # which stays with the action's managers: not a finance right.
             donor_search=listing.donor_search
             and actor.account.can_authenticate
             and may_manage_action(actor, action_id),
@@ -473,13 +475,14 @@ class DonationService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> InvoiceDelivery:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="donation_delivery_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf eine Spendenzusage "
-                "dieser Aktion versenden."
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf eine Spendenzusage dieser "
+                "Aktion versenden."
             ),
         )
         self._require_key(idempotency_key)
@@ -506,12 +509,13 @@ class DonationService:
         request_id: str,
         occurred_at: datetime | None = None,
     ) -> InvoiceDelivery:
-        require_action_manager(
+        require_finance_manager(
             actor,
             action_id,
             code="donation_delivery_retry_required",
             message=(
-                "Nur ein verantwortlicher Charity-Admin darf einen "
+                "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
+                "der Rolle Finanzen verwalten darf einen "
                 "fehlgeschlagenen Versand neu starten."
             ),
         )
@@ -526,7 +530,7 @@ class DonationService:
 
 
 def _may_send(actor: IdentityPrincipal, action_id: UUID) -> bool:
-    return actor.account.can_authenticate and may_manage_action(actor, action_id)
+    return actor.account.can_authenticate and may_manage_finances(actor, action_id)
 
 
 # --- the pledge PDF ---------------------------------------------------------

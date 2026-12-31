@@ -12,7 +12,10 @@ from uuid import UUID
 
 from leonaid.application.errors import PermissionDenied
 from leonaid.application.order_mails import OrderMailLinkResolver, OrderMailLinks
-from leonaid.application.policies import require_action_manager
+from leonaid.application.policies import (
+    require_action_manager,
+    require_finance_manager,
+)
 from leonaid.domain.action_templates import OfferingUnit
 from leonaid.domain.commitments import (
     BuyerSnapshot,
@@ -430,7 +433,17 @@ class CommitmentService:
         actor: IdentityPrincipal,
         action_id: UUID,
     ) -> CommitmentList:
-        require_action_manager(actor, action_id)
+        # Read by the action's managers and by the finance manager, who
+        # releases and cancels from this list (may_manage_finances).
+        require_finance_manager(
+            actor,
+            action_id,
+            code="action_management_required",
+            message=(
+                "Die Bestellungen dieser Aktion sehen die Aktionsverwaltung "
+                "und die Rolle Finanzen verwalten."
+            ),
+        )
         records = await self._repository.list_for_action(action_id=action_id)
         # Cancelled orders stay in the list but count for nothing.
         counted = tuple(

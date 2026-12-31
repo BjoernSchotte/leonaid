@@ -714,22 +714,23 @@ class Proof:
             403,
             "donation_delivery_required",
         )
-        # The global finance manager records and books, and sends nothing.
+        # The global finance manager records, books and sends like a charity
+        # admin (may_manage_finances); only the sponsor lookup stays with the
+        # action's managers.
         manager = self.sessions["finance_manager"]
         listing = await self.listing(session=manager)
         assert listing["mayManage"] is True
-        assert listing["maySend"] is False
+        assert listing["maySend"] is True
         booked = await self.create("by_manager", session=manager)
         assert booked["createdByDisplayName"] == f"Finance_Manager {self.data.tag}"
-        self.error(
-            await manager.post(
-                self.path(self.data.alpha, "by_manager", "/pledge/deliveries"),
-                None,
-                self.key(),
-            ),
-            403,
-            "donation_delivery_required",
+        sent = await manager.post(
+            self.path(self.data.alpha, "by_manager", "/pledge/deliveries"),
+            None,
+            self.key(),
         )
+        # Allowed: the send is refused at most for a pledge PDF still being
+        # rendered, never for the role.
+        assert sent.status_code != 403, sent.text
         for name in ("acquirer", "outsider"):
             self.error(
                 await self.sessions[name].get(self.path(self.data.alpha)),
@@ -1125,6 +1126,36 @@ class Proof:
                 assert mine >= own | {str(self.data.planned)}, (name, managed)
             else:
                 assert managed == set(), (name, managed)
+            # The picker of "Rechnungen" (may_read_invoices): every action
+            # for a system admin and a global finance role, with or without
+            # a membership; else the charity-admin and finance-reader ones.
+            readable = {item["actionId"] for item in identity.json()["invoiceActions"]}
+            test_actions = {
+                str(action)
+                for action in (
+                    self.data.alpha,
+                    self.data.beta,
+                    self.data.gamma,
+                    self.data.planned,
+                )
+            }
+            if name in {"system", "finance_manager"}:
+                assert test_actions <= readable, (name, readable)
+            elif name == "charity":
+                assert readable >= own | {str(self.data.planned)}, (name, readable)
+            elif name == "finance":
+                assert readable & test_actions == {str(self.data.alpha)}, (
+                    name,
+                    readable,
+                )
+            elif name == "outsider":
+                # Finance reader of gamma only, which takes no donations.
+                assert readable & test_actions == {str(self.data.gamma)}, (
+                    name,
+                    readable,
+                )
+            else:
+                assert readable & test_actions == set(), (name, readable)
         # The dashboard figure carries its currency.
         dashboard = await self.charity.get(
             f"/api/v1/actions/{self.data.alpha}/dashboard"
@@ -1507,7 +1538,7 @@ class Proof:
             UUID(receipt["document"]["id"]), "Zuwendungsbestaetigung.pdf"
         )
         self.error(
-            await self.sessions["finance_manager"].post(send, None, self.key()),
+            await self.sessions["finance"].post(send, None, self.key()),
             403,
             "donation_delivery_required",
         )

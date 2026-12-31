@@ -4,14 +4,14 @@ description: Eine Spende erfassen, die Spendenzusage senden, den Zahlungseingang
 docId: DOC-P059
 audience: [user]
 diataxis: how-to
-contentRevision: 6
-reviewedRevision: 6
+contentRevision: 7
+reviewedRevision: 7
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler
-`finance_manager`. Senden kann nur der Charity-Admin der Aktion.
+`finance_manager`. Beide dürfen auch versenden.
 `finance_reader` sieht Spenden, Zahlungen und Spendenzusagen, kann aber nichts
 ändern.
 

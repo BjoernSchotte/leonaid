@@ -144,6 +144,7 @@ class Fixture:
         "race_delivered",
         "race_closure",
         "race_issue",
+        "by_finance",
     )
     # Pairs of concurrent commands per order: cancel vs delivery completion
     # (drafts booked into the window) and cancel vs invoice cancellation.
@@ -309,6 +310,7 @@ class Fixture:
             "race_delivered": "review_ready",
             "race_closure": "review_ready",
             "race_issue": "review_ready",
+            "by_finance": "review_ready",
             **{name: "review_ready" for name in self.ASSIGNED},
             **{name: "draft" for name in self.DRAFTS},
             **{name: "invoiced" for name in self.INVOICED},
@@ -524,6 +526,10 @@ class Session:
             headers["Idempotency-Key"] = key
         return await self.client.post(path, headers=headers, json=body)
 
+    async def put(self, path: str, body: dict[str, object]) -> httpx.Response:
+        headers = {**self.headers, "Origin": BASE_URL}
+        return await self.client.put(path, headers=headers, json=body)
+
 
 class Proof:
     def __init__(
@@ -616,6 +622,7 @@ class Proof:
         await self.invoice_issue_race()
         await self.overlapping_assignments()
         await self.listing_counts()
+        await self.finance_manager_boundaries()
 
     async def authorization(self) -> None:
         version = await self.version("plain")
@@ -626,7 +633,9 @@ class Proof:
             json=body,
         )
         assert anonymous.status_code == 401, anonymous.text
-        for name in ("acquirer", "finance", "driver", "other_admin", "finance_manager"):
+        # The global finance manager may cancel (may_manage_finances); the
+        # finance reader, acquirer, driver and other action's admin may not.
+        for name in ("acquirer", "finance", "driver", "other_admin"):
             response = await self.sessions[name].post(
                 self.path("plain"), body, f"cancel-proof:{name}:{uuid4()}"
             )
@@ -645,6 +654,54 @@ class Proof:
                 "cancel-proof:%",
             )
             == 0
+        )
+
+    async def finance_manager_boundaries(self) -> None:
+        """The club-wide finance manager reads the order list and cancels
+        (may_manage_finances); the order work around it stays with the
+        action's managers."""
+        manager = self.sessions["finance_manager"]
+        listing = await self.listing("finance_manager")
+        assert any(
+            item["commitment"]["id"] == str(self.data.orders["by_finance"])
+            for item in listing["items"]
+        )
+        cancelled = await self.cancel("by_finance", session=manager)
+        assert cancelled.status_code == 201, cancelled.text
+        assert cancelled.json()["commitment"]["status"] == "cancelled"
+        assert cancelled.json()["cancellation"]["requestedByDisplayName"] == (
+            f"Finance_Manager {self.data.tag}"
+        )
+        action = self.data.action
+        self.error(
+            await manager.put(
+                f"/api/v1/actions/{action}/delivery-configuration",
+                {
+                    "expectedRevision": 1,
+                    "enabled": False,
+                    "timezone": "Europe/Berlin",
+                    "windows": [],
+                },
+            ),
+            403,
+            "action_management_required",
+        )
+        self.error(
+            await manager.put(
+                f"/api/v1/actions/{action}/delivery-windows/{self.data.window}"
+                "/fully-booked",
+                {"fullyBooked": True},
+            ),
+            403,
+            "action_management_required",
+        )
+        self.error(
+            await manager.get(
+                f"/api/v1/actions/{action}/commitments/"
+                f"{self.data.orders['plain']}/buyer-mails"
+            ),
+            403,
+            "action_management_required",
         )
 
     async def validation(self) -> None:

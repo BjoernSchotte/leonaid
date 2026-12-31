@@ -4,15 +4,15 @@ description: Cancel an order that is not delivered yet, with a reason, including
 docId: DOC-P047
 audience: [user]
 diataxis: how-to
-contentRevision: 9
-reviewedRevision: 9
+contentRevision: 10
+reviewedRevision: 10
 verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Role:** charity admin of the campaign or system admin, that is the same
-people who manage the campaign's orders. Acquirers, drivers and finance roles
-do not see the function; the server refuses it for them.
+**Role:** charity admin of the campaign, system admin or global
+`finance_manager` (**Finanzen verwalten**). Acquirers, drivers and
+`finance_reader` do not see the function; the server refuses it for them.
 
 **Prerequisite:** the order is not delivered yet, and no payment is recorded
 on its invoice (or every recorded payment is reversed).

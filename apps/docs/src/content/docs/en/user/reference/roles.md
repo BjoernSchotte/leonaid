@@ -4,21 +4,21 @@ description: Reference for the implemented global and campaign-scoped LeonAid ro
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 6
-reviewedRevision: 6
+contentRevision: 7
+reviewedRevision: 7
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-| Role              | Scope                             | Current permissions                                                         |
-| ----------------- | --------------------------------- | --------------------------------------------------------------------------- |
-| `system_admin`    | global                            | manage users, global roles, integrations, privacy, and operations functions; and every campaign like a charity admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
-| `finance_reader`  | global or campaign                | read invoices, PDFs, delivery, payments, and open amounts                   |
-| `finance_manager` | global                            | record and reverse payments, cancel invoices in a controlled way            |
-| `privacy_officer` (UI: **Datenschutz**) | global | on the **Datenschutz** page, look up evidence, export the data report, revoke consents, and anonymize operational data; no other administration rights |
-| `charity_admin`   | one campaign                      | manage that campaign, members, orders, invoices, and finance actions. With flag `delivery.tours`: **Touren planen** (plan tours) |
-| `acquirer`        | one campaign                      | work with assigned sponsors, activities, and orders                         |
-| `driver` (UI: **Ausfahrer**) | campaign with delivery capability | in the app's **Auslieferung**, see only their own assigned deliveries with address and contact, without amounts, and tick them off while the window is open. With flag `delivery.tours`: **Meine Tour** (tab **Tour**) |
+| Role                                           | Scope                             | Current permissions                                                                                                                                                                                                                                                                                                                         |
+| ---------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `system_admin`                                 | global                            | manage users, global roles, integrations, privacy, and operations functions; and every campaign like a charity admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden**                                                                                                                                          |
+| `finance_reader`                               | global or campaign                | read invoices, PDFs, delivery, payments, and open amounts                                                                                                                                                                                                                                                                                   |
+| `finance_manager` (UI: **Finanzen verwalten**) | global                            | every finance action in every campaign, like a charity admin: release, send and cancel invoices, record payments and refunds, record donations and issue and send donation receipts, cancel orders. **Bestellungen** only to read, export, release and cancel; editing orders, members and the campaign itself stays with the charity admin |
+| `privacy_officer` (UI: **Datenschutz**)        | global                            | on the **Datenschutz** page, look up evidence, export the data report, revoke consents, and anonymize operational data; no other administration rights                                                                                                                                                                                      |
+| `charity_admin`                                | one campaign                      | manage that campaign, members, orders, invoices, and finance actions. With flag `delivery.tours`: **Touren planen** (plan tours)                                                                                                                                                                                                            |
+| `acquirer`                                     | one campaign                      | work with assigned sponsors, activities, and orders                                                                                                                                                                                                                                                                                         |
+| `driver` (UI: **Ausfahrer**)                   | campaign with delivery capability | in the app's **Auslieferung**, see only their own assigned deliveries with address and contact, without amounts, and tick them off while the window is open. With flag `delivery.tours`: **Meine Tour** (tab **Tour**)                                                                                                                      |
 
 One person can hold several roles. Campaign roles apply only to the named
 charity campaign. A charity administrator gains neither access to other
@@ -41,14 +41,14 @@ login.
 After sign-in, LeonAid opens the area that fits your roles. With its own admin
 host (`app.<domain>`) this also applies when you only type the address:
 
-| Roles                                     | Start area                         |
-| ----------------------------------------- | ---------------------------------- |
-| an acquisition role (also next to others) | acquisition app                    |
-| `system_admin`                            | administration, page **System**    |
+| Roles                                     | Start area                                                                           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------ |
+| an acquisition role (also next to others) | acquisition app                                                                      |
+| `system_admin`                            | administration, page **System**                                                      |
 | `charity_admin`                           | administration, overview. With flag `delivery.tours`: **Touren planen** (plan tours) |
-| finance roles                             | administration, **Rechnungen**     |
-| `privacy_officer`                         | administration, **Datenschutz**    |
-| driver only, or no administration role    | acquisition app                    |
+| finance roles                             | administration, **Rechnungen**                                                       |
+| `privacy_officer`                         | administration, **Datenschutz**                                                      |
+| driver only, or no administration role    | acquisition app                                                                      |
 
 With roles for both areas, switch with **Akquise-App** in the administration
 rail or with **Zur Verwaltung** under **Mehr** in the app. In the
@@ -58,4 +58,3 @@ verwenden**. LeonAid keeps the choice while you hold a role for that area.
 After a choice, both places also offer **Standard-Startbereich verwenden**:
 it drops the choice, and the table above applies again. A link to a specific
 page brings you exactly there after sign-in.
-

@@ -393,6 +393,7 @@ async function renderPage(
     url?: string;
     items?: readonly InvoiceRecordResponse[];
     documents?: readonly GeneratedDocumentRecordResponse[];
+    identity?: CurrentIdentityResponse;
   } = {},
 ) {
   window.history.replaceState(
@@ -415,9 +416,12 @@ async function renderPage(
         <HotkeyProvider>
           <InvoiceAdminPage
             client={client as unknown as LeonAidApiClient}
-            identity={identity(
-              options.manage === false ? "finance_reader" : "charity_admin",
-            )}
+            identity={
+              options.identity ??
+              identity(
+                options.manage === false ? "finance_reader" : "charity_admin",
+              )
+            }
           />
         </HotkeyProvider>
       </ToastProvider>
@@ -571,6 +575,28 @@ describe("InvoiceAdminPage", () => {
     const pane = await openRow("KT26-0003");
     expect(document.querySelector(".pane-props")).toBeNull();
     expect(pane.getByRole("button", { name: "Zahlung erfassen" })).toBeTruthy();
+  });
+
+  it("gives a global finance manager without memberships an action to book in", async () => {
+    // Treasurer with only "Finanzen verwalten": no action membership, so
+    // only Core's invoiceActions name the actions the page may show.
+    const treasurer = {
+      ...identity("finance_reader"),
+      actionMemberships: [],
+      globalRoles: ["finance_manager"],
+      invoiceActions: [{ actionId, actionName: "Adventskalender 2026" }],
+    } as unknown as CurrentIdentityResponse;
+    // Core answers mayIssue and mayManageSettlements for this role.
+    const client = await renderPage({
+      identity: treasurer,
+      url: "/admin/invoices",
+    });
+    expect(client.listInvoices).toHaveBeenCalledWith(actionId);
+    const pane = await openRow("KT26-0003");
+    expect(pane.getByRole("button", { name: "Zahlung erfassen" })).toBeTruthy();
+    // Sending belongs to the finance work as well: the failed mail of
+    // KT26-0003 offers the explicit retry.
+    expect(pane.getByTestId("retry-invoice-delivery")).toBeTruthy();
   });
 
   it("maps the old ?status= link to the matching view", async () => {

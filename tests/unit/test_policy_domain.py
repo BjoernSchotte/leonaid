@@ -16,6 +16,7 @@ from leonaid.domain.policies import (
     AuthorizedPartyScope,
     has_action_role,
     may_manage_action,
+    may_manage_finances,
 )
 
 ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
@@ -88,3 +89,27 @@ def test_authorized_party_scope_never_expands_beyond_server_ids() -> None:
     assert not scope.allows_company(UUID("40000000-0000-4000-8000-000000000002"))
     assert scope.allows_person(PERSON_ID)
     assert not scope.allows_person(UUID("50000000-0000-4000-8000-000000000001"))
+
+
+def test_finance_manager_does_the_finance_work_of_every_action() -> None:
+    finance_manager = principal(
+        ANNA_ID, global_roles=frozenset({GlobalRole.FINANCE_MANAGER})
+    )
+    charity_admin = principal(ANNA_ID, action_role=ActionRole.CHARITY_ADMIN)
+    system_admin = principal(
+        SYSTEM_ID, global_roles=frozenset({GlobalRole.SYSTEM_ADMIN})
+    )
+    # Finance work: the action's managers and the club-wide finance manager.
+    assert may_manage_finances(finance_manager, ACTION_ID) is True
+    assert may_manage_finances(finance_manager, FOREIGN_ACTION_ID) is True
+    assert may_manage_finances(charity_admin, ACTION_ID) is True
+    assert may_manage_finances(charity_admin, FOREIGN_ACTION_ID) is False
+    assert may_manage_finances(system_admin, FOREIGN_ACTION_ID) is True
+    # Managing the action itself stays with its managers.
+    assert may_manage_action(finance_manager, ACTION_ID) is False
+    for reader in (
+        principal(ANNA_ID, global_roles=frozenset({GlobalRole.FINANCE_READER})),
+        principal(ANNA_ID, action_role=ActionRole.FINANCE_READER),
+        principal(ANNA_ID, action_role=ActionRole.ACQUIRER),
+    ):
+        assert may_manage_finances(reader, ACTION_ID) is False

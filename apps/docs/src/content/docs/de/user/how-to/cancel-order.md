@@ -4,15 +4,15 @@ description: Eine noch nicht gelieferte Bestellung mit Grund stornieren, samt of
 docId: DOC-P047
 audience: [user]
 diataxis: how-to
-contentRevision: 9
-reviewedRevision: 9
+contentRevision: 10
+reviewedRevision: 10
 verifiedAgainst: 1236a5c74b40ce3254ab273018c8c6c3d18c6c6d
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-**Rolle:** Charity-Admin der Aktion oder System-Admin, also dieselben Personen,
-die die Bestellungen der Aktion verwalten. Akquisiteure, Ausfahrer und
-Finanzrollen sehen die Funktion nicht; der Server lehnt sie für sie ab.
+**Rolle:** Charity-Admin der Aktion, System-Admin oder globaler
+`finance_manager` (**Finanzen verwalten**). Akquisiteure, Ausfahrer und
+`finance_reader` sehen die Funktion nicht; der Server lehnt sie für sie ab.
 
 **Voraussetzung:** Die Bestellung ist noch nicht geliefert, und zu ihrer
 Rechnung ist keine Zahlung erfasst (oder jede erfasste Zahlung ist

@@ -57,7 +57,8 @@ export const globalRoleLabels: Readonly<Record<GlobalRole, string>> = {
 export const globalRoleDescriptions: Readonly<Record<GlobalRole, string>> = {
   system_admin: "Verwaltet Benutzer, Betrieb und globale Einstellungen.",
   finance_reader: "Sieht Rechnungen und Finanzstatus in allen Aktionen.",
-  finance_manager: "Darf Zahlungen und Stornierungen clubweit bearbeiten.",
+  finance_manager:
+    "Gibt Rechnungen frei, versendet und storniert sie, bucht Zahlungen und Spenden – in allen Aktionen.",
   privacy_officer: "Auskunft, Export, Werbesperre und Löschung nach DSGVO.",
 };
 

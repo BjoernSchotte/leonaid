@@ -4,21 +4,21 @@ description: Referenz der implementierten globalen und aktionsbezogenen LeonAid-
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 6
-reviewedRevision: 6
+contentRevision: 7
+reviewedRevision: 7
 verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Björn Schotte
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
-| Rolle             | Bereich                    | Darf im aktuellen Stand                                                                 |
-| ----------------- | -------------------------- | --------------------------------------------------------------------------------------- |
-| `system_admin`    | global                     | Benutzer, globale Rollen, Integrationen, Datenschutz- und Betriebsfunktionen verwalten; dazu jede Aktion wie ein Charity-Admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden** |
-| `finance_reader`  | global oder Aktion         | Rechnungen, PDFs, Versand, Zahlungen und offene Posten lesen                            |
-| `finance_manager` | global                     | Zahlungen buchen und zurückbuchen, Rechnungen kontrolliert stornieren                   |
-| `privacy_officer` (UI: **Datenschutz**) | global | auf der Seite **Datenschutz** Nachweise suchen, die Datenauskunft exportieren, Einwilligungen widerrufen und operative Daten anonymisieren; sonst keine Verwaltungsrechte |
-| `charity_admin`   | eine Aktion                | Aktion, Mitglieder, Bestellungen, Rechnungen und Finanzaktionen dieser Aktion verwalten. Mit Flag `delivery.tours`: **Touren planen** |
-| `acquirer`        | eine Aktion                | zugeordnete Sponsoren, Aktivitäten und Bestellungen bearbeiten                          |
-| `driver` (UI: **Ausfahrer**) | Aktion mit Lieferfähigkeit | in der App **Auslieferung** nur die eigenen zugewiesenen Lieferungen mit Adresse und Kontakt, ohne Beträge, sehen und abhaken, solange das Fenster offen ist. Mit Flag `delivery.tours`: **Meine Tour** (Tab **Tour**) |
+| Rolle                                          | Bereich                    | Darf im aktuellen Stand                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---------------------------------------------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `system_admin`                                 | global                     | Benutzer, globale Rollen, Integrationen, Datenschutz- und Betriebsfunktionen verwalten; dazu jede Aktion wie ein Charity-Admin: **Bestellungen**, **Akquise**, **Auslieferung**, **Rechnungen**, **Spenden**                                                                                                                                                                                              |
+| `finance_reader`                               | global oder Aktion         | Rechnungen, PDFs, Versand, Zahlungen und offene Posten lesen                                                                                                                                                                                                                                                                                                                                              |
+| `finance_manager` (UI: **Finanzen verwalten**) | global                     | in jeder Aktion alle Finanzaktionen wie ein Charity-Admin: Rechnungen freigeben, versenden und stornieren, Zahlungen und Erstattungen buchen, Spenden erfassen und Zuwendungsbestätigungen ausstellen und versenden, Bestellungen stornieren. **Bestellungen** nur zum Lesen, Exportieren, Freigeben und Stornieren; Bestellungen bearbeiten, Mitglieder und die Aktion selbst bleiben beim Charity-Admin |
+| `privacy_officer` (UI: **Datenschutz**)        | global                     | auf der Seite **Datenschutz** Nachweise suchen, die Datenauskunft exportieren, Einwilligungen widerrufen und operative Daten anonymisieren; sonst keine Verwaltungsrechte                                                                                                                                                                                                                                 |
+| `charity_admin`                                | eine Aktion                | Aktion, Mitglieder, Bestellungen, Rechnungen und Finanzaktionen dieser Aktion verwalten. Mit Flag `delivery.tours`: **Touren planen**                                                                                                                                                                                                                                                                     |
+| `acquirer`                                     | eine Aktion                | zugeordnete Sponsoren, Aktivitäten und Bestellungen bearbeiten                                                                                                                                                                                                                                                                                                                                            |
+| `driver` (UI: **Ausfahrer**)                   | Aktion mit Lieferfähigkeit | in der App **Auslieferung** nur die eigenen zugewiesenen Lieferungen mit Adresse und Kontakt, ohne Beträge, sehen und abhaken, solange das Fenster offen ist. Mit Flag `delivery.tours`: **Meine Tour** (Tab **Tour**)                                                                                                                                                                                    |
 
 Eine Person kann mehrere Rollen besitzen. Aktionsrollen gelten nur für die
 angegebene Charity-Aktion. Ein Charity-Admin erhält dadurch keine Rechte auf
@@ -41,14 +41,14 @@ Nach der Anmeldung öffnet LeonAid den Bereich, der zu deinen Rollen passt.
 Mit eigenem Verwaltungshost (`app.<domain>`) gilt das auch, wenn du nur die
 Adresse eingibst:
 
-| Rollen                                   | Startbereich                     |
-| ---------------------------------------- | -------------------------------- |
-| eine Akquise-Rolle (auch neben anderen)  | Akquise-App                      |
-| `system_admin`                           | Verwaltung, Seite **System**     |
-| `charity_admin`                          | Verwaltung, Übersicht. Mit Flag `delivery.tours`: **Touren planen** |
-| Finanzrollen                             | Verwaltung, **Rechnungen**       |
-| `privacy_officer`                        | Verwaltung, **Datenschutz**      |
-| nur Ausfahrer oder keine Verwaltungsrolle | Akquise-App                     |
+| Rollen                                    | Startbereich                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------- |
+| eine Akquise-Rolle (auch neben anderen)   | Akquise-App                                                         |
+| `system_admin`                            | Verwaltung, Seite **System**                                        |
+| `charity_admin`                           | Verwaltung, Übersicht. Mit Flag `delivery.tours`: **Touren planen** |
+| Finanzrollen                              | Verwaltung, **Rechnungen**                                          |
+| `privacy_officer`                         | Verwaltung, **Datenschutz**                                         |
+| nur Ausfahrer oder keine Verwaltungsrolle | Akquise-App                                                         |
 
 Hast du Rollen für beide Bereiche, wechselst du mit **Akquise-App** in der
 Leiste der Verwaltung oder mit **Zur Verwaltung** unter **Mehr** in der App.
@@ -59,4 +59,3 @@ Bereich hast. Nach einer Wahl bieten dir beide Stellen auch
 **Standard-Startbereich verwenden** an: Die Wahl entfällt, und die Tabelle
 oben gilt wieder. Öffnest du einen Link auf eine bestimmte Seite, landest du nach der
 Anmeldung genau dort.
-

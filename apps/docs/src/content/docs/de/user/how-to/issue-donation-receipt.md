@@ -4,14 +4,14 @@ description: Für eine bezahlte Spende die Zuwendungsbestätigung ausstellen, un
 docId: DOC-P060
 audience: [user]
 diataxis: how-to
-contentRevision: 4
-reviewedRevision: 4
+contentRevision: 5
+reviewedRevision: 5
 verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 **Rolle:** Charity-Admin der betroffenen Aktion oder globaler
-`finance_manager`. Senden kann nur der Charity-Admin der Aktion.
+`finance_manager`. Beide dürfen auch versenden.
 `finance_reader` sieht Zuwendungsbestätigungen, kann aber nichts ändern.
 
 Die Zuwendungsbestätigung ist der Beleg, mit dem ein Spender seine Spende in
