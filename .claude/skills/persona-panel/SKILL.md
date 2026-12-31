@@ -31,8 +31,9 @@ independently and anything a persona could reach that its role must not.
   agent never sees a code or cookie;
 - each browser aborts requests to other hosts than its persona's; redirects
   are not covered, so the merge step flags addresses outside the app;
-- each browser trusts exactly the verified certificate chain of the stack
-  (SPKI pins), with no blanket certificate-error override;
+- each browser trusts exactly the server key verified against the stack's
+  Caddy root (SPKI pin of the leaf), with no blanket certificate-error
+  override;
 - each window sized to the persona's device.
 
 A PreToolUse hook on the Workflow tool, registered in this skill's

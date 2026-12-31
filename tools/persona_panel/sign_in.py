@@ -227,39 +227,36 @@ class Instance:
         return tokens[0]
 
 
-def spki_pins(origin: str, tls: ssl.SSLContext) -> str:
-    """SPKI pins of the certificate chain `origin` serves, verified by `tls`.
+def spki_pin(origin: str, tls: ssl.SSLContext) -> str:
+    """The SPKI pin of the leaf certificate `origin` serves, verified by `tls`.
 
     Chromium does not trust the stack's Caddy CA. Instead of ignoring
-    certificate errors, the persona browser accepts exactly the keys of this
-    chain, which was just verified against the Caddy root (or the system
-    store). The Caddy intermediate stays valid when the short-lived leaf
-    certificate is renewed during a run.
+    certificate errors, the persona browser accepts exactly this server key,
+    just verified against the Caddy root. Only the leaf is pinned: a CA key
+    would accept every certificate that CA issues. Caddy renews its internal
+    leaf certificates after hours; a run longer than that needs a new start.
     """
     parts = urllib.parse.urlsplit(origin)
     host, port = parts.hostname or "", parts.port or 443
     try:
         with socket.create_connection((host, port), timeout=20) as raw:
             with tls.wrap_socket(raw, server_hostname=host) as secure:
-                chain = list(secure.get_verified_chain())
+                leaf = secure.getpeercert(binary_form=True)
     except (OSError, ssl.SSLError) as error:
         raise Failure(f"no verified TLS to {origin}: {error}") from error
-    if not chain:
+    if not leaf:
         raise Failure(f"{origin} sent no certificate")
-    pins = []
-    for der in chain:
-        data = der
-        for step in (
-            ["openssl", "x509", "-inform", "der", "-pubkey", "-noout"],
-            ["openssl", "pkey", "-pubin", "-outform", "der"],
-            ["openssl", "dgst", "-sha256", "-binary"],
-        ):
-            result = subprocess.run(step, input=data, capture_output=True, timeout=30)
-            if result.returncode != 0:
-                raise Failure(f"openssl failed: {result.stderr.decode()[-200:]}")
-            data = result.stdout
-        pins.append(base64.b64encode(data).decode())
-    return ",".join(pins)
+    data = leaf
+    for step in (
+        ["openssl", "x509", "-inform", "der", "-pubkey", "-noout"],
+        ["openssl", "pkey", "-pubin", "-outform", "der"],
+        ["openssl", "dgst", "-sha256", "-binary"],
+    ):
+        result = subprocess.run(step, input=data, capture_output=True, timeout=30)
+        if result.returncode != 0:
+            raise Failure(f"openssl failed: {result.stderr.decode()[-200:]}")
+        data = result.stdout
+    return base64.b64encode(data).decode()
 
 
 def browser(
@@ -382,7 +379,7 @@ def start(
             assert persona_origin is not None
             if persona_origin not in pins:
                 pins[persona_origin] = (
-                    spki_pins(persona_origin, instance.tls)
+                    spki_pin(persona_origin, instance.tls)
                     if persona_origin.startswith("https://")
                     else None
                 )
