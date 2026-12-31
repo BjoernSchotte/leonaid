@@ -319,6 +319,7 @@ from leonaid.entrypoints.fastapi.schemas import (
     ActivityFeedReadAllResponse,
     ActivityFeedResponse,
     AcquisitionActivityListResponse,
+    AcquirerActivityResponse,
     AcquisitionActivityBoardResponse,
     AcquisitionActivityResponse,
     AcquisitionActivityWorkItemResponse,
@@ -1052,6 +1053,9 @@ def acquisition_activity_work_item_response(
         due_at=item.assignment.state.due_at,
         urgency=item.urgency.value,
         revision=item.assignment.revision,
+        acquirer_user_id=item.assignment.acquirer_user_id,
+        acquirer_display_name=item.assignment.acquirer_display_name,
+        last_contact_at=item.last_contact_at,
     )
 
 
@@ -6368,6 +6372,15 @@ async def get_acquisition_activity_board(
         ],
         activities=[
             recorded_acquisition_activity_response(item) for item in board.activities
+        ],
+        acquirers=[
+            AcquirerActivityResponse(
+                user_id=item.user_id,
+                display_name=item.display_name,
+                sponsor_count=item.sponsor_count,
+                last_contact_at=item.last_contact_at,
+            )
+            for item in board.acquirers
         ],
     )
 

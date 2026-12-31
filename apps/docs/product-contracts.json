@@ -1209,7 +1209,10 @@
       "file": "packages/features/src/acquisition/acquisition-admin.tsx",
       "contains": [
         "label=\"Sponsor\"",
-        "label=\"Akquisiteure\"",
+        "label=\"Akquisiteur\"",
+        "label=\"Letzter Kontakt\"",
+        "Akquisiteure und ihr letzter Kontakt",
+        "Nur meine",
         "label=\"Status\"",
         "label=\"Nächster Schritt\""
       ]
