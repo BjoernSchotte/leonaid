@@ -892,6 +892,7 @@ class AsyncpgPublicOrderRepository(PublicOrderRepository):
                 OR membership.active_until > $4
              )
             WHERE assignment.action_id = $1
+              AND assignment.status <> 'handed_over'
               AND assignment.twenty_company_id IS NOT DISTINCT FROM $2
               AND assignment.twenty_person_id IS NOT DISTINCT FROM $3
             ORDER BY assignment.acquirer_user_id

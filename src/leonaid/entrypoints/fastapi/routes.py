@@ -89,6 +89,8 @@ from leonaid.application.acquisition import (
     AcquisitionPolicyService,
 )
 from leonaid.application.activity_feed import (
+    ActivityEventType,
+    ActivityFeedEvents,
     ActivityFeedItem,
     ActivityFeedService,
     ActivityFeedStatus,
@@ -313,6 +315,7 @@ from leonaid.entrypoints.fastapi.schemas import (
     ActionTemplateSummaryResponse,
     ActivityFeedItemResponse,
     ActivityFeedQuery,
+    ActivityFeedReadAllQuery,
     ActivityFeedReadAllResponse,
     ActivityFeedResponse,
     AcquisitionActivityListResponse,
@@ -936,10 +939,13 @@ def activity_feed_item_response(
         id=item.id,
         action_id=item.action_id,
         action_name=item.action_name,
-        event_type="public_order_received",
+        event_type=ActivityEventType(item.event_type).value,
         party_kind=item.party_kind,
         party_id=item.party_id,
         party_display_name=item.party_display_name,
+        actor_display_name=item.actor_display_name,
+        channel=ActivityChannel(item.channel).value if item.channel else None,
+        outcome=ActivityOutcome(item.outcome).value if item.outcome else None,
         commitment_id=item.commitment_id,
         public_reference=item.public_reference,
         total_minor=item.total_minor,
@@ -6274,6 +6280,7 @@ async def get_activity_feed(
     page = await activity_feed_service(request).list(
         actor,
         status=ActivityFeedStatus(filters.status),
+        events=ActivityFeedEvents(filters.events),
         offset=filters.offset,
         limit=filters.limit,
     )
@@ -6297,9 +6304,12 @@ async def get_activity_feed(
 async def mark_activity_feed_read(
     request: Request,
     response: Response,
+    filters: Annotated[ActivityFeedReadAllQuery, Query()],
 ) -> ActivityFeedReadAllResponse:
     actor = await identity_service(request).authenticate(session_token(request))
-    updated = await activity_feed_service(request).mark_all_read(actor)
+    updated = await activity_feed_service(request).mark_all_read(
+        actor, events=ActivityFeedEvents(filters.events)
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return ActivityFeedReadAllResponse(updated=updated)
 

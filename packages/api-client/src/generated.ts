@@ -29,7 +29,7 @@ export type ActionTemplateListResponse = { readonly items: Array<ActionTemplateS
 export type ActionTemplateSnapshotResponse = { readonly copiedFromActionId: string | null; readonly displayName: string; readonly key: string; readonly version: number; };
 export type ActionTemplateSummaryResponse = { readonly capabilities: Array<"acquisition" | "offerings" | "ordering" | "invoicing" | "delivery" | "donations">; readonly description: string; readonly displayName: string; readonly hasOrderForm: boolean; readonly key: string; readonly offeringCount: number; readonly presentationTheme: string | null; readonly version: number; };
 export type ActivateLegalConfigurationRequest = { readonly expectedRevision: number; };
-export type ActivityFeedItemResponse = { readonly actionId: string; readonly actionName: string; readonly commitmentId: string; readonly currency: string; readonly eventType: "public_order_received"; readonly id: string; readonly isRead: boolean; readonly nextActionHref: string; readonly nextActionLabel: string; readonly occurredAt: string; readonly partyDisplayName: string; readonly partyId: string; readonly partyKind: "company" | "person"; readonly publicReference: string; readonly quantities: Array<UnitQuantityResponse>; readonly readAt: string | null; readonly totalBoxes: number; readonly totalMinor: number; readonly totalPieces: number; };
+export type ActivityFeedItemResponse = { readonly actionId: string; readonly actionName: string; readonly actorDisplayName?: string | null; readonly channel?: "phone" | "email" | "in_person" | null; readonly commitmentId: string | null; readonly currency: string | null; readonly eventType: "public_order_received" | "order_recorded" | "commitment_cancelled" | "contact_recorded"; readonly id: string; readonly isRead: boolean; readonly nextActionHref: string; readonly nextActionLabel: string; readonly occurredAt: string; readonly outcome?: "reached" | "no_answer" | "interested" | "follow_up" | "committed" | "declined" | null; readonly partyDisplayName: string; readonly partyId: string; readonly partyKind: "company" | "person"; readonly publicReference: string | null; readonly quantities: Array<UnitQuantityResponse>; readonly readAt: string | null; readonly totalBoxes: number | null; readonly totalMinor: number | null; readonly totalPieces: number | null; };
 export type ActivityFeedReadAllResponse = { readonly updated: number; };
 export type ActivityFeedResponse = { readonly items: Array<ActivityFeedItemResponse>; readonly limit: number; readonly offset: number; readonly total: number; readonly unreadCount: number; };
 export type AddComment = { readonly body: string; readonly idempotencyKey: string; };
@@ -2011,12 +2011,15 @@ export class LeonAidApiClient {
   }
 
   async getActivityFeed(
-    queryParameters: { readonly status?: "all" | "unread"; readonly offset?: number; readonly limit?: number; } = {},
+    queryParameters: { readonly status?: "all" | "unread"; readonly events?: "public_orders" | "all" | "orders" | "contacts"; readonly offset?: number; readonly limit?: number; } = {},
     options: RequestOptions = {},
   ): Promise<ActivityFeedResponse> {
     const searchParameters = new URLSearchParams();
     if (queryParameters.status !== undefined && queryParameters.status !== null) {
       searchParameters.set("status", String(queryParameters.status));
+    }
+    if (queryParameters.events !== undefined && queryParameters.events !== null) {
+      searchParameters.set("events", String(queryParameters.events));
     }
     if (queryParameters.offset !== undefined && queryParameters.offset !== null) {
       searchParameters.set("offset", String(queryParameters.offset));
@@ -2034,10 +2037,17 @@ export class LeonAidApiClient {
   }
 
   async markActivityFeedRead(
+    queryParameters: { readonly events?: "public_orders" | "all"; } = {},
     options: RequestOptions = {},
   ): Promise<ActivityFeedReadAllResponse> {
+    const searchParameters = new URLSearchParams();
+    if (queryParameters.events !== undefined && queryParameters.events !== null) {
+      searchParameters.set("events", String(queryParameters.events));
+    }
+    const queryString = searchParameters.toString();
+    const requestPath = "/api/v1/activity-feed/read" + (queryString ? `?${queryString}` : "");
     return this.request<ActivityFeedReadAllResponse>(
-      "/api/v1/activity-feed/read",
+      requestPath,
       { method: "POST" },
       options,
     );
