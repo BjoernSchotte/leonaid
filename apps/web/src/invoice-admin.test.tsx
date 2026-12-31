@@ -807,6 +807,60 @@ describe("InvoiceAdminPage", () => {
     );
   });
 
+  it("keeps a withdrawn refund marker and a manual retry in the history", async () => {
+    const cancelled = cancelledInvoice(
+      "i-refund",
+      "KT26-0021",
+      {
+        receivedMinor: 14_400,
+        refundOpen: true,
+        refundWithdrawals: [
+          {
+            id: "w1",
+            note: null,
+            reason: "Falsche Rechnung",
+            settledAt: "2026-10-08T10:00:00Z",
+            settledByDisplayName: "Finn Finanzen",
+            settledOn: "2026-10-08",
+            withdrawnAt: "2026-10-09T10:00:00Z",
+            withdrawnByDisplayName: "Klara Kern",
+          },
+        ],
+      },
+      [
+        {
+          ...sentDelivery("i-refund"),
+          kind: "invoice_cancellation",
+          lastRetriedAt: "2026-10-10T09:00:00Z",
+          lastRetriedByDisplayName: "Frieda Freigabe",
+          requestedAt: "2026-10-06T12:00:00Z",
+          sentAt: "2026-10-10T09:01:00Z",
+        },
+      ],
+    );
+    await renderPage({
+      items: [cancelled],
+      url: `/admin/invoices?action=${actionId}&view=all`,
+    });
+    const pane = await openRow("KT26-0021");
+    const history = within(pane.getByTestId("invoice-history"))
+      .getAllByRole("listitem")
+      .map((item) => item.textContent ?? "");
+    const expected = [
+      /^Stornorechnung versendet/,
+      /^Fehlgeschlagener Versand der Stornorechnung erneut gestartet.* · Frieda Freigabe$/,
+      /^Vermerk der Erstattung vom 08\.10\.2026 zurückgenommen: Falsche Rechnung.* · Klara Kern$/,
+      /^Erstattung vom 08\.10\.2026 vermerkt.* · Finn Finanzen$/,
+      /^Versand der Stornorechnung an .* beauftragt/,
+      /^Rechnung storniert: Doppelt erfasst/,
+      /^Rechnung freigegeben und ausgestellt/,
+    ];
+    expect(history).toHaveLength(expected.length);
+    expected.forEach((pattern, index) =>
+      expect(history[index]).toMatch(pattern),
+    );
+  });
+
   it("offers to send the cancellation invoice when the invoice was sent", async () => {
     const sent = invoice("i-sent", "KT26-0012", {
       deliveries: [sentDelivery("i-sent")],

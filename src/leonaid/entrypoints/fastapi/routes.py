@@ -2119,6 +2119,8 @@ def invoice_delivery_response(
         last_error_detail=delivery.last_error_detail,
         requested_at=delivery.requested_at,
         requested_by_display_name=delivery.requested_by_display_name,
+        last_retried_at=delivery.last_retried_at,
+        last_retried_by_display_name=delivery.last_retried_by_display_name,
         sent_at=delivery.sent_at,
         can_retry=delivery.can_retry,
         kind=cast(Literal["invoice", "invoice_cancellation"], delivery.kind.value),

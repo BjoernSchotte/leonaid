@@ -43,6 +43,14 @@ export function invoiceHistory(
       `Versand der ${subject} an ${delivery.recipientEmail} beauftragt`,
       delivery.requestedByDisplayName,
     );
+    if (delivery.lastRetriedAt) {
+      add(
+        `${delivery.id}:retried`,
+        delivery.lastRetriedAt,
+        `Fehlgeschlagener Versand der ${subject} erneut gestartet`,
+        delivery.lastRetriedByDisplayName,
+      );
+    }
     if (delivery.sentAt) {
       add(`${delivery.id}:sent`, delivery.sentAt, `${subject} versendet`);
     }
@@ -79,20 +87,28 @@ export function invoiceHistory(
       `Rechnung storniert: ${cancellation.reason}`,
       cancellation.requestedByDisplayName,
     );
+    // A withdrawal clears the marker on the cancellation and keeps it here.
+    for (const item of cancellation.refundWithdrawals) {
+      const refund = `Erstattung vom ${formatDate(item.settledOn)}`;
+      add(
+        `${item.id}:settled`,
+        item.settledAt,
+        `${refund} vermerkt`,
+        item.settledByDisplayName,
+      );
+      add(
+        `${item.id}:withdrawn`,
+        item.withdrawnAt,
+        `Vermerk der ${refund} zurückgenommen: ${item.reason}`,
+        item.withdrawnByDisplayName,
+      );
+    }
     if (cancellation.refundSettledOn && cancellation.refundSettledAt) {
       add(
         "refund",
         cancellation.refundSettledAt,
         `Erstattung vom ${formatDate(cancellation.refundSettledOn)} vermerkt`,
         cancellation.refundSettledByDisplayName,
-      );
-    }
-    for (const [index, item] of cancellation.refundWithdrawals.entries()) {
-      add(
-        `refund-withdrawal-${index}`,
-        item.withdrawnAt,
-        `Vermerk der Erstattung vom ${formatDate(item.settledOn)} zurückgenommen: ${item.reason}`,
-        item.withdrawnByDisplayName,
       );
     }
   }

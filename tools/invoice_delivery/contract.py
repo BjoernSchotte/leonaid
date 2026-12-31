@@ -461,6 +461,10 @@ async def assert_delivered(
             delivery_id=state["deliveryId"],
             expected_status="sent",
         )
+        if not delivery.get("lastRetriedAt") or not delivery.get(
+            "lastRetriedByDisplayName"
+        ):
+            raise ContractFailure("The ledger does not name who retried the delivery")
         messages = await mailpit_messages(mailpit)
         if (
             len(messages) != 1

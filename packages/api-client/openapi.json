@@ -10486,6 +10486,30 @@
             ],
             "title": "Lasterrordetail"
           },
+          "lastRetriedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest manual restart after a final failure.",
+            "title": "Lastretriedat"
+          },
+          "lastRetriedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastretriedbydisplayname"
+          },
           "messageId": {
             "anyOf": [
               {

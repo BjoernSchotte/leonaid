@@ -2061,6 +2061,11 @@ class InvoiceDeliveryResponse(TransportModel):
         default=None,
         description="Who requested this delivery.",
     )
+    last_retried_at: datetime | None = Field(
+        default=None,
+        description="The latest manual restart after a final failure.",
+    )
+    last_retried_by_display_name: str | None = None
 
 
 class InvoicePaymentReversalResponse(TransportModel):
