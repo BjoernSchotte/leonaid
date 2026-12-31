@@ -2975,6 +2975,21 @@ class AcquisitionActivityWorkItemResponse(TransportModel):
     due_at: datetime | None
     urgency: ReminderUrgencyValue
     revision: int = Field(ge=1)
+    acquirer_user_id: UUID | None = Field(
+        default=None, description="Whose assignment this row is."
+    )
+    acquirer_display_name: str | None = None
+    last_contact_at: datetime | None = Field(
+        default=None,
+        description="The latest recorded contact; set for `scope=action` only.",
+    )
+
+
+class AcquirerActivityResponse(TransportModel):
+    user_id: UUID
+    display_name: str
+    sponsor_count: int = Field(ge=0)
+    last_contact_at: datetime | None
 
 
 class RecordedAcquisitionActivityResponse(TransportModel):
@@ -3007,6 +3022,13 @@ class AcquisitionActivityBoardResponse(TransportModel):
     generated_at: datetime
     work_items: list[AcquisitionActivityWorkItemResponse]
     activities: list[RecordedAcquisitionActivityResponse]
+    acquirers: list[AcquirerActivityResponse] = Field(
+        default_factory=list,
+        description=(
+            "Every active acquirer of the action, the longest silent first; "
+            "for `scope=action` only."
+        ),
+    )
 
 
 class RecordAcquisitionActivityResponse(TransportModel):

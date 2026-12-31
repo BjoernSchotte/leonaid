@@ -11,11 +11,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type {
+  AcquirerActivityResponse,
   AcquisitionActivityWorkItemResponse,
   CurrentIdentityResponse,
   LeonAidApiClient,
 } from "@leonaid/api-client";
-import { Button, EmptyState, Icon, Modal, StatusMessage } from "@leonaid/ui";
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Icon,
+  Modal,
+  StatusMessage,
+} from "@leonaid/ui";
 
 import { CampaignEditorLink } from "../action-admin/campaign-editor-link";
 import {
@@ -23,6 +31,7 @@ import {
   requestedUnlistedAction,
   useActionInUrl,
 } from "../action-admin/action-location";
+import { formatDateTime, isoDay, relativeDay } from "../shared/dates";
 import { AssignmentDetail, assignmentStatusLabels } from "./assignment-detail";
 import {
   formatSponsorSort,
@@ -106,6 +115,61 @@ function SortableHeader({
         />
       </button>
     </th>
+  );
+}
+
+function LastContact({ at }: { readonly at?: string | null }) {
+  return at ? (
+    <time dateTime={at} title={formatDateTime(at)}>
+      {relativeDay(isoDay(at))}
+    </time>
+  ) : (
+    <>Noch keiner</>
+  );
+}
+
+/** The others who look after the same sponsor, each with a row of their own. */
+function SharedWith({
+  item,
+}: {
+  readonly item: AcquisitionActivityWorkItemResponse;
+}) {
+  if (!item.acquirerUserId) return null;
+  const others = item.assignedAcquirers.filter(
+    (person) => person.userId !== item.acquirerUserId,
+  );
+  return others.length ? (
+    <span className="acq-admin-shared">
+      gemeinsam mit {others.map((person) => person.displayName).join(", ")}
+    </span>
+  ) : null;
+}
+
+/** Who has been in touch with sponsors, the longest silent first. */
+function AcquirerOverview({
+  acquirers,
+}: {
+  readonly acquirers: readonly AcquirerActivityResponse[];
+}) {
+  return (
+    <details className="acq-admin-acquirers" data-testid="acquirer-overview">
+      <summary>Akquisiteure und ihr letzter Kontakt</summary>
+      <ul>
+        {acquirers.map((acquirer) => (
+          <li key={acquirer.userId}>
+            <strong>{acquirer.displayName}</strong>
+            <span>
+              {acquirer.sponsorCount === 1
+                ? "1 Sponsor"
+                : `${acquirer.sponsorCount} Sponsoren`}
+            </span>
+            <span>
+              Letzter Kontakt: <LastContact at={acquirer.lastContactAt} />
+            </span>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -223,6 +287,7 @@ export function AcquisitionAdminPage({
     );
   };
   const [search, setSearch] = useState("");
+  const [onlyOwn, setOnlyOwn] = useState(false);
   const board = useQuery({
     enabled: Boolean(actionId),
     queryFn: () =>
@@ -232,10 +297,15 @@ export function AcquisitionAdminPage({
       }),
     queryKey: ["acquisition-admin-board", actionId],
   });
+  const isOwn = (item: AcquisitionActivityWorkItemResponse) =>
+    item.acquirerUserId === identity.userId;
+  // Offered to a manager who also acquires, with sponsors of their own.
+  const hasOwn = board.data?.workItems.some(isOwn) ?? false;
   const normalizedSearch = search.trim().toLocaleLowerCase("de-DE");
   const filtered =
     board.data?.workItems.filter((item) => {
       if (filter !== "all" && item.status !== filter) return false;
+      if (onlyOwn && hasOwn && !isOwn(item)) return false;
       if (!normalizedSearch) return true;
       return [
         item.partyDisplayName,
@@ -360,6 +430,17 @@ export function AcquisitionAdminPage({
             </button>
           ))}
         </div>
+        {hasOwn ? (
+          <button
+            aria-pressed={onlyOwn}
+            className="acq-admin-own-filter"
+            data-testid="acquisition-admin-own"
+            onClick={() => setOnlyOwn(!onlyOwn)}
+            type="button"
+          >
+            Nur meine
+          </button>
+        ) : null}
         <label className="acq-search">
           <Icon icon={Search} size={18} />
           <span className="sr-only">Pipeline durchsuchen</span>
@@ -398,6 +479,9 @@ export function AcquisitionAdminPage({
               </p>
             </StatusMessage>
           ) : null}
+          {board.data.acquirers?.length ? (
+            <AcquirerOverview acquirers={board.data.acquirers} />
+          ) : null}
           <p aria-live="polite" className="acq-admin-result-count">
             {visible.length}{" "}
             {visible.length === 1 ? "Zuordnung" : "Zuordnungen"}
@@ -422,13 +506,19 @@ export function AcquisitionAdminPage({
                     />
                     <SortableHeader
                       column="acquirer"
-                      label="Akquisiteure"
+                      label="Akquisiteur"
                       onSort={chooseSort}
                       sort={sort}
                     />
                     <SortableHeader
                       column="status"
                       label="Status"
+                      onSort={chooseSort}
+                      sort={sort}
+                    />
+                    <SortableHeader
+                      column="contact"
+                      label="Letzter Kontakt"
                       onSort={chooseSort}
                       sort={sort}
                     />
@@ -470,15 +560,23 @@ export function AcquisitionAdminPage({
                       <td>
                         <span className="acq-admin-assignees">
                           <Icon icon={Users} size={16} />
-                          {item.assignedAcquirers
-                            .map((person) => person.displayName)
-                            .join(", ")}
+                          {item.acquirerDisplayName ??
+                            item.assignedAcquirers
+                              .map((person) => person.displayName)
+                              .join(", ")}
+                          {isOwn(item) ? (
+                            <Badge tone="accent">Ich</Badge>
+                          ) : null}
                         </span>
+                        <SharedWith item={item} />
                       </td>
                       <td>
                         <span className="acq-admin-status">
                           {statusLabels[item.status]}
                         </span>
+                      </td>
+                      <td data-testid="acquisition-admin-last-contact">
+                        <LastContact at={item.lastContactAt} />
                       </td>
                       <td>
                         <strong>

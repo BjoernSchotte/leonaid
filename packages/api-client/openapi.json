@@ -46,6 +46,45 @@
         "title": "AcceptInvitationRequest",
         "type": "object"
       },
+      "AcquirerActivityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastcontactat"
+          },
+          "sponsorCount": {
+            "minimum": 0.0,
+            "title": "Sponsorcount",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "sponsorCount",
+          "lastContactAt"
+        ],
+        "title": "AcquirerActivityResponse",
+        "type": "object"
+      },
       "AcquirerDashboardResponse": {
         "additionalProperties": false,
         "properties": {
@@ -72,6 +111,14 @@
       "AcquisitionActivityBoardResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirers": {
+            "description": "Every active acquirer of the action, the longest silent first; for `scope=action` only.",
+            "items": {
+              "$ref": "#/components/schemas/AcquirerActivityResponse"
+            },
+            "title": "Acquirers",
+            "type": "array"
+          },
           "actionId": {
             "format": "uuid",
             "title": "Actionid",
@@ -222,6 +269,30 @@
       "AcquisitionActivityWorkItemResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquirerdisplayname"
+          },
+          "acquirerUserId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose assignment this row is.",
+            "title": "Acquireruserid"
+          },
           "assignedAcquirers": {
             "items": {
               "$ref": "#/components/schemas/AssignedAcquirerResponse"
@@ -278,6 +349,19 @@
               }
             ],
             "title": "Email"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest recorded contact; set for `scope=action` only.",
+            "title": "Lastcontactat"
           },
           "nextAction": {
             "anyOf": [

@@ -419,6 +419,39 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         ):
             raise ContractFailure(f"Overdue follow-up did not move to soon: {urgency}")
 
+        if after.json()["acquirers"] or any(
+            item["lastContactAt"] for item in after.json()["workItems"]
+        ):
+            raise ContractFailure("The personal board reveals the managers' overview")
+        managed = await request(
+            api,
+            "GET",
+            f"{board_path}?scope=action",
+            tokens[KLARA_ID],
+            "poc061:contact-overview",
+        )
+        managed.raise_for_status()
+        recorded_at = cleared.json()["activity"]["occurredAt"]
+        rows = [
+            item
+            for item in managed.json()["workItems"]
+            if item["partyId"] == str(MUSTERWERK_ID)
+            and item["acquirerUserId"] == str(ANNA_ID)
+        ]
+        acquirers = {item["userId"]: item for item in managed.json()["acquirers"]}
+        silent = [item["lastContactAt"] for item in managed.json()["acquirers"]]
+        anna_rows = sum(
+            item["acquirerUserId"] == str(ANNA_ID) and item["status"] != "handed_over"
+            for item in managed.json()["workItems"]
+        )
+        if (
+            [item["lastContactAt"] for item in rows] != [recorded_at]
+            or acquirers[str(ANNA_ID)]["lastContactAt"] != recorded_at
+            or acquirers[str(ANNA_ID)]["sponsorCount"] != anna_rows
+            or silent != sorted(silent, key=lambda value: value or "")
+        ):
+            raise ContractFailure(f"The contact overview is wrong: {acquirers}")
+
         print(
             "activity-contract: OK:",
             "append-only history, reminder priority, co-assignment,",

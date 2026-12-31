@@ -21,10 +21,12 @@ from leonaid.application.acquisition import (
 )
 from leonaid.application.activities import (
     ACTIVITY_COMMAND_TYPE,
+    AcquirerActivity,
     AcquisitionActivityRepository,
     ActivityCommand,
     ActivityRecordingResult,
     RecordedAcquisitionActivity,
+    ContactOverview,
 )
 from leonaid.application.assignments import (
     AssignmentCreateResult,
@@ -122,6 +124,15 @@ def _replayed_resolution(value: object) -> SponsorResolution:
         raise RuntimeError(
             "Sponsor-Befehlsnachweis ist unvollständig oder ungültig."
         ) from error
+
+
+# A recorded contact; other activity rows are written by the system.
+_IS_CONTACT = """
+    channel IN ('phone', 'email', 'in_person')
+    AND outcome IN (
+        'reached', 'no_answer', 'interested', 'follow_up', 'committed', 'declined'
+    )
+"""
 
 
 class AsyncpgSponsorResolutionCommand:
@@ -1433,6 +1444,75 @@ class AsyncpgAcquisitionPolicyRepository(
                 action_id,
             )
         return tuple(self._assignment(row) for row in rows)
+
+    async def contact_overview(
+        self,
+        *,
+        action_id: UUID,
+        evaluated_at: datetime,
+    ) -> ContactOverview:
+        async with self._pool.acquire() as connection:
+            contacts = await connection.fetch(
+                f"""
+                SELECT assignment_id, max(occurred_at) AS last_contact_at
+                FROM acquisition_activity
+                WHERE action_id = $1 AND {_IS_CONTACT}
+                GROUP BY assignment_id
+                """,
+                action_id,
+            )
+            acquirers = await connection.fetch(
+                f"""
+                SELECT
+                    account.id,
+                    account.display_name,
+                    (
+                        SELECT count(*)
+                        FROM acquisition_assignment AS assignment
+                        WHERE assignment.action_id = $1
+                          AND assignment.acquirer_user_id = account.id
+                          AND assignment.status <> 'handed_over'
+                    ) AS sponsor_count,
+                    (
+                        SELECT max(occurred_at)
+                        FROM acquisition_activity
+                        WHERE action_id = $1
+                          AND actor_user_id = account.id
+                          AND {_IS_CONTACT}
+                    ) AS last_contact_at
+                FROM user_account AS account
+                WHERE account.status = 'active'
+                  AND EXISTS (
+                    SELECT 1
+                    FROM action_membership AS membership
+                    WHERE membership.action_id = $1
+                      AND membership.user_id = account.id
+                      AND membership.role = 'acquirer'
+                      AND membership.active_from <= $2
+                      AND (
+                        membership.active_until IS NULL
+                        OR membership.active_until > $2
+                      )
+                  )
+                ORDER BY last_contact_at NULLS FIRST, account.display_name
+                """,
+                action_id,
+                evaluated_at,
+            )
+        return ContactOverview(
+            last_contacts={
+                row["assignment_id"]: row["last_contact_at"] for row in contacts
+            },
+            acquirers=tuple(
+                AcquirerActivity(
+                    user_id=row["id"],
+                    display_name=str(row["display_name"]),
+                    sponsor_count=int(row["sponsor_count"]),
+                    last_contact_at=row["last_contact_at"],
+                )
+                for row in acquirers
+            ),
+        )
 
     async def active_assignment_for_actor(
         self,

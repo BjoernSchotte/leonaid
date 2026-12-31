@@ -100,6 +100,26 @@ class AcquisitionWorkItem:
     suppressed_channels: tuple[ContactChannel, ...]
     assigned_acquirers: tuple[AssignedAcquirer, ...]
     urgency: ReminderUrgency
+    # Read for the action-wide board only.
+    last_contact_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AcquirerActivity:
+    """How active one acquirer of the action is, for its managers."""
+
+    user_id: UUID
+    display_name: str
+    sponsor_count: int
+    last_contact_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ContactOverview:
+    # By assignment; one without a contact is missing.
+    last_contacts: dict[UUID, datetime]
+    # Every active acquirer, also one without a sponsor or a contact.
+    acquirers: tuple[AcquirerActivity, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +134,7 @@ class AcquisitionActivityBoard:
     generated_at: datetime
     work_items: tuple[AcquisitionWorkItem, ...]
     activities: tuple[AcquisitionActivityItem, ...]
+    acquirers: tuple[AcquirerActivity, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,6 +217,13 @@ class AcquisitionActivityRepository(Protocol):
         *,
         action_id: UUID,
     ) -> tuple[AcquisitionAssignment, ...]: ...
+
+    async def contact_overview(
+        self,
+        *,
+        action_id: UUID,
+        evaluated_at: datetime,
+    ) -> ContactOverview: ...
 
     async def active_assignment_for_actor(
         self,
@@ -298,14 +326,19 @@ class AcquisitionActivityService:
         if not 1 <= limit <= 100:
             raise ValueError("Aktivitätslimit muss zwischen 1 und 100 liegen.")
         generated_at = datetime.now(timezone.utc)
+        overview = ContactOverview(last_contacts={}, acquirers=())
         if action_wide:
-            assignments, activities = await asyncio.gather(
+            assignments, activities, overview = await asyncio.gather(
                 self._repository.active_assignments_for_action(
                     action_id=action_id,
                 ),
                 self._repository.activity_timeline_for_action(
                     action_id=action_id,
                     limit=limit,
+                ),
+                self._repository.contact_overview(
+                    action_id=action_id,
+                    evaluated_at=generated_at,
                 ),
             )
         else:
@@ -414,6 +447,7 @@ class AcquisitionActivityService:
                             evaluated_at=generated_at,
                             local_timezone=self._local_timezone,
                         ),
+                        last_contact_at=overview.last_contacts.get(assignment.id),
                     )
                     for assignment in assignments
                 ),
@@ -434,6 +468,7 @@ class AcquisitionActivityService:
             generated_at=generated_at,
             work_items=work_items,
             activities=activity_items,
+            acquirers=overview.acquirers,
         )
 
     async def record(
