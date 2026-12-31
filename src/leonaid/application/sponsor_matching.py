@@ -21,9 +21,8 @@ from leonaid.application.crm import (
     PostalAddress,
 )
 from leonaid.application.crm_matching import (
-    find_company_matches,
+    find_company_candidates,
     find_person_matches,
-    find_similar_companies,
     normalize_match_name,
 )
 from leonaid.application.errors import Conflict
@@ -445,17 +444,12 @@ class SponsorMatchingService:
         similar: tuple[CompanyRecord, ...] = ()
         if draft.party_kind is CrmPartyKind.COMPANY:
             assert draft.company_name is not None
-            records = await find_company_matches(
+            found = await find_company_candidates(
                 self._crm,
                 draft.company_name,
                 correlation_id=f"{request_id}:company-preview",
             )
-            if not records:
-                similar = await find_similar_companies(
-                    self._crm,
-                    draft.company_name,
-                    correlation_id=f"{request_id}:company-similar",
-                )
+            records, similar = found.exact, found.similar
         else:
             records = await self._matching_people(
                 draft,

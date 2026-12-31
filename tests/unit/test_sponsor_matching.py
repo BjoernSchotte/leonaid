@@ -19,7 +19,7 @@ from leonaid.application.crm_matching import (
     company_base_key,
     company_match_key,
     company_matches,
-    find_similar_companies,
+    find_company_candidates,
     normalize_match_name,
     person_match_key,
     person_matches,
@@ -210,11 +210,15 @@ def test_similar_companies_differ_only_in_the_legal_form() -> None:
             )
 
     def similar(name: str) -> list[str]:
-        found = asyncio.run(find_similar_companies(Crm(), name, correlation_id="test"))
-        return [item.data.name for item in found]
+        found = asyncio.run(find_company_candidates(Crm(), name, correlation_id="test"))
+        assert not (found.exact and found.similar)
+        return [item.data.name for item in found.similar]
 
-    assert similar("Mueller") == ["Müller GmbH", "Mueller OHG"]
-    assert similar("Müller GmbH") == ["Müller", "Mueller OHG"]
+    assert similar("Mueller") == []
+    assert similar("Mueller Bau") == ["Müller Bau GmbH"]
+    assert similar("Müller GbR") == ["Müller GmbH", "Mueller OHG", "Müller"]
+    # An exact match needs no hint.
+    assert similar("Müller GmbH") == []
     assert similar("Baeckerei Sonnenseite") == ["Bäckerei Sonnenseite KG"]
     assert similar("Sonnenseite Bäckerei UG (haftungsbeschränkt)") == []
     assert similar("Bäckerei Sonnenseite UG (haftungsbeschränkt)") == [

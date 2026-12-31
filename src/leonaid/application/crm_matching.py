@@ -25,6 +25,7 @@ import asyncio
 import re
 import unicodedata
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
@@ -148,8 +149,15 @@ class CrmMatchLookup(Protocol):
     ) -> tuple[PersonRecord, ...]: ...
 
 
-class SimilarCompanyLookup(Protocol):
-    """The bounded CRM queries for companies with another legal form."""
+@dataclass(frozen=True, slots=True)
+class CompanyCandidates:
+    exact: tuple[CompanyRecord, ...]
+    # Only without an exact match; a person decides about them.
+    similar: tuple[CompanyRecord, ...]
+
+
+class CompanyCandidateLookup(Protocol):
+    """The bounded CRM queries for exact and similar companies."""
 
     async def search_companies(
         self,
@@ -210,29 +218,28 @@ async def find_company_matches(
     return company_matches(_unique((by_key, by_name)), normalized_key)
 
 
-async def find_similar_companies(
-    crm: SimilarCompanyLookup,
+async def find_company_candidates(
+    crm: CompanyCandidateLookup,
     company_name: str,
     *,
     correlation_id: str,
-) -> tuple[CompanyRecord, ...]:
-    """Companies whose name differs only in the legal form, or lacks one.
+) -> CompanyCandidates:
+    """The exact matches or, without one, the companies that are similar.
 
-    Like the exact lookup it reads the stored keys and, for records that have
-    none yet, the names. Exact matches are not part of the result.
+    Similar names differ only in the legal form, or one of them lacks it. Like
+    the exact lookup this reads the stored keys and, for records that have
+    none yet, the names. Every query spends the shared Twenty quota, so the
+    legal-form queries run only without an exact match and none runs twice.
     """
 
+    exact_key = company_match_key(company_name)
+    if not exact_key:
+        raise ValueError("Firmenname enthält keinen suchbaren Bestandteil.")
     base_key = company_base_key(company_name)
-    if not base_key:
-        return ()
-    without_form, with_form, by_name = await asyncio.gather(
+    by_key, by_name = await asyncio.gather(
         crm.find_companies_by_match_key(
-            base_key,
-            correlation_id=f"{correlation_id}:base",
-        ),
-        crm.find_companies_by_match_key_prefix(
-            base_key,
-            correlation_id=f"{correlation_id}:form",
+            exact_key,
+            correlation_id=f"{correlation_id}:key",
         ),
         # Without the legal form, which may be the longest word of the name.
         crm.search_companies(
@@ -240,12 +247,30 @@ async def find_similar_companies(
             correlation_id=f"{correlation_id}:name",
         ),
     )
-    exact_key = company_match_key(company_name)
-    return tuple(
-        record
-        for record in _unique((without_form, with_form, by_name))
-        if company_base_key(record.data.name) == base_key
-        and company_match_key(record.data.name) != exact_key
+    exact = company_matches(_unique((by_key, by_name)), exact_key)
+    if exact:
+        return CompanyCandidates(exact=exact, similar=())
+    queries = [
+        crm.find_companies_by_match_key_prefix(
+            base_key,
+            correlation_id=f"{correlation_id}:form",
+        )
+    ]
+    if base_key != exact_key:
+        queries.append(
+            crm.find_companies_by_match_key(
+                base_key,
+                correlation_id=f"{correlation_id}:base",
+            )
+        )
+    by_form = await asyncio.gather(*queries)
+    return CompanyCandidates(
+        exact=(),
+        similar=tuple(
+            record
+            for record in _unique((*by_form, by_name))
+            if company_base_key(record.data.name) == base_key
+        ),
     )
 
 
