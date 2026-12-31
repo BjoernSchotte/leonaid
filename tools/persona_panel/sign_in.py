@@ -280,9 +280,13 @@ def browser(
     if viewport is not None:
         # Read when the session's browser starts: the whole session is filmed
         # at the persona's viewport; the video is written when it ends.
+        # Owner-only before the browser starts: the raw trace holds the
+        # session cookie until stop reduces it.
+        RECORDINGS.mkdir(mode=0o700, parents=True, exist_ok=True)
+        RECORDINGS.chmod(0o700)
         recordings = RECORDINGS / session
         shutil.rmtree(recordings, ignore_errors=True)
-        recordings.mkdir(parents=True)
+        recordings.mkdir(mode=0o700)
         env["PLAYWRIGHT_MCP_OUTPUT_DIR"] = str(recordings)
         env["PLAYWRIGHT_MCP_SAVE_VIDEO"] = f"{viewport[0]}x{viewport[1]}"
         # The trace gives every action's time, click point and key, so a film

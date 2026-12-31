@@ -160,6 +160,11 @@ const REPORT = {
       items: { type: "string" },
       description: "every record you created, by its persona-test- name",
     },
+    goal: {
+      type: "string",
+      description:
+        "one short sentence in your voice: what you set out to do in this session (opens the film of your session)",
+    },
     verdict: {
       type: "string",
       description:
@@ -175,6 +180,7 @@ const REPORT = {
     "disliked",
     "lostAt",
     "created",
+    "goal",
     "verdict",
   ],
 };

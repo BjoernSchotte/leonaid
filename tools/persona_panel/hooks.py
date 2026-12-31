@@ -178,7 +178,7 @@ def guard_bash(payload: dict[str, Any], root: Path) -> dict[str, Any]:
             raise Refusal(f"open only addresses under {origin}")
     # The command log gives the film its subtitles (tools/persona_panel/film.py).
     log = root / ".local" / "persona-panel" / "actions" / f"{session}.jsonl"
-    log.parent.mkdir(parents=True, exist_ok=True)
+    log.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     entry = {
         "wallMs": round(time.time() * 1000),
         "verb": verb,

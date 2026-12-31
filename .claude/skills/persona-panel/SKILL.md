@@ -95,10 +95,21 @@ command and nothing else.
    per persona, `out`, `maxActions` (40), `parallel` (3), `personaModel`
    (`haiku`), `personaEffort` (`medium`) and `language` (`German`).
 
-5. After the run, close the sessions and keep the recordings: every
-   session is filmed, and `python3 tools/persona_panel/sign_in.py stop
---collect <report folder>` saves each persona's video (`<ID>.webm`) and
-   final screenshot (`<ID>-final.png`) next to its report.
+5. After the run, close the sessions and keep the recordings:
+   `python3 tools/persona_panel/sign_in.py stop --collect <report folder>`.
+   It saves, per persona, the video (`<ID>.webm`), the final screenshot
+   (`<ID>-final.png`), a reduced trace (`<ID>-trace.jsonl`: times, click
+   points, keys, typed length; never the cookie or typed text) and the
+   command log (`<ID>-actions.jsonl`).
+6. Make the films: `python3 tools/persona_panel/film.py <report folder>
+--render`. Each film has an opening card with the persona's goal, the
+   session with pointer, click and key sounds and the persona's own sentences
+   as subtitles, dead air cut, and a closing card with the verdict. It needs
+   the screencast image (`LEONAID_SCREENCAST_IMAGE`, default
+   `openfactory-screencast:1.3-compose`) and writes `films/<ID>/review.mp4`
+   and `films/index.html` (films, final screenshots, reports). A persona
+   whose film fails is named; the others still render. Without the image,
+   skip this step and say so: the videos and screenshots are still there.
 
 ## Headless run
 
@@ -108,14 +119,14 @@ approves the run:
 
 ```sh
 LEONAID_PERSONA_PANEL_APPROVED=1 claude -p --model <model> --effort medium \
-  --allowedTools "Bash(python3 tools/persona_panel/sign_in.py:*)" Workflow Read \
+  --allowedTools "Bash(python3 tools/persona_panel/sign_in.py:*)" "Bash(python3 tools/persona_panel/film.py:*)" Workflow Read \
   -- "/persona-panel https://ms-s1-max.local:28081"
 ```
 
 ## Report back
 
-Give the merge step's summary, the report folder with its videos and
-final screenshots (under the git-ignored
+Give the merge step's summary, the report folder with its films
+(`films/index.html`) and final screenshots (under the git-ignored
 `.local/persona-runs/`), any persona that returned nothing, any agent the
 synthesis flags for leaving the app or going over the action limit, and the
 `persona-test-…` records the personas created. Say that the results are

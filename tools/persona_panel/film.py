@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Compose input for the film of one persona session.
+"""Films of persona sessions: compose input, rendering and an index page.
 
-    film.py REPORT_DIR ID [ID ...]
+    film.py REPORT_DIR [--render] [ID ...]
+
+Without IDs it takes every persona with a video (<ID>.webm) in REPORT_DIR.
 
 Reads, from a persona panel report folder, the session video (<ID>.webm), the
 Playwright trace (<ID>-trace.jsonl), the guard's command log
@@ -11,13 +13,23 @@ the trace (time, click point, key, typed length, navigation); subtitles are
 the persona's own command descriptions; the opening card names the persona
 and its scenario, the closing card carries its verdict. Typed text never
 leaves the trace: an event carries only its length.
+
+--render renders each film with the screencast image (env
+LEONAID_SCREENCAST_IMAGE, default openfactory-screencast:1.3-compose) in a
+locked-down container without network into REPORT_DIR/films/<ID>/, and writes
+REPORT_DIR/films/index.html: each film with the persona's final screenshot
+and links to its report and the run's synthesis.
 """
 
 from __future__ import annotations
 
+import html
 import json
+import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 from typing import Any
 
@@ -35,7 +47,13 @@ LOOKING = {"snapshot", "screenshot", "tab-list"}
 # A command is logged just before Playwright starts its action; the slack
 # only absorbs clock rounding between the hook and the trace.
 LOG_SLACK_MS = 50
+# A command that caused no action within this time (it failed, or only
+# looked) gives its subtitle to nothing, never to a later action.
+MAX_LAG_MS = 3000
 COUNTER = re.compile(r"\s*\(\d+\s*(?:of|von)\s*\d+\)\s*", re.I)
+# Subtitles have at most two lines on the film.
+CAPTION_LIMIT = 80
+IMAGE = os.environ.get("LEONAID_SCREENCAST_IMAGE", "openfactory-screencast:1.3-compose")
 SCENARIO = re.compile(r"^\*\*Scenario:\*\*\s*(.+?)(?:\n\n|\Z)", re.M | re.S)
 
 
@@ -176,15 +194,25 @@ def attach_captions(
     for action in sorted(actions, key=lambda a: a["wallMs"]):
         if action.get("verb") in LOOKING:
             continue
-        caption = COUNTER.sub(" ", str(action.get("description") or "")).strip()
+        caption = short(COUNTER.sub(" ", str(action.get("description") or "")))
         if not caption:
             continue
         at = float(action["wallMs"]) - wall0 - LOG_SLACK_MS
         for index, event in enumerate(events):
             if index not in taken and event["atMs"] >= at:
-                event["caption"] = caption
-                taken.add(index)
+                if event["atMs"] - at <= MAX_LAG_MS:
+                    event["caption"] = caption
+                    taken.add(index)
                 break
+
+
+def short(text: str, limit: int = CAPTION_LIMIT) -> str:
+    """One line of text, cut at a word boundary to fit the film."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:")
+    return cut + "…"
 
 
 def scenario_of(sheet: Sheet) -> str:
@@ -205,15 +233,17 @@ def compose(folder: Path, sheet: Sheet) -> dict[str, Any]:
     if actions_path.exists():
         attach_captions(events, read_jsonl(actions_path), wall0)
     report_path = folder / f"{sheet.id}.json"
-    verdict = ""
+    report: dict[str, Any] = {}
     if report_path.exists():
-        verdict = str(json.loads(report_path.read_text("utf-8")).get("verdict") or "")
+        report = json.loads(report_path.read_text("utf-8"))
+    verdict = " ".join(str(report.get("verdict") or "").split())
+    goal = " ".join(str(report.get("goal") or "").split())
     width, height = sheet.viewport
     return {
         "version": 1,
         "project": PROJECT,
         "title": f"{sheet.name}, {sheet.role}",
-        "question": scenario_of(sheet),
+        "question": goal or scenario_of(sheet),
         "result": verdict or "Synthetischer Persona-Lauf, ohne Urteil der Persona.",
         "reference": f"{folder.name} · {sheet.id} · synthetisch",
         "video": video.name,
@@ -223,14 +253,96 @@ def compose(folder: Path, sheet: Sheet) -> dict[str, Any]:
     }
 
 
+def render(folder: Path, sheet_id: str) -> None:
+    """Render one film; the screencast verifies it or publishes nothing."""
+    films = folder / "films"
+    films.mkdir(mode=0o700, exist_ok=True)
+    shutil.rmtree(films / sheet_id, ignore_errors=True)
+    command = [
+        "docker", "run", "--rm", "--network", "none", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges", "--pids-limit=256", "--cpus=4",
+        "--memory=6g", "--shm-size=512m",
+        "--user", f"{os.getuid()}:{os.getgid()}", "-e", "HOME=/tmp",
+        "-v", f"{folder.resolve()}:/in:ro", "-v", f"{films.resolve()}:/out",
+        IMAGE, "compose", f"/in/{sheet_id}.compose.json", f"/out/{sheet_id}",
+    ]  # fmt: skip
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
+        raise FilmError(f"{sheet_id}: rendering failed: {' / '.join(tail)}")
+    print(f"{sheet_id}: films/{sheet_id}/review.mp4")
+
+
+def index(folder: Path, sheets: dict[str, Sheet]) -> Path:
+    """films/index.html: every rendered film with screenshot and report."""
+    rows = []
+    for sheet_id, sheet in sheets.items():
+        film = folder / "films" / sheet_id / "review.mp4"
+        if not film.exists():
+            continue
+        name = html.escape(f"{sheet.name}, {sheet.role}")
+        links = [f'<a href="{sheet_id}/review.mp4">Film</a>']
+        for label, linked in (
+            ("Bericht", f"{sheet_id}.md"),
+            ("Endstand", f"{sheet_id}-final.png"),
+        ):
+            if (folder / linked).exists():
+                links.append(f'<a href="../{linked}">{label}</a>')
+        still = (
+            f'<img src="../{sheet_id}-final.png" alt="Endstand von {name}">'
+            if (folder / f"{sheet_id}-final.png").exists()
+            else ""
+        )
+        rows.append(
+            f"<section><h2>{html.escape(sheet_id)}: {name}</h2>"
+            f'<div class="pair"><video controls preload="metadata" '
+            f'src="{sheet_id}/review.mp4"><track kind="captions" srclang="de" '
+            f'src="{sheet_id}/review.vtt" default></video>{still}</div>'
+            f"<p>{' · '.join(links)}</p></section>"
+        )
+    synthesis = (
+        '<p><a href="../synthesis.md">Synthese des Laufs</a></p>'
+        if (folder / "synthesis.md").exists()
+        else ""
+    )
+    page = f"""<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Persona-Panel {html.escape(folder.name)}</title>
+<style>
+body {{ font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 72rem;
+  padding: 0 1rem; color: #14232b; }}
+.pair {{ display: grid; grid-template-columns: 3fr 1fr; gap: 1rem; align-items: start; }}
+video, img {{ width: 100%; border: 1px solid #c9d3d8; border-radius: 6px; }}
+section {{ margin-block: 2.5rem; }}
+</style></head><body>
+<h1>Persona-Panel {html.escape(folder.name)}</h1>
+<p>Synthetische Sitzungen: erfundene Personas, keine Nutzerforschung.</p>
+{synthesis}
+{"".join(rows) or "<p>Keine Filme.</p>"}
+</body></html>
+"""
+    target = folder / "films" / "index.html"
+    target.write_text(page, encoding="utf-8")
+    return target
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 2:
+    rendering = "--render" in argv
+    argv = [arg for arg in argv if arg != "--render"]
+    if not argv:
         print(__doc__, file=sys.stderr)
         return 2
     folder = Path(argv[0])
+    failed = []
     try:
         sheets = {sheet.id: sheet for sheet in load()}
-        for sheet_id in argv[1:]:
+        ids = argv[1:] or sorted(
+            path.stem for path in folder.glob("*.webm") if path.stem in sheets
+        )
+        if not ids:
+            raise FilmError(f"no persona video in {folder}")
+        for sheet_id in ids:
             if sheet_id not in sheets:
                 raise FilmError(f"unknown persona {sheet_id}")
             result = compose(folder, sheets[sheet_id])
@@ -244,8 +356,19 @@ def main(argv: list[str]) -> int:
                 f"{sheet_id}: {target.name} with {len(result['events'])} events, "
                 f"{captions} subtitles"
             )
+            if rendering:
+                try:
+                    render(folder, sheet_id)
+                except FilmError as error:
+                    print(f"persona-panel film: {error}", file=sys.stderr)
+                    failed.append(sheet_id)
+        if rendering:
+            print(f"index: {index(folder, {i: sheets[i] for i in ids})}")
     except (FilmError, SheetError, OSError, KeyError, ValueError) as error:
         print(f"persona-panel film: {error}", file=sys.stderr)
+        return 1
+    if failed:
+        print(f"persona-panel film: not rendered: {', '.join(failed)}", file=sys.stderr)
         return 1
     return 0
 

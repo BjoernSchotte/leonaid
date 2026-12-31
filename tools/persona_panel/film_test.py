@@ -14,6 +14,7 @@ from tools.persona_panel.film import (  # noqa: E402
     attach_captions,
     compose,
     reduce_trace,
+    short,
     trace_events,
 )
 from tools.persona_panel.sheets import parse  # noqa: E402
@@ -83,6 +84,19 @@ class FilmTests(unittest.TestCase):
             [None, "Ich trage ein.", "Ich klicke.", None],
         )
 
+    def test_a_failed_command_captions_nothing(self) -> None:
+        wall0, _, events = trace_events(TRACE)
+        failed = [{"wallMs": WALL0 - 5000, "verb": "goto", "description": "Kaputt."}]
+        attach_captions(events, failed, wall0)
+        self.assertEqual([e.get("caption") for e in events], [None] * 4)
+
+    def test_long_subtitles_are_cut_at_a_word(self) -> None:
+        text = "Ich " + "suche die Liste der offenen Bestellungen " * 4
+        cut = short(text)
+        self.assertLessEqual(len(cut), 80)
+        self.assertTrue(cut.endswith("…"))
+        self.assertEqual(short("  Kurz  und   gut. "), "Kurz und gut.")
+
     def test_compose_input_for_a_session(self) -> None:
         (sheet,) = parse(SHEET)
         with tempfile.TemporaryDirectory() as directory:
@@ -97,12 +111,13 @@ class FilmTests(unittest.TestCase):
                 "\n".join(json.dumps(a) for a in ACTIONS), encoding="utf-8"
             )
             (folder / "ABC.json").write_text(
-                json.dumps({"verdict": "Gern wieder."}), encoding="utf-8"
+                json.dumps({"goal": "Ich will bestellen.", "verdict": "Gern wieder."}),
+                encoding="utf-8",
             )
             result = compose(folder, sheet)
         self.assertEqual(result["version"], 1)
         self.assertEqual(result["title"], "Ada Beispiel, Tester")
-        self.assertEqual(result["question"], "Ada wants to order.")
+        self.assertEqual(result["question"], "Ich will bestellen.")
         self.assertEqual(result["result"], "Gern wieder.")
         self.assertEqual(result["video"], "ABC.webm")
         self.assertEqual(result["viewport"], {"width": 375, "height": 812})
