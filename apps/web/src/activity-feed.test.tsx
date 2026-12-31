@@ -225,6 +225,9 @@ describe("activity feed events", () => {
       "Anna Akquise hat die Bestellung von Doppelkontakt AG storniert",
     );
     expect(texts[3]).toContain("Doppelkontakt AG hat öffentlich bestellt");
+    for (const entry of screen.getAllByTestId("activity-feed-entry")) {
+      expect(entry.querySelector(".feed-zone svg")).toBeTruthy();
+    }
     expect(urls[0]).toContain("events=all");
 
     fireEvent.click(screen.getByRole("button", { name: "Kontakte" }));

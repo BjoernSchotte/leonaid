@@ -55,7 +55,7 @@ const EVENT_FILTERS = [
 const FEED_ZONE = "orders";
 
 function zoneOf(item: ActivityFeedItemResponse) {
-  return item.eventType === "contact_recorded" ? "acquisition" : "orders";
+  return item.eventType === "contact_recorded" ? "acquisition-web" : "orders";
 }
 
 /** One event in words. A public order has no member who did it. */
