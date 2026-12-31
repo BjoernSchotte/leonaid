@@ -216,7 +216,7 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
     },
   });
   const markAll = useMutation({
-    mutationFn: () => client.markActivityFeedRead(),
+    mutationFn: () => client.markActivityFeedRead({ events: "all" }),
     onSuccess: () => {
       toast.show({ title: "Alles als gelesen markiert.", tone: "success" });
       void queryClient.invalidateQueries({ queryKey: ["activity-feed"] });
@@ -230,6 +230,11 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
   // The newest page carries the current count.
   const unread = feed.data?.pages.at(-1)?.unreadCount ?? 0;
   const groups = useMemo(() => groupByDay(items), [items]);
+
+  // A filter can remove the focused entry; the list keeps one tab stop.
+  const tabStop = items.some((item) => item.id === focusId)
+    ? focusId
+    : items[0]?.id;
 
   function toggleRead(item: ActivityFeedItemResponse) {
     setPendingId(item.id);
@@ -462,9 +467,7 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
                           if (element) links.current.set(item.id, element);
                           else links.current.delete(item.id);
                         }}
-                        tabIndex={
-                          item.id === (focusId ?? items[0]?.id) ? 0 : -1
-                        }
+                        tabIndex={item.id === tabStop ? 0 : -1}
                       >
                         <span className="feed-text">
                           <EventText item={item} />

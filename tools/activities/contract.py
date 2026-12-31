@@ -454,9 +454,9 @@ async def prove_contact_in_feed(
 
     # The co-acquirer and the manager have news; Anna has a record of it.
     for user_id, read, page in (
-        (BERND_ID, False, "/app/activities?view=contacts&assignment="),
+        (BERND_ID, False, f"/app/sponsors?action={ACTION_ID}&assignment="),
         (KLARA_ID, False, f"/admin/acquisition?action={ACTION_ID}&open="),
-        (ANNA_ID, True, "/app/activities?view=contacts&assignment="),
+        (ANNA_ID, True, f"/app/sponsors?action={ACTION_ID}&assignment="),
     ):
         items = await contacts(user_id, "&events=contacts")
         if (

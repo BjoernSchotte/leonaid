@@ -2035,10 +2035,17 @@ export class LeonAidApiClient {
   }
 
   async markActivityFeedRead(
+    queryParameters: { readonly events?: "public_orders" | "all"; } = {},
     options: RequestOptions = {},
   ): Promise<ActivityFeedReadAllResponse> {
+    const searchParameters = new URLSearchParams();
+    if (queryParameters.events !== undefined && queryParameters.events !== null) {
+      searchParameters.set("events", String(queryParameters.events));
+    }
+    const queryString = searchParameters.toString();
+    const requestPath = "/api/v1/activity-feed/read" + (queryString ? `?${queryString}` : "");
     return this.request<ActivityFeedReadAllResponse>(
-      "/api/v1/activity-feed/read",
+      requestPath,
       { method: "POST" },
       options,
     );

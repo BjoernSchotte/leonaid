@@ -313,6 +313,7 @@ from leonaid.entrypoints.fastapi.schemas import (
     ActionTemplateSummaryResponse,
     ActivityFeedItemResponse,
     ActivityFeedQuery,
+    ActivityFeedReadAllQuery,
     ActivityFeedReadAllResponse,
     ActivityFeedResponse,
     AcquisitionActivityListResponse,
@@ -6250,9 +6251,12 @@ async def get_activity_feed(
 async def mark_activity_feed_read(
     request: Request,
     response: Response,
+    filters: Annotated[ActivityFeedReadAllQuery, Query()],
 ) -> ActivityFeedReadAllResponse:
     actor = await identity_service(request).authenticate(session_token(request))
-    updated = await activity_feed_service(request).mark_all_read(actor)
+    updated = await activity_feed_service(request).mark_all_read(
+        actor, events=ActivityFeedEvents(filters.events)
+    )
     response.headers["Cache-Control"] = "private, no-store"
     return ActivityFeedReadAllResponse(updated=updated)
 

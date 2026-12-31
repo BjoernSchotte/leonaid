@@ -72,7 +72,11 @@ def present(
 @pytest.mark.parametrize("event_type", list(ActivityEventType))
 def test_acquirer_opens_the_own_sponsor(event_type: ActivityEventType) -> None:
     _, href = present(event_type, ActionRole.ACQUIRER, assignment_id=OWN)
-    assert href.endswith(f"activities?view=contacts&assignment={OWN}")
+    assert href.endswith(
+        f"activities?view=contacts&assignment={OWN}"
+        if event_type is ActivityEventType.PUBLIC_ORDER
+        else f"sponsors?action={ACTION}&assignment={OWN}"
+    )
 
 
 @pytest.mark.parametrize("event_type", list(ActivityEventType))

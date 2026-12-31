@@ -3131,6 +3131,16 @@ class UpdateActivityFeedItemRequest(TransportModel):
     read: bool
 
 
+class ActivityFeedReadAllQuery(TransportModel):
+    events: Literal["public_orders", "all"] = Field(
+        default="public_orders",
+        description=(
+            "Which events to mark. A client that lists public orders only "
+            "must not mark entries its user never saw."
+        ),
+    )
+
+
 class ActivityFeedReadAllResponse(TransportModel):
     updated: int = Field(ge=0)
 

@@ -33529,6 +33529,24 @@
     "/api/v1/activity-feed/read": {
       "post": {
         "operationId": "markActivityFeedRead",
+        "parameters": [
+          {
+            "description": "Which events to mark. A client that lists public orders only must not mark entries its user never saw.",
+            "in": "query",
+            "name": "events",
+            "required": false,
+            "schema": {
+              "default": "public_orders",
+              "description": "Which events to mark. A client that lists public orders only must not mark entries its user never saw.",
+              "enum": [
+                "public_orders",
+                "all"
+              ],
+              "title": "Events",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

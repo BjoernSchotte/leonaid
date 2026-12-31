@@ -101,3 +101,39 @@ async def record_member_event(
         actor_user_id,
         occurred_at,
     )
+
+
+async def hand_over_feed_entries(
+    connection: asyncpg.Connection[Any],
+    *,
+    action_id: UUID,
+    company_id: UUID | None,
+    person_id: UUID | None,
+    source_user_id: UUID,
+    target_user_id: UUID,
+) -> None:
+    """Pass the sponsor's feed entries on with the sponsor.
+
+    The former acquirer no longer sees them. An unread public order may have
+    no other recipient, so without this it would be in nobody's feed.
+    """
+
+    await connection.execute(
+        """
+        INSERT INTO activity_event_recipient (activity_event_id, user_id, read_at)
+        SELECT event.id, $5, recipient.read_at
+        FROM activity_event AS event
+        JOIN activity_event_recipient AS recipient
+          ON recipient.activity_event_id = event.id
+         AND recipient.user_id = $4
+        WHERE event.action_id = $1
+          AND event.twenty_company_id IS NOT DISTINCT FROM $2
+          AND event.twenty_person_id IS NOT DISTINCT FROM $3
+        ON CONFLICT DO NOTHING
+        """,
+        action_id,
+        company_id,
+        person_id,
+        source_user_id,
+        target_user_id,
+    )

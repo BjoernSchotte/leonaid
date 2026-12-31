@@ -293,7 +293,8 @@ describe("activity feed keyboard and a11y", () => {
     expect(
       sent.filter(
         ({ init, url }) =>
-          init.method === "POST" && url === "/api/v1/activity-feed/read",
+          init.method === "POST" &&
+          url === "/api/v1/activity-feed/read?events=all",
       ),
     ).toHaveLength(1);
     // Shift+U with nothing unread sends nothing more.

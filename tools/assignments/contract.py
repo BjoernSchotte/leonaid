@@ -256,6 +256,23 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         ):
             raise ContractFailure("Assignment and status history is incomplete")
 
+        # An unread order that only Carla has in her feed.
+        event_id = await connection.fetchval(
+            """
+            INSERT INTO activity_event (
+                id, action_id, event_type, twenty_company_id, payload
+            ) VALUES (gen_random_uuid(), $1, 'public_order_received', $2, '{}')
+            RETURNING id
+            """,
+            ACTION_ID,
+            FREE_COMPANY_ID,
+        )
+        await connection.execute(
+            "INSERT INTO activity_event_recipient (activity_event_id, user_id) "
+            "VALUES ($1, $2)",
+            event_id,
+            CARLA_ID,
+        )
         handed_over = await request(
             api,
             "POST",
@@ -280,6 +297,15 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         ):
             raise ContractFailure("Handover does not keep ownership and follow-up")
         anna_assignment_id = UUID(handover_body["target"]["id"])
+        inherited = await connection.fetch(
+            "SELECT read_at FROM activity_event_recipient "
+            "WHERE activity_event_id = $1 AND user_id = $2",
+            event_id,
+            ANNA_ID,
+        )
+        await connection.execute("DELETE FROM activity_event WHERE id = $1", event_id)
+        if len(inherited) != 1 or inherited[0]["read_at"] is not None:
+            raise ContractFailure("The sponsor's unread order was lost in the handover")
 
         concealed = await request(
             api,

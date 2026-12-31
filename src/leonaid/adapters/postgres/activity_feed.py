@@ -229,6 +229,7 @@ class AsyncpgActivityFeedRepository:
         self,
         *,
         recipient_user_id: UUID,
+        events: ActivityFeedEvents,
         read_at: datetime,
         evaluated_at: datetime,
     ) -> int:
@@ -248,7 +249,7 @@ class AsyncpgActivityFeedRepository:
                 recipient_user_id,
                 read_at,
                 evaluated_at,
-                _ALL_TYPES,
+                [item.value for item in events.counted],
             )
         return int(result.split()[-1])
 

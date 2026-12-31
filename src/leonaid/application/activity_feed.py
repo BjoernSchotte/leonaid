@@ -145,10 +145,11 @@ class ActivityFeedRepository(Protocol):
         self,
         *,
         recipient_user_id: UUID,
+        events: ActivityFeedEvents,
         read_at: datetime,
         evaluated_at: datetime,
     ) -> int:
-        """Marks every unread item the recipient may see; returns how many."""
+        """Marks every counted unread item the recipient may see; returns how many."""
         ...
 
 
@@ -204,10 +205,16 @@ class ActivityFeedService:
             raise concealed_resource()
         return self._present(actor, stored)
 
-    async def mark_all_read(self, actor: IdentityPrincipal) -> int:
+    async def mark_all_read(
+        self,
+        actor: IdentityPrincipal,
+        *,
+        events: ActivityFeedEvents = ActivityFeedEvents.PUBLIC_ORDERS,
+    ) -> int:
         evaluated_at = datetime.now(timezone.utc)
         return await self._repository.mark_all_read(
             recipient_user_id=actor.account.id,
+            events=events,
             read_at=evaluated_at,
             evaluated_at=evaluated_at,
         )
@@ -282,11 +289,16 @@ class ActivityFeedService:
 
         public_order = item.event_type == ActivityEventType.PUBLIC_ORDER
         if ActionRole.ACQUIRER in roles and stored.assignment_id is not None:
+            if public_order:
+                return (
+                    "Kontakt und Bestellung abstimmen",
+                    f"{PWA_BASE}activities?view=contacts"
+                    f"&assignment={stored.assignment_id}",
+                )
             return (
-                "Kontakt und Bestellung abstimmen"
-                if public_order
-                else "Sponsor öffnen",
-                f"{PWA_BASE}activities?view=contacts&assignment={stored.assignment_id}",
+                "Sponsor öffnen",
+                f"{PWA_BASE}sponsors?action={stored.action_id}"
+                f"&assignment={stored.assignment_id}",
             )
         if ActionRole.CHARITY_ADMIN not in roles:
             # The sponsor went to someone else; orders are the managers' page.
