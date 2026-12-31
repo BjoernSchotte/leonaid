@@ -178,6 +178,10 @@ const missing = personas.filter((p) => !got.some((r) => r.persona === p.id)).map
 if (missing.length) log(`No report from: ${missing.join(', ')}`);
 log(`${got.length} of ${personas.length} personas reported`);
 
+if (!got.length) {
+    return { out, played: [], missing, summary: `No persona returned a report (${missing.join(', ')}); nothing to merge. Check that the persona-player agent is loaded (new session) and that the sessions are prepared.` };
+}
+
 phase('Merge');
 const origins = [...new Set(personas.map((p) => p.origin))];
 const summary = await agent(
