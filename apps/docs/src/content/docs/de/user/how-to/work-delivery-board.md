@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 4
 reviewedRevision: 4
 verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** Charity-Admin der Aktion für die Tafel, Ausfahrer für die eigenen

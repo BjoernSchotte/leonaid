@@ -7,7 +7,7 @@ diataxis: reference
 contentRevision: 10
 reviewedRevision: 10
 verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 ## Charity-Aktion
