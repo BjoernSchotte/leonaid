@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Mapping
+from collections.abc import Set as AbstractSet, Mapping
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5
@@ -29,6 +29,14 @@ MUSTERWERK_ID = UUID("40000000-0000-4000-8000-000000000001")
 DOPPELKONTAKT_ID = UUID("40000000-0000-4000-8000-000000000003")
 FREIE_FIRMA_ID = UUID("40000000-0000-4000-8000-000000000004")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
+# Every charity admin of the action: Klara and the multi-role members Mara and Kai.
+CHARITY_ADMIN_IDS = frozenset(
+    {
+        KLARA_ID,
+        UUID("10000000-0000-4000-8000-000000000011"),
+        UUID("10000000-0000-4000-8000-000000000012"),
+    }
+)
 ANNA_ID = UUID("10000000-0000-4000-8000-000000000004")
 BERND_ID = UUID("10000000-0000-4000-8000-000000000005")
 CARLA_ID = UUID("10000000-0000-4000-8000-000000000006")
@@ -165,7 +173,7 @@ async def assert_recipients(
     *,
     commitment_id: UUID,
     party_id: UUID,
-    expected_recipients: set[UUID],
+    expected_recipients: AbstractSet[UUID],
 ) -> UUID:
     event = await connection.fetchrow(
         """
@@ -317,7 +325,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             connection,
             commitment_id=unassigned_commitment,
             party_id=FREIE_FIRMA_ID,
-            expected_recipients={KLARA_ID},
+            expected_recipients=CHARITY_ADMIN_IDS,
         )
 
         anna = await get_feed(api, token=tokens[ANNA_ID], label="anna")
