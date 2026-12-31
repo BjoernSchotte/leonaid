@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 3
 reviewedRevision: 3
 verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Rolle:** Ausfahrer. Der Tab **Tour** in der App (Menüeintrag **Meine Tour**) erscheint nur,

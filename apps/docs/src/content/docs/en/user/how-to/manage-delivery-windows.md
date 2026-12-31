@@ -7,7 +7,7 @@ diataxis: how-to
 contentRevision: 11
 reviewedRevision: 11
 verifiedAgainst: c39f274f8cda6b460f50b8025926eb0ab5b30b06
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+reviewer: Björn Schotte
 ---
 
 **Role:** charity administrator for the affected campaign. The
