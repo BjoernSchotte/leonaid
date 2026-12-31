@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ import asyncpg
 from leonaid.application.errors import Conflict
 from leonaid.application.identity import (
     AccountStatusChange,
+    AccountStatusReason,
     ROLE_LABELS,
     STATUS_LABELS,
     AuthenticatedIdentity,
@@ -19,6 +21,8 @@ from leonaid.application.identity import (
     MemberDirectoryMember,
     MemberDirectoryMembership,
     MemberDirectorySnapshot,
+    MemberHistoryEntry,
+    MemberHistoryOrigin,
     RoleAssignmentChange,
     PreferredSurface,
 )
@@ -64,6 +68,66 @@ async def lock_admin_access(connection: asyncpg.Connection[Any]) -> datetime:
     )
     locked_at: datetime = await connection.fetchval("SELECT clock_timestamp()")
     return locked_at
+
+
+async def audit_lead_membership(
+    connection: asyncpg.Connection[Any],
+    *,
+    action_id: UUID,
+    user_id: UUID,
+    enabled: bool,
+    via: MemberHistoryOrigin,
+    actor_user_id: UUID,
+    request_id: str,
+    occurred_at: datetime,
+) -> None:
+    """Record a charity admin role that a command of the action gave or took.
+
+    The action's own event names only the resulting admins; the account's
+    history needs one event per person, as for a role changed directly.
+    """
+
+    await connection.execute(
+        """
+        INSERT INTO audit_event (
+            id, action_id, actor_user_id, event_type, entity_type,
+            entity_id, request_id, payload, occurred_at
+        )
+        SELECT $1, $2, $3, $4, 'action_membership', id, $5, $6::jsonb, $7
+        FROM action_membership
+        WHERE action_id = $2 AND user_id = $8 AND role = 'charity_admin'
+        """,
+        uuid4(),
+        action_id,
+        actor_user_id,
+        (
+            "identity.action_membership.granted"
+            if enabled
+            else "identity.action_membership.revoked"
+        ),
+        request_id,
+        json.dumps(
+            {
+                "userId": str(user_id),
+                "role": ActionRole.CHARITY_ADMIN.value,
+                "enabled": enabled,
+                "via": via.value,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ),
+        occurred_at,
+        user_id,
+    )
+
+
+def _stored[T: StrEnum](kind: type[T], value: str | None) -> T | None:
+    """A stored value; None for one that only a newer version knows."""
+
+    try:
+        return kind(value) if value else None
+    except ValueError:
+        return None
 
 
 async def load_admin_coverage(
@@ -850,6 +914,94 @@ class AsyncpgIdentityRepository:
             ),
         )
 
+    async def member_history(
+        self, user_id: UUID, *, limit: int
+    ) -> tuple[MemberHistoryEntry, ...]:
+        """Read the account's history from the audit log.
+
+        Sign-ins, sessions and failed attempts are left out: they are no
+        change of the account.
+        """
+
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT
+                    event.id,
+                    event.event_type,
+                    event.occurred_at,
+                    event.payload,
+                    event.actor_user_id,
+                    actor.display_name AS actor_display_name,
+                    action.name AS action_name
+                FROM audit_event AS event
+                LEFT JOIN user_account AS actor ON actor.id = event.actor_user_id
+                LEFT JOIN charity_action AS action ON action.id = event.action_id
+                WHERE (
+                    event.entity_type IN ('user_account', 'user_global_role')
+                    AND event.entity_id = $1
+                    AND event.event_type IN (
+                        'identity.account.created',
+                        'identity.account.status_changed',
+                        'identity.global_role.granted',
+                        'identity.global_role.revoked'
+                    )
+                ) OR (
+                    event.entity_type = 'action_membership'
+                    AND event.payload ->> 'userId' = $1::text
+                    AND event.event_type IN (
+                        'identity.action_membership.granted',
+                        'identity.action_membership.revoked'
+                    )
+                ) OR (
+                    event.entity_type = 'email_change_request'
+                    AND event.entity_id IN (
+                        SELECT id FROM email_change_request WHERE user_id = $1
+                    )
+                    AND event.event_type IN (
+                        'identity.email_change.requested',
+                        'identity.email_change.confirmed'
+                    )
+                )
+                ORDER BY event.occurred_at DESC, event.id DESC
+                LIMIT $2
+                """,
+                user_id,
+                limit,
+            )
+        entries: list[MemberHistoryEntry] = []
+        for row in rows:
+            raw = row["payload"]
+            payload = json.loads(raw) if isinstance(raw, str) else raw
+            previous = payload.get("previousStatus")
+            new = payload.get("newStatus")
+            reason = payload.get("reason")
+            role = payload.get("role")
+            via = payload.get("via")
+            if (
+                not via
+                and row["event_type"] == "identity.action_membership.granted"
+                and row["actor_user_id"] == user_id
+                and "revision" not in payload
+            ):
+                # Written before accepted invitations named themselves.
+                via = MemberHistoryOrigin.INVITATION.value
+            entries.append(
+                MemberHistoryEntry(
+                    id=row["id"],
+                    event_type=str(row["event_type"]),
+                    occurred_at=row["occurred_at"],
+                    actor_display_name=row["actor_display_name"],
+                    action_name=row["action_name"],
+                    role=str(role) if role else None,
+                    previous_status=AccountStatus(previous) if previous else None,
+                    new_status=AccountStatus(new) if new else None,
+                    reason=_stored(AccountStatusReason, reason),
+                    via=_stored(MemberHistoryOrigin, via),
+                )
+            )
+        return tuple(entries)
+
     async def transition_account_status(
         self,
         user_id: UUID,
@@ -860,6 +1012,7 @@ class AsyncpgIdentityRepository:
         idempotency_key: str,
         request_hash: str,
         request_id: str,
+        reason: AccountStatusReason | None = None,
     ) -> AccountStatusChange | None:
         async with self._pool.acquire() as connection:
             async with connection.transaction():
@@ -1025,6 +1178,7 @@ class AsyncpgIdentityRepository:
                         "revision": changed.revision,
                         "revokedSessionCount": revoked_session_count,
                         "idempotencyKey": idempotency_key,
+                        **({"reason": reason.value} if reason else {}),
                     },
                     occurred_at=occurred_at,
                 )

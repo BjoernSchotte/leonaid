@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 import asyncpg
 
 from leonaid.application.errors import PermissionDenied
+from leonaid.application.identity import MemberHistoryOrigin
 from leonaid.application.invitations import (
     InvitationAcceptance,
     InvitationContext,
@@ -539,6 +540,17 @@ class AsyncpgInvitationRepository:
                         row["display_name_snapshot"],
                         occurred_at,
                     )
+                    await self._audit(
+                        connection,
+                        action_id=action_id,
+                        actor_user_id=user_id,
+                        event_type="identity.account.created",
+                        entity_type="user_account",
+                        entity_id=user_id,
+                        request_id=request_id,
+                        payload={"via": MemberHistoryOrigin.INVITATION.value},
+                        occurred_at=occurred_at,
+                    )
                 else:
                     user_id = account["id"]
                     account_status = str(account["status"])
@@ -613,6 +625,7 @@ class AsyncpgInvitationRepository:
                         payload={
                             "userId": str(user_id),
                             "role": str(row["role_snapshot"]),
+                            "via": MemberHistoryOrigin.INVITATION.value,
                         },
                         occurred_at=occurred_at,
                     )
