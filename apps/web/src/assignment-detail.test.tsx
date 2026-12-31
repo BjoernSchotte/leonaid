@@ -81,6 +81,9 @@ function show(
       <AssignmentDetail
         actionId={actionId}
         client={assignmentClient(updates)}
+        contacts={[]}
+        contactsTruncated={false}
+        identity={{ actionMemberships: [], userId: "klara" }}
         item={item}
       />
     </QueryClientProvider>,

@@ -389,3 +389,18 @@
     width: 100%;
   }
 }
+
+.acq-admin-contact {
+  margin-block-start: var(--s-3);
+}
+.acq-admin-contact-hint {
+  margin-block: var(--s-3) 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+@media (min-width: 640px) {
+  /* Two columns keep "Speichern" in view on a desktop. */
+  .pwa-sheet.is-centered .pwa-options {
+    grid-template-columns: 1fr 1fr;
+  }
+}
