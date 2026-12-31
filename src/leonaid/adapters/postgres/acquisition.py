@@ -12,6 +12,11 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from leonaid.adapters.postgres.activity_events import (
+    hand_over_feed_entries,
+    record_member_event,
+)
+from leonaid.application.activity_feed import ActivityEventType
 from leonaid.application.acquisition import (
     AcquisitionActivity,
     AcquisitionActivityPage,
@@ -1327,6 +1332,14 @@ class AsyncpgAcquisitionPolicyRepository(
                     ),
                     occurred_at=occurred_at,
                 )
+                await hand_over_feed_entries(
+                    connection,
+                    action_id=previous.action_id,
+                    company_id=company_id,
+                    person_id=person_id,
+                    source_user_id=previous.acquirer_user_id,
+                    target_user_id=target_acquirer_user_id,
+                )
                 await self._append_assignment_audit(
                     connection,
                     assignment=changed,
@@ -2009,6 +2022,22 @@ class AsyncpgAcquisitionPolicyRepository(
                         ),
                         occurred_at=received_at,
                     )
+                # Core's time, not the capture's: a contact recorded offline
+                # is news when it arrives.
+                await record_member_event(
+                    connection,
+                    action_id=previous.action_id,
+                    event_type=ActivityEventType.CONTACT,
+                    company_id=company_id,
+                    person_id=person_id,
+                    actor_user_id=actor_user_id,
+                    payload={
+                        "assignmentId": str(previous.id),
+                        "channel": capture.channel.value,
+                        "outcome": capture.outcome.value,
+                    },
+                    occurred_at=received_at,
+                )
                 audit_payload: dict[str, object] = {
                     "assignmentId": str(previous.id),
                     "assignmentRevision": activity_revision,
