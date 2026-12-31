@@ -74,14 +74,16 @@ test("managers assign, tick and close; drivers tick only their drops", async ({
     expect(dropCount).toBeGreaterThanOrEqual(3);
     await expectAccessible(page);
 
-    // Nobody drives yet: the next step assigns all open drops at once.
-    await page.getByTestId("delivery-next-assign").click();
+    // The window is over: it asks for its result, not for a driver. All its
+    // drops can still get one.
+    await expect(page.getByTestId("delivery-next-assign")).toHaveCount(0);
+    await expect(page.getByTestId("delivery-next-past")).toBeVisible();
+    await page.getByRole("button", { name: "Fahrer für alle" }).first().click();
     await page
       .getByRole("dialog", { name: "Fahrer wählen" })
       .getByRole("option", { name: "Anna Akquise" })
       .click();
     await expect(page.getByText("Fahrer zugewiesen.")).toBeVisible();
-    await expect(page.getByTestId("delivery-next-assign")).toHaveCount(0);
 
     // j moves to the first drop, d ticks it.
     await page.locator("body").click({ position: { x: 5, y: 5 } });
