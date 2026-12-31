@@ -32,6 +32,7 @@ import {
   useToast,
 } from "@leonaid/ui";
 
+import { channelLabels, outcomeLabels } from "../acquisition/contact-sheet";
 import { useContextCommands } from "../command-palette/store";
 import { formatQuantities } from "../commitments/quantities";
 import { zoneForNavKey } from "../navigation/zones";
@@ -43,9 +44,64 @@ interface ActivityFeedPageProps {
 }
 
 type FeedFilter = "all" | "unread";
+type FeedEvents = "all" | "orders" | "contacts";
 
-/** Public orders are the feed's one event type; they belong to "orders". */
+const EVENT_FILTERS = [
+  { label: "Bestellungen", value: "orders" },
+  { label: "Kontakte", value: "contacts" },
+] as const;
+
+/** The page's own zone; every entry shows the zone of its event. */
 const FEED_ZONE = "orders";
+
+function zoneOf(item: ActivityFeedItemResponse) {
+  return item.eventType === "contact_recorded" ? "acquisition" : "orders";
+}
+
+/** One event in words. A public order has no member who did it. */
+function EventText({ item }: { readonly item: ActivityFeedItemResponse }) {
+  const party = <strong>{item.partyDisplayName}</strong>;
+  const actor = <strong>{item.actorDisplayName ?? "Ein Mitglied"}</strong>;
+  switch (item.eventType) {
+    case "contact_recorded":
+      return (
+        <>
+          {actor} hat einen Kontakt mit {party} erfasst
+        </>
+      );
+    case "order_recorded":
+      return (
+        <>
+          {actor} hat eine Bestellung von {party} erfasst
+        </>
+      );
+    case "commitment_cancelled":
+      return (
+        <>
+          {actor} hat die Bestellung von {party} storniert
+        </>
+      );
+    default:
+      return <>{party} hat öffentlich bestellt</>;
+  }
+}
+
+/** What the event is about: the result of a contact, or the order. */
+function eventObject(item: ActivityFeedItemResponse) {
+  const parts =
+    item.eventType === "contact_recorded"
+      ? [
+          item.outcome && outcomeLabels[item.outcome],
+          item.channel && channelLabels[item.channel],
+        ]
+      : [
+          formatQuantities(item.quantities, item.totalPieces ?? 0),
+          item.totalMinor != null && item.currency
+            ? formatMoney(item.totalMinor, item.currency)
+            : null,
+        ];
+  return [...parts, item.actionName].filter(Boolean).join(" · ");
+}
 const PAGE_SIZE = 50;
 
 function formatMoney(amountMinor: number, currency: string) {
@@ -118,15 +174,17 @@ export function withReadState(
 export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
   const du = surface === "pwa";
   const [filter, setFilter] = useState<FeedFilter>("all");
+  const [events, setEvents] = useState<FeedEvents>("all");
   const [focusId, setFocusId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const links = useRef(new Map<string, HTMLAnchorElement>());
   const queryClient = useQueryClient();
   const toast = useToast();
-  const queryKey = ["activity-feed", filter] as const;
+  const queryKey = ["activity-feed", filter, events] as const;
   const feed = useInfiniteQuery({
     queryFn: ({ pageParam }) =>
       client.getActivityFeed({
+        events,
         limit: PAGE_SIZE,
         offset: pageParam,
         status: filter,
@@ -172,7 +230,6 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
   // The newest page carries the current count.
   const unread = feed.data?.pages.at(-1)?.unreadCount ?? 0;
   const groups = useMemo(() => groupByDay(items), [items]);
-  const zone = zoneForNavKey(FEED_ZONE);
 
   function toggleRead(item: ActivityFeedItemResponse) {
     setPendingId(item.id);
@@ -236,7 +293,8 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
     },
   ]);
 
-  const filtered = filter === "unread";
+  const unreadOnly = filter === "unread";
+  const filtered = unreadOnly || events !== "all";
   const readError =
     updateReadState.error instanceof ApiError &&
     updateReadState.error.status === 404
@@ -279,17 +337,31 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
         role="group"
       >
         <button
-          aria-pressed={filtered}
-          className={cn("feed-chip", filtered && "is-on")}
-          onClick={() => setFilter(filtered ? "all" : "unread")}
+          aria-pressed={unreadOnly}
+          className={cn("feed-chip", unreadOnly && "is-on")}
+          onClick={() => setFilter(unreadOnly ? "all" : "unread")}
           type="button"
         >
           <Icon icon={CircleDot} size={12} /> Nur ungelesene
         </button>
+        {EVENT_FILTERS.map(({ label, value }) => (
+          <button
+            aria-pressed={events === value}
+            className={cn("feed-chip", events === value && "is-on")}
+            key={value}
+            onClick={() => setEvents(events === value ? "all" : value)}
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
         {filtered ? (
           <button
             className="chip-clear"
-            onClick={() => setFilter("all")}
+            onClick={() => {
+              setFilter("all");
+              setEvents("all");
+            }}
             type="button"
           >
             Zurücksetzen
@@ -320,11 +392,13 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
                 ? du
                   ? "Entferne den Filter, um mehr zu sehen."
                   : "Entfernen Sie den Filter, um mehr zu sehen."
-                : "Neue öffentliche Bestellungen erscheinen hier und nennen den nächsten Schritt."
+                : du
+                  ? "Hier erscheinen Bestellungen und Kontakte zu deinen Sponsoren und nennen den nächsten Schritt."
+                  : "Hier erscheinen neue Bestellungen, Stornos und Kontakte Ihrer Aktionen und nennen den nächsten Schritt."
             }
             headingLevel={2}
             icon={ActivityIcon}
-            title={filtered ? "Nichts in dieser Auswahl" : "Alles erledigt"}
+            title={filtered ? "Nichts in dieser Auswahl" : "Noch nichts Neues"}
           />
         </div>
       ) : (
@@ -333,97 +407,108 @@ export function ActivityFeedPage({ client, surface }: ActivityFeedPageProps) {
             <section aria-label={day} className="feed-day" key={day}>
               <h2 className="feed-day-title">{day}</h2>
               <ol className="feed">
-                {dayItems.map((item) => (
-                  <li
-                    className={cn(
-                      "feed-item",
-                      !item.isRead && "is-unread",
-                      focusId === item.id && "is-focused",
-                    )}
-                    data-event-id={item.id}
-                    data-read={item.isRead}
-                    data-testid="activity-feed-entry"
-                    data-zone={FEED_ZONE}
-                    key={item.id}
-                  >
-                    <span aria-hidden="true" className="feed-zone">
-                      {zone ? <Icon icon={zone.icon} size={14} /> : null}
-                    </span>
-                    <a
-                      className="feed-link"
-                      data-testid="activity-feed-next-action"
-                      href={item.nextActionHref}
-                      title={`Bestellreferenz ${item.publicReference}`}
-                      onClick={() => {
-                        // Opening an entry reads it; the link still navigates.
-                        if (!item.isRead) {
-                          // The link is a full-page navigation, which aborts
-                          // a normal fetch mid-request (the API then sees a
-                          // half-read body, 400). keepalive lets the write
-                          // finish after the page is gone.
-                          void client
-                            .updateActivityFeedItem(
-                              item.id,
-                              { read: true },
-                              { keepalive: true },
-                            )
-                            .catch(() => undefined)
-                            .finally(
-                              () =>
-                                void queryClient.invalidateQueries({
-                                  queryKey: ["activity-feed"],
-                                }),
-                            );
+                {dayItems.map((item) => {
+                  const zone = zoneForNavKey(zoneOf(item));
+                  return (
+                    <li
+                      className={cn(
+                        "feed-item",
+                        !item.isRead && "is-unread",
+                        focusId === item.id && "is-focused",
+                      )}
+                      data-event-id={item.id}
+                      data-read={item.isRead}
+                      data-testid="activity-feed-entry"
+                      data-event-type={item.eventType}
+                      data-zone={zoneOf(item)}
+                      key={item.id}
+                    >
+                      <span aria-hidden="true" className="feed-zone">
+                        {zone ? <Icon icon={zone.icon} size={14} /> : null}
+                      </span>
+                      <a
+                        className="feed-link"
+                        data-testid="activity-feed-next-action"
+                        href={item.nextActionHref}
+                        title={
+                          item.publicReference
+                            ? `Bestellreferenz ${item.publicReference}`
+                            : undefined
                         }
-                      }}
-                      onFocus={() => setFocusId(item.id)}
-                      ref={(element) => {
-                        if (element) links.current.set(item.id, element);
-                        else links.current.delete(item.id);
-                      }}
-                      tabIndex={item.id === (focusId ?? items[0]?.id) ? 0 : -1}
-                    >
-                      <span className="feed-text">
-                        <strong>{item.partyDisplayName}</strong> hat öffentlich
-                        bestellt
-                      </span>
-                      <span className="feed-object">
-                        {formatQuantities(item.quantities, item.totalPieces)} ·{" "}
-                        {formatMoney(item.totalMinor, item.currency)} ·{" "}
-                        {item.actionName}
-                      </span>
-                      <span className="feed-next">
-                        {item.nextActionLabel}
-                        <Icon icon={ArrowRight} size={12} />
-                      </span>
-                    </a>
-                    <time className="feed-time num" dateTime={item.occurredAt}>
-                      {formatTime(item.occurredAt)}
-                    </time>
-                    <button
-                      aria-label={
-                        item.isRead
-                          ? `${item.partyDisplayName} als ungelesen markieren`
-                          : `${item.partyDisplayName} als gelesen markieren`
-                      }
-                      className="feed-read"
-                      data-testid="activity-feed-read-toggle"
-                      disabled={pendingId === item.id}
-                      onClick={() => toggleRead(item)}
-                      title={
-                        item.isRead
-                          ? "Als ungelesen markieren (U)"
-                          : "Als gelesen markieren (U)"
-                      }
-                      type="button"
-                    >
-                      <Icon icon={item.isRead ? Circle : CircleDot} size={14} />
-                    </button>
-                    {!item.isRead ? (
-                      <span className="sr-only">ungelesen</span>
-                    ) : null}
-                  </li>
-                ))}
+                        onClick={() => {
+                          // Opening an entry reads it; the link still navigates.
+                          if (!item.isRead) {
+                            // The link is a full-page navigation, which aborts
+                            // a normal fetch mid-request (the API then sees a
+                            // half-read body, 400). keepalive lets the write
+                            // finish after the page is gone.
+                            void client
+                              .updateActivityFeedItem(
+                                item.id,
+                                { read: true },
+                                { keepalive: true },
+                              )
+                              .catch(() => undefined)
+                              .finally(
+                                () =>
+                                  void queryClient.invalidateQueries({
+                                    queryKey: ["activity-feed"],
+                                  }),
+                              );
+                          }
+                        }}
+                        onFocus={() => setFocusId(item.id)}
+                        ref={(element) => {
+                          if (element) links.current.set(item.id, element);
+                          else links.current.delete(item.id);
+                        }}
+                        tabIndex={
+                          item.id === (focusId ?? items[0]?.id) ? 0 : -1
+                        }
+                      >
+                        <span className="feed-text">
+                          <EventText item={item} />
+                        </span>
+                        <span className="feed-object">{eventObject(item)}</span>
+                        <span className="feed-next">
+                          {item.nextActionLabel}
+                          <Icon icon={ArrowRight} size={12} />
+                        </span>
+                      </a>
+                      <time
+                        className="feed-time num"
+                        dateTime={item.occurredAt}
+                      >
+                        {formatTime(item.occurredAt)}
+                      </time>
+                      <button
+                        aria-label={
+                          item.isRead
+                            ? `${item.partyDisplayName} als ungelesen markieren`
+                            : `${item.partyDisplayName} als gelesen markieren`
+                        }
+                        className="feed-read"
+                        data-testid="activity-feed-read-toggle"
+                        disabled={pendingId === item.id}
+                        onClick={() => toggleRead(item)}
+                        title={
+                          item.isRead
+                            ? "Als ungelesen markieren (U)"
+                            : "Als gelesen markieren (U)"
+                        }
+                        type="button"
+                      >
+                        <Icon
+                          icon={item.isRead ? Circle : CircleDot}
+                          size={14}
+                        />
+                      </button>
+                      {!item.isRead ? (
+                        <span className="sr-only">ungelesen</span>
+                      ) : null}
+                    </li>
+                  );
+                })}
               </ol>
             </section>
           ))}

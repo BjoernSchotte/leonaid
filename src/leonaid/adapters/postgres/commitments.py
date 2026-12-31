@@ -8,6 +8,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
+from leonaid.adapters.postgres.activity_events import (
+    order_event_payload,
+    record_member_event,
+)
+from leonaid.application.activity_feed import ActivityEventType
 from leonaid.adapters.postgres.retry import (
     is_retryable,
     RETRY_CANDIDATES,
@@ -1298,6 +1303,16 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                 separators=(",", ":"),
             ),
             occurred_at,
+        )
+        await record_member_event(
+            connection,
+            action_id=commitment.action_id,
+            event_type=ActivityEventType.ORDER_RECORDED,
+            company_id=commitment.buyer.company_id,
+            person_id=commitment.buyer.person_id,
+            actor_user_id=actor_user_id,
+            payload=order_event_payload(commitment),
+            occurred_at=occurred_at,
         )
         updated = await connection.execute(
             """

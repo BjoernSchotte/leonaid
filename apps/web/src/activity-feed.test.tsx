@@ -168,6 +168,76 @@ function press(key: string, shiftKey = false) {
   });
 }
 
+describe("activity feed events", () => {
+  it("tells contacts, recorded orders and cancellations apart and filters them", async () => {
+    const order = {
+      actorDisplayName: "Anna Akquise",
+      totalPieces: 48,
+    };
+    const contact: Partial<ActivityFeedItemResponse> = {
+      actorDisplayName: "Bernd Binder",
+      channel: "phone",
+      commitmentId: null,
+      currency: null,
+      eventType: "contact_recorded",
+      outcome: "interested",
+      publicReference: null,
+      quantities: [],
+      totalBoxes: null,
+      totalMinor: null,
+      totalPieces: null,
+    };
+    const urls: string[] = [];
+    const client = new LeonAidApiClient("", async (input) => {
+      urls.push(String(input));
+      return json({
+        items: [
+          feedItem({ ...contact, id: "e1" }),
+          feedItem({ ...order, eventType: "order_recorded", id: "e2" }),
+          feedItem({ ...order, eventType: "commitment_cancelled", id: "e3" }),
+          feedItem({ id: "e4" }),
+        ],
+        limit: 50,
+        offset: 0,
+        total: 4,
+        unreadCount: 4,
+      });
+    });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HotkeyProvider>
+          <ToastProvider>
+            <ActivityFeedPage client={client} surface="web" />
+          </ToastProvider>
+        </HotkeyProvider>
+      </QueryClientProvider>,
+    );
+    const entries = await screen.findAllByTestId("activity-feed-next-action");
+    const texts = entries.map((entry) => entry.textContent);
+    expect(texts[0]).toContain(
+      "Bernd Binder hat einen Kontakt mit Doppelkontakt AG erfasst",
+    );
+    expect(texts[0]).toContain("Interessiert · Telefon · Krapfentaxi 2026");
+    expect(texts[1]).toContain(
+      "Anna Akquise hat eine Bestellung von Doppelkontakt AG erfasst",
+    );
+    expect(texts[2]).toContain(
+      "Anna Akquise hat die Bestellung von Doppelkontakt AG storniert",
+    );
+    expect(texts[3]).toContain("Doppelkontakt AG hat öffentlich bestellt");
+    expect(urls[0]).toContain("events=all");
+
+    fireEvent.click(screen.getByRole("button", { name: "Kontakte" }));
+    await waitFor(() => expect(urls.at(-1)).toContain("events=contacts"));
+    fireEvent.click(screen.getByRole("button", { name: "Zurücksetzen" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Kontakte" })
+        .getAttribute("aria-pressed"),
+    ).toBe("false");
+  });
+});
+
 describe("activity feed keyboard and a11y", () => {
   it("moves with j, reads with u, marks all with Shift+U and passes axe", async () => {
     const sent: SentRequest[] = [];

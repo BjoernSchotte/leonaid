@@ -1,8 +1,8 @@
-"""Recipient-scoped activity feed for public orders."""
+"""Recipient-scoped activity feed: orders and contacts of an action."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from enum import StrEnum
 from typing import Literal, Mapping, Protocol
@@ -10,9 +10,51 @@ from uuid import UUID
 
 from leonaid.domain.action_templates import OfferingUnit
 from leonaid.domain.commitments import UnitQuantity
+from leonaid.application.activities import CRM_PARTY_GONE_LABEL
 from leonaid.application.policies import concealed_resource
 from leonaid.domain.identity import ActionRole, IdentityPrincipal
 from leonaid.platform.base_paths import ADMIN_BASE, PWA_BASE
+
+
+class ActivityEventType(StrEnum):
+    """The stored events the feed shows."""
+
+    PUBLIC_ORDER = "public_order_received"
+    ORDER_RECORDED = "order_recorded"
+    ORDER_CANCELLED = "commitment_cancelled"
+    CONTACT = "contact_recorded"
+
+
+class ActivityFeedEvents(StrEnum):
+    """Which events a client asks for."""
+
+    # What clients before the member-made events understand; their default.
+    PUBLIC_ORDERS = "public_orders"
+    ALL = "all"
+    ORDERS = "orders"
+    CONTACTS = "contacts"
+
+    @property
+    def shown(self) -> tuple[ActivityEventType, ...]:
+        """The event types of the list."""
+        if self is ActivityFeedEvents.PUBLIC_ORDERS:
+            return (ActivityEventType.PUBLIC_ORDER,)
+        if self is ActivityFeedEvents.CONTACTS:
+            return (ActivityEventType.CONTACT,)
+        if self is ActivityFeedEvents.ORDERS:
+            return tuple(
+                item
+                for item in ActivityEventType
+                if item is not ActivityEventType.CONTACT
+            )
+        return tuple(ActivityEventType)
+
+    @property
+    def counted(self) -> tuple[ActivityEventType, ...]:
+        """The event types of the unread count: a filter does not lower it."""
+        if self is ActivityFeedEvents.PUBLIC_ORDERS:
+            return self.shown
+        return tuple(ActivityEventType)
 
 
 class ActivityFeedStatus(StrEnum):
@@ -32,6 +74,9 @@ class StoredActivityFeedItem:
     assignment_id: UUID | None
     occurred_at: datetime
     read_at: datetime | None
+    # Looked up when the feed is read; None once the name is gone.
+    party_display_name: str | None
+    actor_display_name: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,18 +88,23 @@ class ActivityFeedItem:
     party_kind: Literal["company", "person"]
     party_id: UUID
     party_display_name: str
-    commitment_id: UUID
-    public_reference: str
-    total_minor: int
-    currency: str
+    # The order's fields are None for a contact.
+    commitment_id: UUID | None
+    public_reference: str | None
+    total_minor: int | None
+    currency: str | None
     # Deprecated: boxes are one offering unit among others; use quantities.
-    total_boxes: int
-    total_pieces: int
+    total_boxes: int | None
+    total_pieces: int | None
     next_action_label: str
     next_action_href: str
     occurred_at: datetime
     read_at: datetime | None
     quantities: tuple[UnitQuantity, ...] = ()
+    # Who did it; None for a public order.
+    actor_display_name: str | None = None
+    channel: str | None = None
+    outcome: str | None = None
 
     @property
     def is_read(self) -> bool:
@@ -76,6 +126,7 @@ class ActivityFeedRepository(Protocol):
         *,
         recipient_user_id: UUID,
         status: ActivityFeedStatus,
+        events: ActivityFeedEvents,
         offset: int,
         limit: int,
         evaluated_at: datetime,
@@ -112,6 +163,7 @@ class ActivityFeedService:
         status: ActivityFeedStatus,
         offset: int,
         limit: int,
+        events: ActivityFeedEvents = ActivityFeedEvents.PUBLIC_ORDERS,
     ) -> ActivityFeedPage:
         if not 0 <= offset:
             raise ValueError("Der Offset darf nicht negativ sein.")
@@ -121,6 +173,7 @@ class ActivityFeedService:
         stored, total, unread_count = await self._repository.list_for_recipient(
             recipient_user_id=actor.account.id,
             status=status,
+            events=events,
             offset=offset,
             limit=limit,
             evaluated_at=evaluated_at,
@@ -168,50 +221,92 @@ class ActivityFeedService:
         if not roles.intersection({ActionRole.ACQUIRER, ActionRole.CHARITY_ADMIN}):
             raise concealed_resource()
         payload = stored.payload
-        commitment_id = ActivityFeedService._payload_uuid(payload, "commitmentId")
-        if ActionRole.ACQUIRER in roles and stored.assignment_id is not None:
-            next_action_label = "Kontakt und Bestellung abstimmen"
-            next_action_href = (
-                f"{PWA_BASE}activities?view=contacts&assignment={stored.assignment_id}"
-            )
-        else:
-            next_action_label = "Bestellung prüfen und zuordnen"
-            next_action_href = f"{ADMIN_BASE}orders?commitment={commitment_id}"
-        return ActivityFeedItem(
+        event_type = ActivityEventType(stored.event_type)
+        base = ActivityFeedItem(
             id=stored.id,
             action_id=stored.action_id,
             action_name=stored.action_name,
-            event_type=stored.event_type,
+            event_type=event_type,
             party_kind=stored.party_kind,
             party_id=stored.party_id,
-            party_display_name=ActivityFeedService._payload_string(
-                payload,
-                "buyerDisplayName",
-            ),
-            commitment_id=commitment_id,
-            public_reference=ActivityFeedService._payload_string(
-                payload,
-                "publicReference",
-            ),
-            total_minor=ActivityFeedService._payload_non_negative_int(
-                payload,
-                "totalMinor",
-            ),
-            currency=ActivityFeedService._payload_string(payload, "currency"),
-            total_boxes=ActivityFeedService._payload_non_negative_int(
-                payload,
-                "totalBoxes",
-            ),
-            total_pieces=ActivityFeedService._payload_non_negative_int(
-                payload,
-                "totalPieces",
-            ),
-            next_action_label=next_action_label,
-            next_action_href=next_action_href,
+            party_display_name=stored.party_display_name or CRM_PARTY_GONE_LABEL,
+            commitment_id=None,
+            public_reference=None,
+            total_minor=None,
+            currency=None,
+            total_boxes=None,
+            total_pieces=None,
+            next_action_label="",
+            next_action_href="",
             occurred_at=stored.occurred_at,
             read_at=stored.read_at,
-            quantities=ActivityFeedService._payload_quantities(payload),
+            actor_display_name=stored.actor_display_name,
         )
+        if event_type is ActivityEventType.CONTACT:
+            item = replace(
+                base,
+                channel=ActivityFeedService._payload_string(payload, "channel"),
+                outcome=ActivityFeedService._payload_string(payload, "outcome"),
+            )
+        else:
+            item = replace(
+                base,
+                commitment_id=ActivityFeedService._payload_uuid(
+                    payload, "commitmentId"
+                ),
+                public_reference=ActivityFeedService._payload_string(
+                    payload, "publicReference"
+                ),
+                total_minor=ActivityFeedService._payload_non_negative_int(
+                    payload, "totalMinor"
+                ),
+                currency=ActivityFeedService._payload_string(payload, "currency"),
+                total_boxes=ActivityFeedService._payload_non_negative_int(
+                    payload, "totalBoxes"
+                ),
+                total_pieces=ActivityFeedService._payload_non_negative_int(
+                    payload, "totalPieces"
+                ),
+                quantities=ActivityFeedService._payload_quantities(payload),
+            )
+        label, href = ActivityFeedService._next_action(item, stored, roles)
+        return replace(item, next_action_label=label, next_action_href=href)
+
+    @staticmethod
+    def _next_action(
+        item: ActivityFeedItem,
+        stored: StoredActivityFeedItem,
+        roles: frozenset[ActionRole],
+    ) -> tuple[str, str]:
+        """The page this member can open for the event, and what to do there."""
+
+        public_order = item.event_type == ActivityEventType.PUBLIC_ORDER
+        if ActionRole.ACQUIRER in roles and stored.assignment_id is not None:
+            return (
+                "Kontakt und Bestellung abstimmen"
+                if public_order
+                else "Sponsor öffnen",
+                f"{PWA_BASE}activities?view=contacts&assignment={stored.assignment_id}",
+            )
+        if ActionRole.CHARITY_ADMIN not in roles:
+            # The sponsor went to someone else; orders are the managers' page.
+            return (
+                "Sponsoren öffnen",
+                f"{PWA_BASE}sponsors?action={stored.action_id}",
+            )
+        if item.commitment_id is None:
+            assignment = ActivityFeedService._payload_uuid(
+                stored.payload, "assignmentId"
+            )
+            return (
+                "Sponsor öffnen",
+                f"{ADMIN_BASE}acquisition?action={stored.action_id}&open={assignment}",
+            )
+        label = {
+            ActivityEventType.PUBLIC_ORDER.value: "Bestellung prüfen und zuordnen",
+            ActivityEventType.ORDER_RECORDED.value: "Bestellung prüfen",
+        }.get(item.event_type, "Bestellung ansehen")
+        return label, f"{ADMIN_BASE}orders?commitment={item.commitment_id}"
 
     @staticmethod
     def _payload_quantities(

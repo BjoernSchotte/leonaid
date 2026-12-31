@@ -3071,6 +3071,13 @@ ActivityFeedStatusValue = Literal["all", "unread"]
 
 class ActivityFeedQuery(TransportModel):
     status: ActivityFeedStatusValue = "all"
+    events: Literal["public_orders", "all", "orders", "contacts"] = Field(
+        default="public_orders",
+        description=(
+            "Which events to list. The default lists public orders only, for "
+            "clients that do not know the member-made events."
+        ),
+    )
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -3079,16 +3086,31 @@ class ActivityFeedItemResponse(TransportModel):
     id: UUID
     action_id: UUID
     action_name: str
-    event_type: Literal["public_order_received"]
+    event_type: Literal[
+        "public_order_received",
+        "order_recorded",
+        "commitment_cancelled",
+        "contact_recorded",
+    ]
     party_kind: Literal["company", "person"]
     party_id: UUID
     party_display_name: str
-    commitment_id: UUID
-    public_reference: str
-    total_minor: int = Field(ge=0)
-    currency: str = Field(min_length=3, max_length=3)
-    total_boxes: int = Field(ge=0, deprecated=BOX_FIELD_DEPRECATION)
-    total_pieces: int = Field(ge=0)
+    actor_display_name: str | None = Field(
+        default=None, description="Who did it; null for a public order."
+    )
+    channel: ActivityChannelValue | None = Field(
+        default=None, description="Set for a contact."
+    )
+    outcome: ActivityOutcomeValue | None = Field(
+        default=None, description="Set for a contact."
+    )
+    # The order's fields are null for a contact.
+    commitment_id: UUID | None
+    public_reference: str | None
+    total_minor: int | None = Field(ge=0)
+    currency: str | None = Field(min_length=3, max_length=3)
+    total_boxes: int | None = Field(ge=0, deprecated=BOX_FIELD_DEPRECATION)
+    total_pieces: int | None = Field(ge=0)
     quantities: list[UnitQuantityResponse]
     next_action_label: str
     next_action_href: str
