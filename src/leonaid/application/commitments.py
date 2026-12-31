@@ -435,7 +435,15 @@ class CommitmentService:
     ) -> CommitmentList:
         # Read by the action's managers and by the finance manager, who
         # releases and cancels from this list (may_manage_finances).
-        require_finance_manager(actor, action_id, code="action_management_required")
+        require_finance_manager(
+            actor,
+            action_id,
+            code="action_management_required",
+            message=(
+                "Die Bestellungen dieser Aktion sehen die Aktionsverwaltung "
+                "und die Rolle Finanzen verwalten."
+            ),
+        )
         records = await self._repository.list_for_action(action_id=action_id)
         # Cancelled orders stay in the list but count for nothing.
         counted = tuple(

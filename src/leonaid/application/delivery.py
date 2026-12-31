@@ -68,7 +68,23 @@ class DeliveryService:
     ) -> DeliveryConfiguration:
         # Read also by the finance manager: whether delivery details must be
         # complete before an invoice is released. Saving stays with managers.
-        require_finance_manager(actor, action_id, code="action_management_required")
+        require_finance_manager(
+            actor,
+            action_id,
+            code="action_management_required",
+            message=(
+                "Die Liefereinstellungen lesen die Aktionsverwaltung und die "
+                "Rolle Finanzen verwalten."
+            ),
+        )
+        return await self._repository.get(action_id)
+
+    async def get_for_change(
+        self, actor: IdentityPrincipal, action_id: UUID
+    ) -> DeliveryConfiguration:
+        """The current settings before a save: managers only, so a refused
+        save fails on the permission before the body is checked."""
+        require_action_manager(actor, action_id)
         return await self._repository.get(action_id)
 
     async def save(

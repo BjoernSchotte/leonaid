@@ -586,14 +586,17 @@ describe("InvoiceAdminPage", () => {
       globalRoles: ["finance_manager"],
       invoiceActions: [{ actionId, actionName: "Adventskalender 2026" }],
     } as unknown as CurrentIdentityResponse;
+    // Core answers mayIssue and mayManageSettlements for this role.
     const client = await renderPage({
       identity: treasurer,
-      mayIssue: false,
       url: "/admin/invoices",
     });
     expect(client.listInvoices).toHaveBeenCalledWith(actionId);
     const pane = await openRow("KT26-0003");
     expect(pane.getByRole("button", { name: "Zahlung erfassen" })).toBeTruthy();
+    // Sending belongs to the finance work as well: the failed mail of
+    // KT26-0003 offers the explicit retry.
+    expect(pane.getByTestId("retry-invoice-delivery")).toBeTruthy();
   });
 
   it("maps the old ?status= link to the matching view", async () => {

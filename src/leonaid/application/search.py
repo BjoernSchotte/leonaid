@@ -25,8 +25,13 @@ from leonaid.application.invoices import may_read_all_invoices, may_read_invoice
 from leonaid.domain.actions import CharityActionStatus
 from leonaid.domain.commitments import CommitmentStatus
 from leonaid.domain.errors import DomainInvariantError
-from leonaid.domain.identity import AccountStatus, ActionRole, IdentityPrincipal
-from leonaid.domain.policies import may_manage_action
+from leonaid.domain.identity import (
+    AccountStatus,
+    ActionRole,
+    GlobalRole,
+    IdentityPrincipal,
+)
+from leonaid.domain.policies import may_manage_action, may_manage_finances
 from leonaid.platform.base_paths import ADMIN_BASE, PWA_BASE
 
 SEARCH_QUERY_MIN_LENGTH = 2
@@ -179,8 +184,9 @@ def _scope_where(
 def search_scope(actor: IdentityPrincipal) -> SearchScope:
     """Readable actions per result type, taken from the central policies.
 
-    Actions and orders follow the action-management policy of
-    ``GET /actions/{id}`` and ``GET /actions/{id}/commitments``, invoices the
+    Actions follow the action-management policy of ``GET /actions/{id}``,
+    orders the finance-management policy of ``GET /actions/{id}/commitments``
+    (managers and the club-wide finance manager), invoices the
     finance read policy of ``GET /actions/{id}/invoices`` and members the
     scope of the member directory. Sponsors follow ``authorized_scope`` of the
     acquisition policy: managers see every assignment of their actions,
@@ -193,6 +199,12 @@ def search_scope(actor: IdentityPrincipal) -> SearchScope:
         actor,
         all_actions=actor.is_system_admin,
         allows=may_manage_action,
+    )
+    orders = _scope_where(
+        actor,
+        all_actions=actor.is_system_admin
+        or GlobalRole.FINANCE_MANAGER in actor.global_roles,
+        allows=may_manage_finances,
     )
     invoices = _scope_where(
         actor,
@@ -223,7 +235,7 @@ def search_scope(actor: IdentityPrincipal) -> SearchScope:
     )
     return SearchScope(
         actions=managed,
-        orders=managed,
+        orders=orders,
         invoices=invoices,
         members=members,
         sponsors=managed,

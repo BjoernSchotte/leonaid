@@ -195,6 +195,17 @@ def test_finance_readers_read_invoices_only() -> None:
         global_reader = search_scope(principal(global_roles=frozenset({role})))
         assert global_reader.invoices == ActionScope.everything()
         assert global_reader.actions.is_empty and global_reader.members.is_empty
+    # The finance manager releases and cancels from the order list, so it
+    # finds every order; the finance reader none.
+    manager = search_scope(
+        principal(global_roles=frozenset({GlobalRole.FINANCE_MANAGER}))
+    )
+    assert manager.orders == ActionScope.everything()
+    assert manager.sponsors.is_empty
+    reader = search_scope(
+        principal(global_roles=frozenset({GlobalRole.FINANCE_READER}))
+    )
+    assert reader.orders.is_empty
 
 
 def test_inactive_account_reads_nothing() -> None:

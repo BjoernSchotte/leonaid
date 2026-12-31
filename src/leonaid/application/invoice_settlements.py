@@ -10,7 +10,6 @@ from typing import Protocol
 from uuid import UUID
 
 from leonaid.application.errors import PermissionDenied
-from leonaid.application.policies import require_finance_manager
 from leonaid.domain.commitments import Money
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.identity import IdentityPrincipal
@@ -260,17 +259,8 @@ class InvoiceSettlementService:
 
         self._require_manage(actor, action_id)
         self._validate_idempotency_key(idempotency_key)
-        if send_document:
-            require_finance_manager(
-                actor,
-                action_id,
-                code="invoice_delivery_required",
-                message=(
-                    "Nur ein verantwortlicher Charity-Admin oder eine Person mit "
-                    "der Rolle Finanzen verwalten darf eine "
-                    "Stornorechnung dieser Aktion versenden."
-                ),
-            )
+        # Sending the cancellation invoice with the command needs no right of
+        # its own: _require_manage above is the same finance policy.
         normalized_reason = " ".join(reason.split())
         payload: dict[str, object] = {
             "actionId": str(action_id),
