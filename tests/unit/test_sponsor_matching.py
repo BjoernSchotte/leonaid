@@ -178,8 +178,19 @@ def test_similar_companies_differ_only_in_the_legal_form() -> None:
         company(4, "Müller Bau GmbH"),
         company(5, "Müllerei GmbH"),
     )
+    # Created in the CRM since the last key repair: found by name only.
+    unkeyed = company(6, "Bäckerei Sonnenseite KG")
 
     class Crm:
+        async def search_companies(
+            self, name_query: str, *, correlation_id: str
+        ) -> tuple[CompanyRecord, ...]:
+            return tuple(
+                item
+                for item in (*stored, unkeyed)
+                if name_query in item.data.name.casefold()
+            )
+
         async def find_companies_by_match_key(
             self, match_key: str, *, correlation_id: str
         ) -> tuple[CompanyRecord, ...]:
@@ -204,4 +215,5 @@ def test_similar_companies_differ_only_in_the_legal_form() -> None:
 
     assert similar("Mueller") == ["Müller GmbH", "Mueller OHG"]
     assert similar("Müller GmbH") == ["Müller", "Mueller OHG"]
+    assert similar("Baeckerei Sonnenseite") == ["Bäckerei Sonnenseite KG"]
     assert similar("Meier") == []

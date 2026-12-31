@@ -151,6 +151,13 @@ class CrmMatchLookup(Protocol):
 class SimilarCompanyLookup(Protocol):
     """The bounded CRM queries for companies with another legal form."""
 
+    async def search_companies(
+        self,
+        name_query: str,
+        *,
+        correlation_id: str,
+    ) -> tuple[CompanyRecord, ...]: ...
+
     async def find_companies_by_match_key(
         self,
         match_key: str,
@@ -211,14 +218,14 @@ async def find_similar_companies(
 ) -> tuple[CompanyRecord, ...]:
     """Companies whose name differs only in the legal form, or lacks one.
 
-    Reads the stored keys, so a company created in the Twenty UI appears after
-    the next key repair. Exact matches are not part of the result.
+    Like the exact lookup it reads the stored keys and, for records that have
+    none yet, the names. Exact matches are not part of the result.
     """
 
     base_key = company_base_key(company_name)
     if not base_key:
         return ()
-    without_form, with_form = await asyncio.gather(
+    without_form, with_form, by_name = await asyncio.gather(
         crm.find_companies_by_match_key(
             base_key,
             correlation_id=f"{correlation_id}:base",
@@ -227,11 +234,15 @@ async def find_similar_companies(
             base_key,
             correlation_id=f"{correlation_id}:form",
         ),
+        crm.search_companies(
+            candidate_company_query(company_name),
+            correlation_id=f"{correlation_id}:name",
+        ),
     )
     exact_key = company_match_key(company_name)
     return tuple(
         record
-        for record in _unique((without_form, with_form))
+        for record in _unique((without_form, with_form, by_name))
         if company_base_key(record.data.name) == base_key
         and company_match_key(record.data.name) != exact_key
     )
