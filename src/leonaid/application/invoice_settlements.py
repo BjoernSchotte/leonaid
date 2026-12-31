@@ -13,7 +13,7 @@ from leonaid.application.errors import PermissionDenied
 from leonaid.application.policies import require_finance_manager
 from leonaid.domain.commitments import Money
 from leonaid.domain.errors import DomainInvariantError
-from leonaid.domain.identity import GlobalRole, IdentityPrincipal
+from leonaid.domain.identity import IdentityPrincipal
 from leonaid.domain.invoice_settlements import (
     InvoiceCancellation,
     PaymentRecord,
