@@ -38,6 +38,11 @@ BERND_ID = UUID("10000000-0000-4000-8000-000000000005")
 CARLA_ID = UUID("10000000-0000-4000-8000-000000000006")
 FINN_ID = UUID("10000000-0000-4000-8000-000000000007")
 GESA_ID = UUID("10000000-0000-4000-8000-000000000008")
+# Charity admins of the active action besides Klara (multi-role members).
+CO_LEAD_IDS = (
+    UUID("10000000-0000-4000-8000-000000000011"),
+    UUID("10000000-0000-4000-8000-000000000012"),
+)
 ACTIVE_ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
 ARCHIVED_ACTION_ID = UUID("20000000-0000-4000-8000-000000000002")
 FOREIGN_ACTION_ID = UUID("20000000-0000-4000-8000-000000000003")
@@ -324,6 +329,21 @@ async def prove_role_administration(
             raise ContractFailure(
                 f"directory reports the wrong lead requirement: {lead_required}"
             )
+        # The co-leads may leave while Klara stays; then Klara is the last
+        # lead for both last-lead checks below.
+        for co_lead in CO_LEAD_IDS:
+            left = await change_action_role(
+                client,
+                cookies=system_cookies,
+                user_id=co_lead,
+                action_id=ACTIVE_ACTION_ID,
+                role=ActionRole.CHARITY_ADMIN,
+                enabled=False,
+                revision=await member_revision(client, co_lead),
+                command_id=f"pilot012:system:co-lead-leaves:{co_lead}",
+            )
+            if left.get("enabled") is not False:
+                raise ContractFailure("a co-lead could not leave the action")
         klara_revision = await member_revision(client, KLARA_ID)
         last_lead = await change_action_role(
             client,
@@ -715,6 +735,18 @@ async def prove_role_administration(
             != "last_charity_admin_role_forbidden"
         ):
             raise ContractFailure("last charity admin did not return a clear conflict")
+        # Both last-lead checks are done: the co-leads return.
+        for co_lead in CO_LEAD_IDS:
+            await change_action_role(
+                client,
+                cookies=system_cookies,
+                user_id=co_lead,
+                action_id=ACTIVE_ACTION_ID,
+                role=ActionRole.CHARITY_ADMIN,
+                enabled=True,
+                revision=await member_revision(client, co_lead),
+                command_id=f"pilot012:system:co-lead-returns:{co_lead}",
+            )
 
         finn_revision = await member_revision(client, FINN_ID)
 
@@ -1056,7 +1088,7 @@ async def run(arguments: argparse.Namespace) -> None:
             first_items = system_payload.get("items")
             next_cursor = system_payload.get("nextCursor")
             if (
-                system_payload.get("total") != 8
+                system_payload.get("total") != 12
                 or system_payload.get("partial") is not False
                 or not isinstance(first_items, list)
                 or [item.get("displayName") for item in first_items]
@@ -1073,7 +1105,7 @@ async def run(arguments: argparse.Namespace) -> None:
             )
             if second_page.status_code != 200 or [
                 item.get("displayName") for item in second_page.json().get("items", [])
-            ] != ["Felix Fremd", "Finn Finanzen", "Gesa Gesperrt"]:
+            ] != ["Dana Datenschutz", "Felix Fremd", "Finn Finanzen"]:
                 raise ContractFailure("second cursor page is incorrect")
 
             suspended = await client.get(
@@ -1132,7 +1164,7 @@ async def run(arguments: argparse.Namespace) -> None:
             if (
                 klara_page.status_code != 200
                 or klara_payload.get("partial") is not True
-                or klara_payload.get("total") != 6
+                or klara_payload.get("total") != 8
                 or not isinstance(klara_items, list)
                 or {item.get("displayName") for item in klara_items}
                 != {
@@ -1141,7 +1173,9 @@ async def run(arguments: argparse.Namespace) -> None:
                     "Carla Club",
                     "Finn Finanzen",
                     "Gesa Gesperrt",
+                    "Kai Kombi",
                     "Klara Kern",
+                    "Mara Mehrfach",
                 }
                 or any(item.get("globalRoles") for item in klara_items)
                 or any(

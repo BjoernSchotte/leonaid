@@ -15,6 +15,10 @@ and the proven PoC state in
 Update `PERSONAS.md` in the same task when a persona, role, permission,
 navigation, core task or PoC boundary changes. A task is not complete in
 substance if its product or permission decision contradicts this document.
+Update the play sheets of the persona panel
+([`tools/persona_panel/personas.md`](tools/persona_panel/personas.md)) in the
+same task: they are invented, concrete users of these personas that virtual
+user tests (`/persona-panel`) play in the running app.
 
 Four guardrails apply:
 
@@ -134,8 +138,10 @@ traceable exports for further accounting processes.
 - a charity admin holds the same finance actions only in actions they manage.
 
 The golden-data user **Finn Finanzen** is `finance_reader` on purpose and
-proves the read-only case. The PoC has no permanently maintained golden login
-for `finance_manager` yet; the role exists technically.
+proves the read-only case. **Frieda Freigabe** is `finance_manager` only;
+**Mara Mehrfach** is `finance_manager` and, in Krapfentaxi 2026, charity admin
+and acquirer at the same time. **Kai Kombi** is charity admin and acquirer of
+that action.
 
 **Interface:** ERP-light area of the back-office web app.
 
@@ -155,6 +161,7 @@ records them as the actor. Like every active account they also open
 **Wissen** and the other modules shared by all members. No users, global
 roles, system or legal settings.
 Only the system admin grants the role; it combines with any other role.
+The golden-data user **Dana Datenschutz** holds only this role.
 
 ### System admin
 

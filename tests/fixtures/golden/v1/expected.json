@@ -2,10 +2,10 @@
   "datasetVersion": "1.0.0",
   "schemaVersion": 1,
   "counts": {
-    "users": 8,
+    "users": 12,
     "featureFlags": 2,
     "actions": 3,
-    "actionMemberships": 8,
+    "actionMemberships": 12,
     "beneficiaries": 4,
     "companies": 4,
     "persons": 6,
@@ -21,12 +21,14 @@
   },
   "roleCounts": {
     "SYSTEM_ADMIN": 1,
-    "CHARITY_ADMIN": 2,
+    "CHARITY_ADMIN": 3,
     "ACQUIRER": 4,
-    "FINANCE": 1
+    "FINANCE": 1,
+    "PRIVACY_OFFICER": 1,
+    "FINANCE_MANAGER": 2
   },
   "statusCounts": {
-    "ACTIVE": 7,
+    "ACTIVE": 11,
     "LOCKED": 1
   },
   "featureFlagStates": {
@@ -58,7 +60,15 @@
     "10000000-0000-4000-8000-000000000007": [
       "20000000-0000-4000-8000-000000000001"
     ],
-    "10000000-0000-4000-8000-000000000008": []
+    "10000000-0000-4000-8000-000000000008": [],
+    "10000000-0000-4000-8000-000000000009": [],
+    "10000000-0000-4000-8000-000000000010": [],
+    "10000000-0000-4000-8000-000000000011": [
+      "20000000-0000-4000-8000-000000000001"
+    ],
+    "10000000-0000-4000-8000-000000000012": [
+      "20000000-0000-4000-8000-000000000001"
+    ]
   },
   "assignmentCountsByAcquirer": {
     "10000000-0000-4000-8000-000000000004": 2,

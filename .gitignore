@@ -33,3 +33,14 @@ apps/docs/src/generated/
 
 # Private operator restore receipts belong with the target environment.
 *.restore-state.json
+
+# Claude Code: worktrees and local state stay private; the persona panel's
+# agent, workflow and skill (tools/persona_panel) are shared.
+!.claude/
+.claude/*
+!.claude/agents/
+!.claude/workflows/
+!.claude/skills/
+
+# playwright-cli snapshots and screenshots
+.playwright-cli/

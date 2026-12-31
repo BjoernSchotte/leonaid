@@ -157,10 +157,10 @@ test("system admin searches, filters and opens the full member list", async ({
       page.getByRole("heading", { level: 1, name: "Mitglieder" }),
     ).toBeVisible();
     await expect(page.locator(".listview .page-count")).toHaveText(
-      "8 Mitglieder",
+      "12 Mitglieder",
     );
     // The list loads every member; there are no pages any more.
-    await expect(memberRows(page)).toHaveCount(8);
+    await expect(memberRows(page)).toHaveCount(12);
     await expect(page.getByTestId("member-scope-note")).toHaveCount(0);
 
     const views = page.getByRole("navigation", {
@@ -171,10 +171,10 @@ test("system admin searches, filters and opens the full member list", async ({
     await expect(memberRows(page)).toHaveCount(1);
     await expect(memberRow(page, "Gesa Gesperrt")).toBeVisible();
     await expect(page.locator(".listview .page-count")).toHaveText(
-      "1 von 8 angezeigt",
+      "1 von 12 angezeigt",
     );
     await views.getByRole("button", { name: "Alle", exact: true }).click();
-    await expect(memberRows(page)).toHaveCount(8);
+    await expect(memberRows(page)).toHaveCount(12);
 
     await searchMembers(page, "Klara");
     await expect(memberRows(page)).toHaveCount(1);

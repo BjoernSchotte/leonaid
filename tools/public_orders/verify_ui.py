@@ -15,6 +15,14 @@ import httpx
 
 ACTION_ID = UUID("20000000-0000-4000-8000-000000000001")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
+# Every charity admin of the action: Klara and the multi-role members Mara and Kai.
+CHARITY_ADMIN_IDS = frozenset(
+    {
+        KLARA_ID,
+        UUID("10000000-0000-4000-8000-000000000011"),
+        UUID("10000000-0000-4000-8000-000000000012"),
+    }
+)
 
 
 class VerificationFailure(RuntimeError):
@@ -69,16 +77,16 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         # Reuse of an existing company: tools/public_orders/contract.py.
         raise VerificationFailure("The two public E2E personas are missing")
 
-    expected: dict[str, dict[str, str | int | UUID]] = {
+    expected: dict[str, dict[str, str | int | UUID | frozenset[UUID]]] = {
         "new-company": {
             "name": "POC072 Browseratelier GmbH",
             "quantity": 2,
-            "recipient": KLARA_ID,
+            "recipients": CHARITY_ADMIN_IDS,
         },
         "person-without-company": {
             "name": "Paula Privat",
             "quantity": 3,
-            "recipient": KLARA_ID,
+            "recipients": CHARITY_ADMIN_IDS,
         },
     }
     async with httpx.AsyncClient(
@@ -176,7 +184,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
                 """,
                 str(row["id"]),
             )
-            if {entry["user_id"] for entry in recipients} != {configured["recipient"]}:
+            if {entry["user_id"] for entry in recipients} != configured["recipients"]:
                 raise VerificationFailure(
                     f"UI order addresses the wrong activity recipients: {scenario}"
                 )

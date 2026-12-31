@@ -1002,14 +1002,22 @@ async def seed_identity(
         "DELETE FROM user_global_role WHERE user_id = ANY($1::uuid[])",
         golden_user_ids,
     )
+    # A user's primary role is global for these; action roles come from the
+    # memberships, so one person can hold a global role and action roles.
+    global_role = {
+        "SYSTEM_ADMIN": "system_admin",
+        "FINANCE_MANAGER": "finance_manager",
+        "PRIVACY_OFFICER": "privacy_officer",
+    }
     for user in dataset["users"]:
-        if user["role"] == "SYSTEM_ADMIN":
+        if user["role"] in global_role:
             await connection.execute(
                 """
                 INSERT INTO user_global_role (user_id, role)
-                VALUES ($1, 'system_admin')
+                VALUES ($1, $2)
                 """,
                 user["id"],
+                global_role[str(user["role"])],
             )
 
     await connection.execute(

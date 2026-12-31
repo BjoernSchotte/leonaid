@@ -7,7 +7,7 @@ import asyncio
 import json
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Set as AbstractSet, Mapping
 from typing import Any
 from uuid import UUID, uuid5
 
@@ -23,6 +23,14 @@ MUSTERWERK_ID = UUID("40000000-0000-4000-8000-000000000001")
 MARA_ID = UUID("50000000-0000-4000-8000-000000000001")
 ANNA_ID = UUID("10000000-0000-4000-8000-000000000004")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
+# Every charity admin of the action: Klara and the multi-role members Mara and Kai.
+CHARITY_ADMIN_IDS = frozenset(
+    {
+        KLARA_ID,
+        UUID("10000000-0000-4000-8000-000000000011"),
+        UUID("10000000-0000-4000-8000-000000000012"),
+    }
+)
 COMMAND_NAMESPACE = UUID("5657756c-cd86-4800-8a47-153261f525ab")
 TWIN_COMPANIES = (
     (UUID("40000000-0000-4000-8000-00000000f072"), "POC072 Zwilling-Werk GmbH"),
@@ -250,7 +258,7 @@ async def assert_activity(
     connection: asyncpg.Connection[Any],
     *,
     commitment_id: UUID,
-    expected_recipient_ids: set[UUID],
+    expected_recipient_ids: AbstractSet[UUID],
 ) -> None:
     row = await connection.fetchrow(
         """
@@ -576,7 +584,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         await assert_activity(
             connection,
             commitment_id=company_row["id"],
-            expected_recipient_ids={KLARA_ID},
+            expected_recipient_ids=CHARITY_ADMIN_IDS,
         )
 
         person_body = order_body(
@@ -611,7 +619,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         await assert_activity(
             connection,
             commitment_id=person_row["id"],
-            expected_recipient_ids={KLARA_ID},
+            expected_recipient_ids=CHARITY_ADMIN_IDS,
         )
 
         ambiguous = await submit(

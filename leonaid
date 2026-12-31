@@ -330,6 +330,17 @@ Commands:
 EOF
 }
 
+# In a git worktree .git is a file pointing into the main repository's git
+# directory, outside the checkout a container mounts. Print the read-only
+# mount that makes git work there; nothing for a plain clone.
+git_common_dir_mount() {
+  common=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || return 0
+  case "$common" in
+    "$root"/*) ;;
+    /*) printf '%s' "-v $common:$common:ro" ;;
+  esac
+}
+
 require_docker() {
   if ! command -v docker >/dev/null 2>&1; then
     echo "leonaid: ERROR: Docker is missing. Install or start OrbStack or Docker Desktop." >&2
@@ -6194,6 +6205,7 @@ case "$command" in
     ;;
   test-pilot-readiness)
     require_docker
+    git_mount_arguments=$(git_common_dir_mount)
     artifact_arguments=
     if [ -n "${LEONAID_CI_ARTIFACT_DIR:-}" ]; then
       case "$LEONAID_CI_ARTIFACT_DIR" in
@@ -6216,7 +6228,9 @@ case "$command" in
       --user "$host_user" \
       -e HOME=/tmp \
       -e PYTHONPATH=/workspace \
+      -e GIT_OPTIONAL_LOCKS=0 \
       -v "$root:/workspace" \
+      $git_mount_arguments \
       -w /workspace \
       "$PLAYWRIGHT_IMAGE" \
       python3 tools/pilot_readiness/test.py \
@@ -6226,11 +6240,15 @@ case "$command" in
     require_docker
     shift
     status=0
+    git_mount_arguments=$(git_common_dir_mount)
+    # shellcheck disable=SC2086
     docker run --rm \
       --user "$host_user" \
       -e HOME=/tmp \
       -e PYTHONPATH=/workspace \
+      -e GIT_OPTIONAL_LOCKS=0 \
       -v "$root:/workspace" \
+      $git_mount_arguments \
       -w /workspace \
       "$PLAYWRIGHT_IMAGE" \
       python3 tools/pilot_readiness/check.py /workspace "$@" || status=$?
