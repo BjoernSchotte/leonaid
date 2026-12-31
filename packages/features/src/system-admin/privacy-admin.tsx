@@ -43,6 +43,8 @@ export interface PrivacyAdminPageProps {
 
 const purposeLabels = {
   acquisition: "Akquise",
+  club_newsletter: "Newsletter des Clubs",
+  inbox_case_handling: "Anfrage über das Kontaktformular",
   marketing: "Marketing",
   public_order_fulfilment: "Öffentliche Bestellung",
 } as const;
@@ -62,6 +64,19 @@ const channelLabels = {
   phone: "Telefon",
   postal: "Post",
 } as const;
+
+/** The legal basis of one record, or plainly that none is on file. */
+function legalBasis(consent: PrivacyConsentResponse): string {
+  if (consent.evidenceKind === "explicit_consent")
+    return "Einwilligung der Person";
+  if (consent.legalBasis)
+    return consent.legalConfigurationVersion
+      ? `${consent.legalBasis} (Rechtliche Angaben, Version ${consent.legalConfigurationVersion})`
+      : consent.legalBasis;
+  return consent.legalBasisStatus === "legal_review_pending"
+    ? "noch nicht geprüft"
+    : "keine hinterlegt";
+}
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
@@ -250,7 +265,7 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
 
       {report === null ? (
         <EmptyState
-          description="Geben Sie die exakte E-Mail-Adresse ein. Sie sehen dann Einwilligungen, Kontaktsperren und gespeicherte Bestellungen dieser Person."
+          description="Geben Sie die exakte E-Mail-Adresse ein. Sie sehen dann Nachweise mit ihrer Rechtsgrundlage, Kontaktsperren und gespeicherte Bestellungen dieser Person."
           icon={FileSearch}
           title="Nach einer Person suchen"
         />
@@ -344,9 +359,38 @@ export function PrivacyTab({ client }: PrivacyAdminPageProps) {
                           ? ` · gesperrt ${formatDateTime(consent.revokedAt)}`
                           : ""}
                       </span>
+                      <span
+                        className="svc-detail small muted"
+                        data-testid="privacy-legal-basis"
+                      >
+                        Rechtsgrundlage: {legalBasis(consent)}
+                      </span>
                     </li>
                   );
                 })}
+                {report.orderDeliveries
+                  .filter((order) => order.photoConsentAt)
+                  .map((order) => (
+                    <li
+                      className="svc-row"
+                      key={`photos-${order.commitmentId}`}
+                    >
+                      <Icon icon={Info} size={16} />
+                      <span className="svc-name">
+                        Einwilligung · Fotos bei der Lieferung
+                      </span>
+                      <span className="svc-detail small muted">
+                        Textversion{" "}
+                        <span className="mono">
+                          {order.photoConsentTextVersion}
+                        </span>{" "}
+                        · erfasst {formatDateTime(order.photoConsentAt!)}
+                      </span>
+                      <span className="svc-detail small muted">
+                        Rechtsgrundlage: Einwilligung der Person
+                      </span>
+                    </li>
+                  ))}
               </ul>
               <div className="panel-pad stack">
                 {report.consents.some((item) => item.revokedAt === null) ? (

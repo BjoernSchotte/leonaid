@@ -38,6 +38,26 @@ from leonaid.domain.delivery_geo import GeoPoint
 ERASED_RECIPIENT_NAME = "Anonymisiert"
 
 
+# A consent with the legal basis its text version stood for: the newest version
+# of the legal configuration that was approved by then and used that text.
+_CONSENT_SELECT = """
+    SELECT consent.*, basis.version AS basis_version, basis.legal_basis
+    FROM consent_record AS consent
+    LEFT JOIN LATERAL (
+        SELECT version.version, version.public_order_legal_basis AS legal_basis
+        FROM legal_configuration_version AS version
+        JOIN legal_configuration_approval AS approval
+          ON approval.version_id = version.id
+        WHERE version.consent_text_version = consent.text_version
+          AND approval.approved_at <= consent.granted_at
+        ORDER BY version.version DESC
+        LIMIT 1
+    ) AS basis
+      ON consent.purpose = 'public_order_fulfilment'
+     AND consent.legal_basis_status = 'confirmed'
+"""
+
+
 def _consent(row: asyncpg.Record) -> ConsentRecord:
     return ConsentRecord(
         id=row["id"],
@@ -54,6 +74,8 @@ def _consent(row: asyncpg.Record) -> ConsentRecord:
         legal_basis_status=LegalBasisStatus(str(row["legal_basis_status"])),
         granted_at=row["granted_at"],
         revoked_at=row["revoked_at"],
+        legal_basis=row["legal_basis"],
+        legal_configuration_version=row["basis_version"],
     )
 
 
@@ -120,11 +142,10 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
     ) -> PrivacySubjectReport:
         retention = await AsyncpgPrivacyRepository._active_retention(connection)
         consents = await connection.fetch(
-            """
-            SELECT *
-            FROM consent_record
-            WHERE normalized_recipient = $1
-            ORDER BY granted_at, id
+            f"""
+            {_CONSENT_SELECT}
+            WHERE consent.normalized_recipient = $1
+            ORDER BY consent.granted_at, consent.id
             """,
             normalized_email,
         )
@@ -144,6 +165,7 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                 COALESCE(public_reference, id::text) AS label,
                 twenty_company_id, twenty_person_id,
                 delivery_window_id, delivery_window_snapshot, delivery_contact_snapshot,
+                photo_consent_at, photo_consent_text_version,
                 geo.lat AS geo_lat, geo.lon AS geo_lon
             FROM commitment
             LEFT JOIN LATERAL (
@@ -249,6 +271,8 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                         if row["geo_lat"] is not None
                         else None
                     ),
+                    photo_consent_at=row["photo_consent_at"],
+                    photo_consent_text_version=row["photo_consent_text_version"],
                 )
                 for row in commitments
             ),
@@ -394,7 +418,7 @@ class AsyncpgPrivacyRepository(PrivacyRepository):
                     occurred_at,
                 )
                 updated = await connection.fetchrow(
-                    "SELECT * FROM consent_record WHERE id = $1",
+                    f"{_CONSENT_SELECT} WHERE consent.id = $1",
                     consent_id,
                 )
                 assert updated is not None

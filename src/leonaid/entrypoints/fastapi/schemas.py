@@ -388,11 +388,20 @@ class PrivacySubjectRequest(TransportModel):
     email: str = Field(min_length=3, max_length=320)
 
 
+PrivacyPurposeValue = Literal[
+    "public_order_fulfilment",
+    "acquisition",
+    "marketing",
+    "club_newsletter",
+    "inbox_case_handling",
+]
+
+
 class PrivacyConsentResponse(TransportModel):
     id: UUID
     action_id: UUID | None
     commitment_id: UUID | None
-    purpose: Literal["public_order_fulfilment", "acquisition", "marketing"]
+    purpose: PrivacyPurposeValue
     channel: Literal["email", "phone", "postal"]
     text_version: str
     source: str
@@ -400,12 +409,22 @@ class PrivacyConsentResponse(TransportModel):
     legal_basis_status: Literal["legal_review_pending", "confirmed"]
     granted_at: datetime
     revoked_at: datetime | None
+    legal_basis: str | None = Field(
+        default=None,
+        description=(
+            "The approved legal basis the acknowledged notice named; null: none "
+            "on file. An explicit consent is its own basis."
+        ),
+    )
+    legal_configuration_version: int | None = Field(
+        default=None, description="The legal configuration version it comes from."
+    )
 
 
 class PrivacySuppressionResponse(TransportModel):
     id: UUID
     channel: Literal["email", "phone", "postal"]
-    purpose: Literal["public_order_fulfilment", "acquisition", "marketing"]
+    purpose: PrivacyPurposeValue
     reason: str
     suppressed_at: datetime
 
@@ -449,6 +468,10 @@ class PrivacyOrderDeliveryResponse(TransportModel):
     delivery_contact: DeliveryContactRequest | None
     # Geocoded or pinned coordinates of the delivery address.
     coordinates: GeoPointResponse | None
+    photo_consent_at: datetime | None = Field(
+        default=None, description="Consent to photos at the delivery; null: none."
+    )
+    photo_consent_text_version: str | None = None
 
 
 class PrivacySubjectReportResponse(TransportModel):

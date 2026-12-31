@@ -1064,6 +1064,8 @@ def privacy_consent_response(item: ConsentRecord) -> PrivacyConsentResponse:
         legal_basis_status=item.legal_basis_status.value,
         granted_at=item.granted_at,
         revoked_at=item.revoked_at,
+        legal_basis=item.legal_basis,
+        legal_configuration_version=item.legal_configuration_version,
     )
 
 

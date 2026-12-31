@@ -269,6 +269,35 @@ async def seed_inbox_cases(connection: asyncpg.Connection[Any]) -> None:
         )
 
 
+async def seed_consents(connection: asyncpg.Connection[Any]) -> None:
+    """What the order form and the inbox write besides the golden record."""
+
+    await connection.execute(
+        """
+        INSERT INTO consent_record (
+            id, action_id, twenty_company_id, normalized_recipient, purpose,
+            channel, text_version, source, evidence_kind, legal_basis_status,
+            granted_at
+        )
+        SELECT gen_random_uuid(), $1, $2, $3, entry.purpose, 'email',
+               COALESCE(entry.text_version, version.consent_text_version),
+               'public_order_form', entry.kind, 'confirmed', now()
+        FROM legal_configuration_version AS version
+        CROSS JOIN (
+            VALUES
+                ('public_order_fulfilment', NULL, 'notice_acknowledgement'),
+                ('club_newsletter', 'newsletter-1', 'explicit_consent'),
+                ('inbox_case_handling', 'inbox-1', 'explicit_consent')
+        ) AS entry (purpose, text_version, kind)
+        WHERE version.id = $4
+        """,
+        ACTION_ID,
+        COMPANY_ID,
+        EMAIL,
+        LEGAL_CONFIGURATION_ID,
+    )
+
+
 async def sponsor_search_hits(token: str, query: str) -> list[dict[str, Any]]:
     async with httpx.AsyncClient(
         base_url=require_env("API_BASE_URL").rstrip("/"),
@@ -311,6 +340,7 @@ async def prepare(
     await seed_privacy_officer(connection)
     tokens = await seed_sessions(connection)
     await seed_inbox_cases(connection)
+    await seed_consents(connection)
     # Before the erasure the search finds the subject's company by its name.
     if not await sponsor_search_hits(tokens["klara"], "Musterwerk"):
         raise ContractFailure("The search does not find the subject's sponsor")
@@ -380,6 +410,22 @@ async def prepare(
         )
         lookup.raise_for_status()
         payload = lookup.json()
+        bases = {
+            item["purpose"]: (item["legalBasis"], item["legalConfigurationVersion"])
+            for item in payload["consents"]
+            if item["legalBasisStatus"] == "confirmed"
+        }
+        legal_basis = await connection.fetchval(
+            "SELECT public_order_legal_basis FROM legal_configuration_version "
+            "WHERE id = $1",
+            LEGAL_CONFIGURATION_ID,
+        )
+        if bases != {
+            "public_order_fulfilment": (legal_basis, 1),
+            "club_newsletter": (None, None),
+            "inbox_case_handling": (None, None),
+        }:
+            raise ContractFailure(f"Legal basis per record is wrong: {bases}")
         if (
             payload.get("found") is not True
             or payload.get("subjectEmail") != EMAIL

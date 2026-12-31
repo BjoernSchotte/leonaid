@@ -14909,6 +14909,18 @@
             "title": "Id",
             "type": "string"
           },
+          "legalBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The approved legal basis the acknowledged notice named; null: none on file. An explicit consent is its own basis.",
+            "title": "Legalbasis"
+          },
           "legalBasisStatus": {
             "enum": [
               "legal_review_pending",
@@ -14917,11 +14929,25 @@
             "title": "Legalbasisstatus",
             "type": "string"
           },
+          "legalConfigurationVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legal configuration version it comes from.",
+            "title": "Legalconfigurationversion"
+          },
           "purpose": {
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
@@ -15134,6 +15160,30 @@
               }
             ],
             "title": "Deliverywindowsnapshot"
+          },
+          "photoConsentAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consent to photos at the delivery; null: none.",
+            "title": "Photoconsentat"
+          },
+          "photoConsentTextVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoconsenttextversion"
           }
         },
         "required": [
@@ -15363,7 +15413,9 @@
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
