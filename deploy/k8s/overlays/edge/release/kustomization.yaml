@@ -19,5 +19,5 @@ images:
 configMapGenerator:
   - name: leonaid-release
     literals:
-      - LEONAID_SERVICE_VERSION=edge-7233f01
-      - LEONAID_RELEASE_COMMIT=7233f012964a365f8e5127747b3d188de5810a7c
+      - LEONAID_SERVICE_VERSION=edge-deaf276
+      - LEONAID_RELEASE_COMMIT=deaf2763567ee7704a2fbbda983e18d15c36c572
