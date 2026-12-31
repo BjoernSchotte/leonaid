@@ -17,6 +17,7 @@ import {
   type MemberDirectoryActionResponse,
   type MemberDirectoryMemberResponse,
   type MemberDirectoryResponse,
+  type MemberHistoryResponse,
 } from "@leonaid/api-client";
 import {
   MemberAdministrationPage,
@@ -198,6 +199,11 @@ function fakeClient({
       if (!found) throw new Error("unknown member");
       return found;
     }),
+    getMemberHistory: vi.fn(
+      async (_userId: string): Promise<MemberHistoryResponse> => ({
+        items: [],
+      }),
+    ),
     changeMemberActionRole: vi.fn(),
     changeMemberGlobalRole: vi.fn(),
     changeMemberStatus: vi.fn(),
@@ -544,7 +550,12 @@ describe("member pane", () => {
     const roleOptions = [
       ...pane.getByTestId("member-role-add-role").querySelectorAll("option"),
     ].map((option) => option.value);
-    expect(roleOptions).toEqual(["charity_admin", "finance_reader", "driver"]);
+    expect(roleOptions).toEqual([
+      "",
+      "charity_admin",
+      "finance_reader",
+      "driver",
+    ]);
   });
 
   it("sends a role change that needs a fresh sign-in to /fresh-login and back to the pane", async () => {
@@ -687,14 +698,19 @@ describe("member pane", () => {
         "Anna Akquise verliert sofort den Zugriff. Die aktive Sitzung wird unwiderruflich beendet.",
       ),
     ).toBeTruthy();
-    fireEvent.click(
-      confirmDialog().getByRole("button", { name: "Zugang sperren" }),
-    );
+    const confirm = confirmDialog().getByRole("button", {
+      name: "Zugang sperren",
+    }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(confirmDialog().getByLabelText(/^Grund/), {
+      target: { value: "device_lost" },
+    });
+    fireEvent.click(confirm);
     expect(await screen.findByText("Anna Akquise ist gesperrt.")).toBeTruthy();
     expect(screen.getByText("1 Sitzung wurde sofort beendet.")).toBeTruthy();
     expect(client.changeMemberStatus).toHaveBeenCalledWith(
       annaId,
-      { expectedRevision: 3, status: "suspended" },
+      { expectedRevision: 3, reason: "device_lost", status: "suspended" },
       {
         headers: {
           "Idempotency-Key": expect.stringMatching(/^pilot011:member-status:/),
@@ -932,7 +948,15 @@ describe("several roles on one account", () => {
         ...(pane.getByTestId("member-global-role-add") as HTMLSelectElement)
           .options,
       ].map((option) => option.value),
-    ).toEqual(["system_admin", "finance_reader"]);
+    ).toEqual(["", "system_admin", "finance_reader"]);
+    // None is preselected: that reads like a role the account has.
+    expect(
+      (pane.getByTestId("member-global-role-add") as HTMLSelectElement).value,
+    ).toBe("");
+    expect(
+      (pane.getByTestId("member-global-role-add-submit") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
 
     client.changeMemberGlobalRole.mockResolvedValue({
       actionId: null,
@@ -1000,6 +1024,78 @@ describe("several roles on one account", () => {
         expect.anything(),
       ),
     );
+    // The next role is chosen anew.
+    await waitFor(() =>
+      expect(
+        (pane.getByTestId("member-global-role-add") as HTMLSelectElement).value,
+      ).toBe(""),
+    );
+  });
+
+  it("shows since when and why an account is suspended, and its history", async () => {
+    const client = fakeClient();
+    const entry = {
+      actionName: null,
+      actorDisplayName: "Sina System",
+      newStatus: null,
+      previousStatus: null,
+      reason: null,
+      roleLabel: null,
+      via: null,
+    };
+    client.getMemberHistory.mockResolvedValue({
+      items: [
+        {
+          ...entry,
+          eventType: "identity.account.status_changed",
+          id: "h-1",
+          newStatus: "suspended",
+          occurredAt: "2026-12-30T10:00:00Z",
+          previousStatus: "active",
+          reason: "left_club",
+        },
+        {
+          ...entry,
+          actionName: "Krapfentaxi 2026",
+          eventType: "identity.action_membership.granted",
+          id: "h-2",
+          occurredAt: "2026-11-01T10:00:00Z",
+          roleLabel: "Ausfahrer",
+          via: "invitation",
+        },
+        {
+          ...entry,
+          actorDisplayName: null,
+          eventType: "identity.account.created",
+          id: "h-3",
+          occurredAt: "2026-10-01T10:00:00Z",
+        },
+      ],
+    });
+    await renderPage({ client });
+    const pane = await openMember("Gesa Gesperrt");
+    const history = await pane.findByTestId("member-history");
+    expect(pane.getByTestId("member-detail-status").textContent).toMatch(
+      /Gesperrt.*seit 30\.12\.2026.*Nicht mehr im Club/,
+    );
+    const entries = [...history.querySelectorAll("li")].map(
+      (item) => item.textContent,
+    );
+    expect(entries[0]).toMatch(/Zugang gesperrt · Nicht mehr im Club.*Sina/);
+    expect(entries[1]).toContain(
+      "Rolle erhalten: Ausfahrer in Krapfentaxi 2026 · per Einladung",
+    );
+    expect(entries[2]).toMatch(/Zugang angelegt.*Auf dem Server/);
+  });
+
+  it("asks for no history without the system admin role", async () => {
+    const client = await renderPage({
+      client: fakeClient({ partial: true }),
+      systemAdmin: false,
+    });
+    const pane = await openMember("Anna Akquise");
+    expect(pane.queryByText("Änderungsverlauf")).toBeNull();
+    expect(client.getMemberHistory).not.toHaveBeenCalled();
   });
 
   it("filters by the club-wide privacy role", () => {
