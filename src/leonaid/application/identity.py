@@ -127,6 +127,15 @@ class DonationActionView:
 
 
 @dataclass(frozen=True, slots=True)
+class InvoiceActionView:
+    """An action whose invoices the member reads: every action for a system
+    admin or a global finance role."""
+
+    action_id: UUID
+    action_name: str
+
+
+@dataclass(frozen=True, slots=True)
 class ManagedActionView:
     """An action the member manages: every action for a system admin."""
 
@@ -152,6 +161,8 @@ class CurrentIdentity:
     # The actions the admin pages manage (orders, acquisition, delivery):
     # every non-archived action for a system admin, else charity-admin ones.
     managed_actions: tuple[ManagedActionView, ...] = ()
+    # The actions of the "Rechnungen" page: same rule as may_read_invoices.
+    invoice_actions: tuple[InvoiceActionView, ...] = ()
     # Where this member starts after login or on `/` of the admin host.
     landing_path: str = PWA_BASE
     preferred_surface: PreferredSurface | None = None
@@ -601,6 +612,10 @@ class IdentityQueryService:
             [IdentityPrincipal], Awaitable[tuple[tuple[UUID, str], ...]]
         ]
         | None = None,
+        invoice_actions: Callable[
+            [IdentityPrincipal], Awaitable[tuple[tuple[UUID, str], ...]]
+        ]
+        | None = None,
         cms_enabled: bool = False,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
@@ -612,6 +627,7 @@ class IdentityQueryService:
         self._delivery_navigation = delivery_navigation
         self._donation_actions = donation_actions
         self._managed_actions = managed_actions
+        self._invoice_actions = invoice_actions
         self._fresh_login_window = fresh_login_window
         self._clock = clock or (lambda: datetime.now(timezone.utc))
 
@@ -708,6 +724,14 @@ class IdentityQueryService:
                 else ()
             )
         )
+        invoice_actions = tuple(
+            InvoiceActionView(action_id=action_id, action_name=action_name)
+            for action_id, action_name in (
+                await self._invoice_actions(principal)
+                if self._invoice_actions is not None
+                else ()
+            )
+        )
         navigation = navigation_for(
             principal,
             self._module_navigation(principal)
@@ -731,6 +755,7 @@ class IdentityQueryService:
             navigation=navigation,
             donation_actions=donation_actions,
             managed_actions=managed_actions,
+            invoice_actions=invoice_actions,
             session_expires_at=identity.session.expires_at,
             session_last_seen_at=identity.session.last_seen_at,
             fresh_login_at=identity.session.fresh_login_at,

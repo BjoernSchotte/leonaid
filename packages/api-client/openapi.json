@@ -6035,6 +6035,13 @@
           "installation": {
             "$ref": "#/components/schemas/InstallationResponse"
           },
+          "invoiceActions": {
+            "items": {
+              "$ref": "#/components/schemas/IdentityInvoiceActionResponse"
+            },
+            "title": "Invoiceactions",
+            "type": "array"
+          },
           "landingPath": {
             "examples": [
               "/app/",
@@ -9697,6 +9704,26 @@
           "actionName"
         ],
         "title": "IdentityDonationActionResponse",
+        "type": "object"
+      },
+      "IdentityInvoiceActionResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actionId": {
+            "format": "uuid",
+            "title": "Actionid",
+            "type": "string"
+          },
+          "actionName": {
+            "title": "Actionname",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actionId",
+          "actionName"
+        ],
+        "title": "IdentityInvoiceActionResponse",
         "type": "object"
       },
       "IdentityManagedActionResponse": {

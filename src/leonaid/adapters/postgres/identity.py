@@ -351,6 +351,30 @@ def role_assignment_receipt(change: RoleAssignmentChange) -> dict[str, Any]:
     }
 
 
+def _finance_scope(principal: IdentityPrincipal) -> tuple[bool, list[UUID] | None]:
+    """Whose finances the principal reads, as ``(any, action_ids)``.
+
+    ``action_ids`` is ``None`` for every action (system admin, global finance
+    roles) and else the charity-admin and finance-reader memberships; ``any``
+    is false when there is nothing to read. The rule of
+    ``may_read_invoices``.
+    """
+    if not principal.account.can_authenticate:
+        return False, []
+    if (
+        principal.is_system_admin
+        or GlobalRole.FINANCE_READER in principal.global_roles
+        or GlobalRole.FINANCE_MANAGER in principal.global_roles
+    ):
+        return True, None
+    own = [
+        membership.action_id
+        for membership in principal.action_memberships
+        if membership.role in (ActionRole.CHARITY_ADMIN, ActionRole.FINANCE_READER)
+    ]
+    return bool(own), own
+
+
 class AsyncpgIdentityRepository:
     def __init__(self, pool: asyncpg.Pool[Any]) -> None:
         self._pool = pool
@@ -427,6 +451,34 @@ class AsyncpgIdentityRepository:
             )
         return tuple((row["id"], str(row["name"])) for row in rows)
 
+    async def invoice_actions(
+        self, principal: IdentityPrincipal
+    ) -> tuple[tuple[UUID, str], ...]:
+        """The actions whose invoices the principal reads, newest first: id
+        and name.
+
+        Same rule as ``may_read_invoices``: system admins and the global
+        finance roles read every action, charity admins and finance readers
+        their own. Fills the action picker of "Rechnungen", so a global
+        finance role without any action membership still reaches the
+        invoices it may read and book. Archived actions stay in: their
+        invoices remain readable and payable.
+        """
+        readable, scope = _finance_scope(principal)
+        if not readable:
+            return ()
+        async with self._pool.acquire() as connection:
+            rows = await connection.fetch(
+                """
+                SELECT action.id, action.name
+                FROM charity_action AS action
+                WHERE ($1::uuid[] IS NULL OR action.id = ANY($1::uuid[]))
+                ORDER BY action.starts_on DESC, action.name, action.id
+                """,
+                scope,
+            )
+        return tuple((row["id"], str(row["name"])) for row in rows)
+
     async def donation_actions(
         self, principal: IdentityPrincipal
     ) -> tuple[tuple[UUID, str], ...]:
@@ -438,19 +490,8 @@ class AsyncpgIdentityRepository:
         global finance roles see every action, charity admins and finance
         readers their own. Archived actions are left out.
         """
-        if not principal.account.can_authenticate:
-            return ()
-        everything = (
-            principal.is_system_admin
-            or GlobalRole.FINANCE_READER in principal.global_roles
-            or GlobalRole.FINANCE_MANAGER in principal.global_roles
-        )
-        own = [
-            membership.action_id
-            for membership in principal.action_memberships
-            if membership.role in (ActionRole.CHARITY_ADMIN, ActionRole.FINANCE_READER)
-        ]
-        if not everything and not own:
+        readable, scope = _finance_scope(principal)
+        if not readable:
             return ()
         async with self._pool.acquire() as connection:
             rows = await connection.fetch(
@@ -465,7 +506,7 @@ class AsyncpgIdentityRepository:
                        OR capability.action_id = ANY($1::uuid[]))
                 ORDER BY action.starts_on DESC, action.name, action.id
                 """,
-                None if everything else own,
+                scope,
             )
         return tuple((row["id"], str(row["name"])) for row in rows)
 

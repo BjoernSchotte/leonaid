@@ -1125,6 +1125,36 @@ class Proof:
                 assert mine >= own | {str(self.data.planned)}, (name, managed)
             else:
                 assert managed == set(), (name, managed)
+            # The picker of "Rechnungen" (may_read_invoices): every action
+            # for a system admin and a global finance role, with or without
+            # a membership; else the charity-admin and finance-reader ones.
+            readable = {item["actionId"] for item in identity.json()["invoiceActions"]}
+            test_actions = {
+                str(action)
+                for action in (
+                    self.data.alpha,
+                    self.data.beta,
+                    self.data.gamma,
+                    self.data.planned,
+                )
+            }
+            if name in {"system", "finance_manager"}:
+                assert test_actions <= readable, (name, readable)
+            elif name == "charity":
+                assert readable >= own | {str(self.data.planned)}, (name, readable)
+            elif name == "finance":
+                assert readable & test_actions == {str(self.data.alpha)}, (
+                    name,
+                    readable,
+                )
+            elif name == "outsider":
+                # Finance reader of gamma only, which takes no donations.
+                assert readable & test_actions == {str(self.data.gamma)}, (
+                    name,
+                    readable,
+                )
+            else:
+                assert readable & test_actions == set(), (name, readable)
         # The dashboard figure carries its currency.
         dashboard = await self.charity.get(
             f"/api/v1/actions/{self.data.alpha}/dashboard"
