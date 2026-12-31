@@ -1323,7 +1323,7 @@ def dashboard_response(snapshot: DashboardSnapshot) -> DashboardResponse:
                 ),
                 DashboardMetricDefinitionResponse(
                     key="admin.invoiced",
-                    label="Fakturierter Betrag",
+                    label="In Rechnung gestellt",
                     description=(
                         "Summe ausgestellter, versendeter und bezahlter "
                         "Rechnungen; Stornos zählen nicht mit."

@@ -75,9 +75,13 @@ function plansFollowUp(outcome: Outcome) {
   return outcome !== "committed" && outcome !== "declined";
 }
 
-/** The prototype proposes a follow-up three days later. */
-function inThreeDays(now: Date = new Date()) {
-  return localIsoDate(new Date(now.getTime() + 3 * 86_400_000));
+/** The proposed follow-up: a week later, on a working day. */
+export function nextWeek(now: Date = new Date()) {
+  const day = new Date(`${localIsoDate(now)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  const weekend = { 0: 1, 6: 2 }[day.getUTCDay()] ?? 0;
+  day.setUTCDate(day.getUTCDate() + weekend);
+  return day.toISOString().slice(0, 10);
 }
 
 type Surface = "pwa" | "web";
@@ -162,7 +166,7 @@ export function ContactSheet({
   const [channel, setChannel] = useState<Channel>(
     allowed("phone") ? "phone" : "in_person",
   );
-  const [dueOn, setDueOn] = useState(inThreeDays);
+  const [dueOn, setDueOn] = useState(nextWeek);
   const [nextAction, setNextAction] = useState("Nachfassen");
   const [note, setNote] = useState("");
 

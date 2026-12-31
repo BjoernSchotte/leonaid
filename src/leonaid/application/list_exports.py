@@ -111,7 +111,7 @@ ORDER_STATUS_LABELS: Mapping[CommitmentStatus, str] = {
     CommitmentStatus.DRAFT: "Entwurf",
     CommitmentStatus.REVIEW_READY: "Prüfbereit",
     CommitmentStatus.CONFIRMED: "Bestätigt",
-    CommitmentStatus.INVOICED: "Fakturiert",
+    CommitmentStatus.INVOICED: "Rechnung gestellt",
     CommitmentStatus.CANCELLED: "Storniert",
 }
 # A review-ready order whose invoice cannot be released yet.

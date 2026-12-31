@@ -1073,7 +1073,7 @@ function NewSponsor({
           </div>
           {mode === "company" ? (
             <Field
-              hint="So, wie die Firma im Alltag heißt. LeonAid prüft damit das CRM auf Dubletten."
+              hint="So, wie die Firma im Alltag heißt. LeonAid prüft damit, ob es den Sponsor schon gibt."
               label="Firmenname"
             >
               <Input

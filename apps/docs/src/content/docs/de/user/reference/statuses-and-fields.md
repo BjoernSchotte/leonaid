@@ -4,10 +4,10 @@ description: Nachschlagewerk für Aktions-, Akquise-, Bestell-, Rechnungs- und L
 docId: DOC-P017
 audience: [user]
 diataxis: reference
-contentRevision: 9
-reviewedRevision: 9
-verifiedAgainst: c259ff675db12ce4e327682dcc67bc8bbb782f3f
-reviewer: Björn Schotte
+contentRevision: 10
+reviewedRevision: 10
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Charity-Aktion
@@ -33,7 +33,7 @@ CRM-Kontakt selbst.
 ## Bestellung
 
 `draft` (**Entwurf**), `review_ready` (**Prüfbereit**), `confirmed`
-(**Bestätigt**), `invoiced` (**Fakturiert**) und `cancelled` (**Storniert**).
+(**Bestätigt**), `invoiced` (**Rechnung gestellt**) und `cancelled` (**Storniert**).
 Quelle ist `acquisition`, `public_form` oder `admin`. Preise, Positionen,
 Rechnungs- und Lieferangaben werden serverseitig geprüft; ein gebuchtes
 Lieferfenster bleibt als Snapshot erhalten.

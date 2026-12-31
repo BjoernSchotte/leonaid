@@ -201,7 +201,7 @@ def test_order_row_uses_ui_labels_lines_and_the_delivery_address() -> None:
     assert table.headers == ORDER_HEADERS
     row = dict(zip(table.headers, table.rows[0], strict=True))
     assert row["Bestellnummer"] == order.public_reference
-    assert row["Status"] == "Fakturiert"
+    assert row["Status"] == "Rechnung gestellt"
     assert row["Herkunft"] == "Akquise"
     assert row["Eingang"] == datetime(2026, 10, 1, 10, 5)
     assert row["Besteller"] == "Bäckerei Sonnenseite KG"

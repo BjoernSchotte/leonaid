@@ -890,6 +890,18 @@ export function ListView<T>(props: ListViewProps<T>) {
 
   const setFilters = (filters: readonly ListFilter[]) => update({ filters });
 
+  // Without filters the list shows everything: the view that means just that
+  // becomes the active one, not a changed "Eingeladen".
+  const resetFilters = () => {
+    const everything = baseView.filters.length
+      ? allViews.find((view) => !view.custom && !view.filters.length)
+      : undefined;
+    update({
+      filters: [],
+      ...(everything ? { viewId: everything.id } : {}),
+    });
+  };
+
   const toggleFilterValue = (propId: string, value: string) => {
     const existing = state.filters.find((filter) => filter.prop === propId);
     if (!existing) {
@@ -1350,7 +1362,7 @@ export function ListView<T>(props: ListViewProps<T>) {
             <span aria-live="polite" className="page-count num">
               {count === total
                 ? `${total} ${total === 1 ? entityLabel.one : entityLabel.many}`
-                : `${count} von ${total}`}
+                : `${count} von ${total} angezeigt`}
             </span>
           </div>
           <div className="page-actions">
@@ -1435,7 +1447,7 @@ export function ListView<T>(props: ListViewProps<T>) {
           onRemoveFilter={(prop) =>
             setFilters(state.filters.filter((filter) => filter.prop !== prop))
           }
-          onResetFilters={() => setFilters([])}
+          onResetFilters={resetFilters}
           onSortChange={(sort) => update({ sort })}
           propertyById={propertyById}
           query={state.query}

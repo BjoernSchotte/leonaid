@@ -181,7 +181,7 @@ export const statusShape: Readonly<Record<string, StatusShape>> = {
   Eingegangen: "open",
   Bestätigt: "progress",
   Berechnet: "progress",
-  Fakturiert: "progress",
+  "Rechnung gestellt": "progress",
   Geliefert: "done",
   Storniert: "cancelled",
   // invoices

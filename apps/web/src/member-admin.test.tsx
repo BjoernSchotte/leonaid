@@ -364,7 +364,7 @@ describe("member list", () => {
         screen.getByRole("navigation", { name: "Gespeicherte Ansichten" }),
       ).getByRole("button", { name: "Gesperrt" }),
     );
-    await screen.findByText("1 von 4");
+    await screen.findByText("1 von 4 angezeigt");
     expect(window.location.search).toBe("?view=blocked");
   });
 

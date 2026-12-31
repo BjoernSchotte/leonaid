@@ -15,6 +15,7 @@ import {
 } from "@leonaid/api-client";
 import { HotkeyProvider, ToastProvider } from "@leonaid/ui";
 
+import { nextWeek } from "../../../packages/features/src/acquisition/contact-sheet";
 import { AcquisitionAdminPage } from "../../../packages/features/src/acquisition/acquisition-admin";
 
 beforeAll(() => {
@@ -240,5 +241,15 @@ describe("contacts in the administration's sponsor dialog", () => {
     const detail = await openDetail();
     await detail.findByText(/^Kontakt: Interessiert/);
     expect(detail.queryByTestId("acquisition-record-contact")).toBeNull();
+  });
+});
+
+describe("proposed follow-up", () => {
+  it.each([
+    ["Thursday", "2026-12-31", "2027-01-07"],
+    ["Saturday", "2027-01-02", "2027-01-11"],
+    ["Sunday", "2027-01-03", "2027-01-11"],
+  ])("from a %s falls on a working day next week", (_day, today, proposed) => {
+    expect(nextWeek(new Date(`${today}T10:00:00Z`))).toBe(proposed);
   });
 });

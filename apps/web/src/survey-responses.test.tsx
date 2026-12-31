@@ -518,7 +518,7 @@ describe("SurveyResponsesPage", () => {
     await renderPage(`${base}?responseSelection=${snapshotId}`);
     await screen.findByText("51 Antworten");
     fireEvent.click(screen.getByRole("button", { name: "Unvollständig" }));
-    expect(screen.getByText("1 von 51")).toBeTruthy();
+    expect(screen.getByText("1 von 51 angezeigt")).toBeTruthy();
     expect(row(51)).toBeTruthy();
   });
 

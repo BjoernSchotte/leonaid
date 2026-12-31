@@ -66,7 +66,7 @@ ORDER_STATUS_LABELS: dict[CommitmentStatus, str] = {
     CommitmentStatus.DRAFT: "Entwurf",
     CommitmentStatus.REVIEW_READY: "Prüfbereit",
     CommitmentStatus.CONFIRMED: "Bestätigt",
-    CommitmentStatus.INVOICED: "Fakturiert",
+    CommitmentStatus.INVOICED: "Rechnung gestellt",
     CommitmentStatus.CANCELLED: "Storniert",
 }
 

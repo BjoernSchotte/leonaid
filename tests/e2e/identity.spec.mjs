@@ -170,7 +170,9 @@ test("system admin searches, filters and opens the full member list", async ({
     await expect(page).toHaveURL(/\/admin\/members\?view=blocked$/);
     await expect(memberRows(page)).toHaveCount(1);
     await expect(memberRow(page, "Gesa Gesperrt")).toBeVisible();
-    await expect(page.locator(".listview .page-count")).toHaveText("1 von 8");
+    await expect(page.locator(".listview .page-count")).toHaveText(
+      "1 von 8 angezeigt",
+    );
     await views.getByRole("button", { name: "Alle", exact: true }).click();
     await expect(memberRows(page)).toHaveCount(8);
 
