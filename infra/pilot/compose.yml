@@ -20,7 +20,7 @@ x-twenty-mail-policy: &twenty-mail-policy
   - |
     if [ "$${MAIL_SMTP_MODE}" = tls ]; then EMAIL_DRIVER=SMTP; else EMAIL_DRIVER=logger; fi
     export EMAIL_DRIVER
-    exec /app/entrypoint.sh "$$@"
+    exec /bin/sh /opt/leonaid/twenty-start.sh "$$@"
   - twenty-mail-policy
 
 services:
@@ -182,7 +182,7 @@ services:
   # network that can carry the published port.
   twenty-server:
     entrypoint: *twenty-mail-policy
-    # Setting an entrypoint clears the image's CMD; this is the image's own.
+    # An entrypoint clears the command of the base file as well.
     command: ["node", "dist/main"]
     ports:
       - "127.0.0.1:${TWENTY_ADMIN_PORT:?TWENTY_ADMIN_PORT is missing}:3000"

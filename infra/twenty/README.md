@@ -21,6 +21,31 @@ The production Data API contract is documented separately in the
 [`Twenty CRM Gateway`](../../src/leonaid/adapters/twenty/README.md)
 and is checked for real by `./leonaid test-twenty-gateway`.
 
+## Start of the server
+
+`twenty-server` starts through [`start.sh`](./start.sh), mounted read-only
+into the unmodified image. Twenty's own entrypoint runs the upgrade, two cache
+flushes and the cron registration as separate Node programs before every
+start, over a minute even when there is nothing to do. `start.sh` runs them
+once per release:
+
+- After a start without errors it records the release in the Twenty database
+  (comment of the schema `core`) and, for the cron jobs, in the queue store
+  (key `leonaid:twenty-cron-registration`).
+- The next start of the same release skips the recorded steps and only drops
+  the metadata caches, as the entrypoint does.
+- A new release, a restored older database or an emptied queue store has no
+  matching record and gets the full start.
+
+To force a full start once, remove the record and restart the server:
+
+```sh
+docker compose ... exec twenty-postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "COMMENT ON SCHEMA core IS NULL"'
+```
+
+`tools/twenty/test.sh` proves both paths against the real services.
+
 ## One-time contact import
 
 Twenty 2.77.0 can import CSV, XLSX and XLS files through its interface, but

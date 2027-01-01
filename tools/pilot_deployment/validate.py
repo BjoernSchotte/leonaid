@@ -72,7 +72,7 @@ TWENTY_MAIL_POLICY_SCRIPT = (
     'if [ "${MAIL_SMTP_MODE}" = tls ]; then EMAIL_DRIVER=SMTP; '
     "else EMAIL_DRIVER=logger; fi\n"
     "export EMAIL_DRIVER\n"
-    'exec /app/entrypoint.sh "$@"\n'
+    'exec /bin/sh /opt/leonaid/twenty-start.sh "$@"\n'
 )
 # The CRM UI is admin-only: twenty-server publishes its port on the host's
 # loopback interface for an SSH tunnel and joins no network the proxy uses.

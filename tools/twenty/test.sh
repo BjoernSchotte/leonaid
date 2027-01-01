@@ -111,4 +111,64 @@ if ! grep -F "ABSICHTLICHER POC-030 DRIFT" "$proof/drift.log" >/dev/null; then
   exit 1
 fi
 
-echo "twenty-test: OK: idempotency, drift and least privilege proven for real"
+# infra/twenty/start.sh records the migrations in Twenty's database and the
+# cron registration in the queue store. The shared stack switches both off;
+# this overlay starts the server as in production.
+cat >"$proof/production-start.yml" <<'YML'
+services:
+  twenty-server:
+    environment:
+      DISABLE_DB_MIGRATIONS: "false"
+      DISABLE_CRON_JOBS_REGISTRATION: "false"
+YML
+twenty_sql() {
+  compose exec -T twenty-postgres sh -c \
+    'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -qtAc "$1"' sh "$1"
+}
+# The release of the pinned image, for example v2.77.0.
+twenty_version() {
+  compose exec -T twenty-server sh -c 'printf %s "$APP_VERSION"'
+}
+start_record() {
+  twenty_sql "SELECT obj_description(to_regnamespace('core'), 'pg_namespace')"
+}
+# Starts a new server container; its log holds that start only.
+start_server() {
+  compose --file "$proof/production-start.yml" up --detach --no-deps \
+    --force-recreate --wait --wait-timeout 420 twenty-server >/dev/null 2>&1
+  docker logs "$(compose ps --quiet twenty-server)" >"$proof/start.log" 2>&1
+}
+expect_start() {
+  for text in "$@"; do
+    grep -q "$text" "$proof/start.log" && continue
+    echo "twenty-test: ERROR: the start did not report: $text" >&2
+    grep -E "^twenty-start:|^Warning|Upgrade summary" "$proof/start.log" >&2 || true
+    exit 1
+  done
+}
+
+echo "twenty-test: an older database and an empty queue store get the full start"
+compose stop twenty-worker twenty-server >/dev/null 2>&1
+twenty_sql "COMMENT ON SCHEMA core IS 'leonaid: started by Twenty v0.0.0'"
+compose exec -T twenty-redis redis-cli FLUSHALL >/dev/null
+start_server
+expect_start "Upgrade summary: 1 workspace(s) succeeded, 0 workspace(s) failed" \
+  "Successfully registered all background sync jobs!"
+[ "$(start_record)" = "leonaid: started by Twenty $(twenty_version)" ]
+cron_keys=$(compose exec -T twenty-redis redis-cli --scan --pattern 'bull:*repeat*' | wc -l)
+[ "$cron_keys" -gt 0 ]
+
+echo "twenty-test: a restart skips what this release has already done"
+compose exec -T twenty-redis redis-cli SET engine:workspace:leonaid-stale-probe stale >/dev/null
+start_server
+expect_start "database already migrated by this release, skipping" \
+  "cron jobs already registered by this release, skipping"
+if grep -q "Upgrade summary" "$proof/start.log"; then
+  echo "twenty-test: ERROR: the restart ran the upgrade again" >&2
+  exit 1
+fi
+[ "$(compose exec -T twenty-redis redis-cli EXISTS engine:workspace:leonaid-stale-probe)" = 0 ]
+[ "$(compose exec -T twenty-redis redis-cli --scan --pattern 'bull:*repeat*' | wc -l)" -ge "$cron_keys" ]
+run_tool verify-key --token-file /proof/integration.env
+
+echo "twenty-test: OK: idempotency, drift, least privilege and restarts proven for real"
