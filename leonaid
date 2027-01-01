@@ -198,13 +198,13 @@ Commands:
                     Prove private pilot paths, manifests and public evidence
   test-pilot-deployment
                     Prove the merged production topology and fail-closed guards
-  test-pilot-install
+  test-pilot-install [install|cms|release]
                     Prove the first install end to end in an isolated stack
   test-pilot-import Prove private Dry Run, approval, Apply, Verify and Restore
   test-pilot-backup Prove a real networked S3/Restic target and failures
   test-pilot-alerting
                     Prove real Prometheus/Alertmanager delivery and recovery
-  test-pilot-release
+  test-pilot-release [upgrade|failure|rollback]
                     Prove two releases, migration failure and rollback
   test-pilot-rehearsal --synthetic
                     Prove the full local rehearsal without claiming external gates
@@ -5995,7 +5995,6 @@ case "$command" in
     ;;
   test-recovery)
     /bin/sh "$root/tools/backup/test.sh" "$root"
-    /bin/sh "$root/tools/upgrade/test.sh" "$root"
     /bin/sh "$root/tools/pilot_backup/test.sh" "$root"
     /bin/sh "$root/tools/pilot_deployment/test.sh" "$root"
     /bin/sh "$root/tools/pilot_install/test.sh" "$root"
@@ -6182,7 +6181,7 @@ case "$command" in
     ;;
   test-pilot-install)
     require_docker
-    /bin/sh "$root/tools/pilot_install/test.sh" "$root"
+    /bin/sh "$root/tools/pilot_install/test.sh" "$root" "${2:-all}"
     ;;
   test-pilot-import)
     require_docker
@@ -6199,7 +6198,7 @@ case "$command" in
     ;;
   test-pilot-release)
     require_docker
-    /bin/sh "$root/tools/pilot_release/test.sh" "$root"
+    /bin/sh "$root/tools/pilot_release/test.sh" "$root" "${2:-all}"
     ;;
   test-pilot-rehearsal)
     require_docker

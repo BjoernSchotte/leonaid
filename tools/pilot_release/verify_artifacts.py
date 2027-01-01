@@ -37,9 +37,8 @@ def _documents(snapshot: dict[str, Any]) -> list[tuple[str, str, int]]:
     )
 
 
-def verify(root: Path, artifact_directory: Path) -> None:
-    result = _load_object(artifact_directory / "result.json")
-    required_results = {
+REQUIRED_RESULTS = {
+    "upgrade": {
         "preContract",
         "preE2e",
         "preGoldenJourney",
@@ -47,14 +46,26 @@ def verify(root: Path, artifact_directory: Path) -> None:
         "postContract",
         "postE2e",
         "postGoldenJourney",
-        "coreMigrationFailureDetected",
+        "queueStoreMigration",
+        "objectStoreUpgrade",
+    },
+    "failure": {"coreMigrationFailureDetected"},
+    "rollback": {
         "failedUpgradeDetected",
         "backupRollback",
         "rollbackGoldenJourney",
         "rollbackJourneyEquivalent",
-        "queueStoreMigration",
-        "objectStoreUpgrade",
-    }
+    },
+}
+
+
+def verify(root: Path, artifact_directory: Path, part: str) -> None:
+    result = _load_object(artifact_directory / "result.json")
+    # CI proves the parts on a runner each, a local run all of them at once.
+    parts = set(REQUIRED_RESULTS) if part == "all" else {part}
+    if result.get("part") != part:
+        raise InvalidEvidence(f"release result is not for part {part}")
+    required_results = set().union(*(REQUIRED_RESULTS[name] for name in parts))
     if result.get("result") != "passed" or any(
         result.get(key) != "passed" for key in required_results
     ):
@@ -67,50 +78,59 @@ def verify(root: Path, artifact_directory: Path) -> None:
     if release_v1["gitCommit"] != release_v2["gitCommit"]:
         raise InvalidEvidence("release versions bind different checkouts")
 
-    pre = _load_object(artifact_directory / "pre-upgrade.json")
-    post = _load_object(artifact_directory / "post-upgrade.json")
-    rollback = _load_object(artifact_directory / "rollback-restored.json")
-    if _documents(pre) != _documents(post):
-        raise InvalidEvidence("document SHAs drifted during upgrade")
-    if _documents(pre) != _documents(rollback):
-        raise InvalidEvidence("document SHAs drifted during rollback")
-    for before_name, after_name in (
-        ("objects-before-upgrade", "objects-after-upgrade"),
-        ("objects-before-production", "objects-after-production"),
+    pre = _documents(_load_object(artifact_directory / "pre-upgrade.json"))
+    for name, snapshot in (
+        ("upgrade", "post-upgrade"),
+        ("failure", "migration-failure-restored"),
+        ("rollback", "rollback-restored"),
     ):
+        if name in parts and pre != _documents(
+            _load_object(artifact_directory / f"{snapshot}.json")
+        ):
+            raise InvalidEvidence(f"document SHAs drifted: {snapshot}")
+    for name, before_name, after_name in (
+        ("upgrade", "objects-before-upgrade", "objects-after-upgrade"),
+        ("rollback", "objects-before-production", "objects-after-production"),
+    ):
+        if name not in parts:
+            continue
         before = _load_object(artifact_directory / f"{before_name}.json")
         after = _load_object(artifact_directory / f"{after_name}.json")
         if not before or before != after:
             raise InvalidEvidence("RustFS upgrade changed object versions")
 
-    journey_before = _load_object(artifact_directory / "journey-before.normalized.json")
-    journey_after = _load_object(artifact_directory / "journey-after.normalized.json")
-    journey_rollback = _load_object(
-        artifact_directory / "journey-rollback.normalized.json"
-    )
-    if journey_before.get("round") != "round-1":
+    def journey(phase: str) -> dict[str, Any]:
+        return _load_object(artifact_directory / f"journey-{phase}.normalized.json")
+
+    if "upgrade" in parts and journey("before").get("round") != "round-1":
         raise InvalidEvidence("golden journey before upgrade is not round 1")
-    if journey_after.get("round") != "round-2":
+    if parts != {"failure"} and journey("after").get("round") != "round-2":
         raise InvalidEvidence("golden journey after upgrade is not round 2")
-    if journey_rollback != journey_after:
+    if "rollback" in parts and journey("rollback") != journey("after"):
         raise InvalidEvidence(
             "golden journey after rollback is not identical in business terms"
         )
 
-    failure_log = (artifact_directory / "core-migration-failure.log").read_text(
-        encoding="utf-8"
-    )
-    if "pilot_missing_revision" not in failure_log:
-        raise InvalidEvidence("real migration failure is not proven")
+    if "failure" in parts:
+        failure_log = (artifact_directory / "core-migration-failure.log").read_text(
+            encoding="utf-8"
+        )
+        if "pilot_missing_revision" not in failure_log:
+            raise InvalidEvidence("real migration failure is not proven")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
     parser.add_argument("artifact_directory", type=Path)
+    parser.add_argument("part", choices=("all", *REQUIRED_RESULTS))
     arguments = parser.parse_args()
     try:
-        verify(arguments.root.resolve(), arguments.artifact_directory.resolve())
+        verify(
+            arguments.root.resolve(),
+            arguments.artifact_directory.resolve(),
+            arguments.part,
+        )
     except (
         InvalidEvidence,
         OSError,
@@ -120,10 +140,7 @@ def main() -> int:
     ) as error:
         print(f"pilot-release-evidence: ERROR: {error}", file=sys.stderr)
         return 1
-    print(
-        "pilot-release-evidence: OK: two releases, migration failure, "
-        "rollback and document SHAs proven"
-    )
+    print(f"pilot-release-evidence: OK: part {arguments.part} proven")
     return 0
 
 

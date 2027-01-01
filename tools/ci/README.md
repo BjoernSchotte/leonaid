@@ -53,7 +53,8 @@ entry for every scheduled workflow. The nightly run on `main` is never
 cancelled.
 
 **Recovery proofs** (`ci.yml` `backup-recovery`, one `./leonaid` command
-each, up to two hours): every command nightly and on dispatch; on a pull
+each; the long ones run their `RECOVERY_PARTS` on a runner each, for example
+`./leonaid test-pilot-release rollback`): every command nightly and on dispatch; on a pull
 request (and with `full-ci`) a command runs when an operator input it
 exercises changed (`RECOVERY_OWNERS`, E-069, E-072). Runbooks (`*.md`) in
 these directories start none; only the decision register does, because the
@@ -290,7 +291,7 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
 | `E2E / <leaves>` | 8 | All E2E leaves (E-037, E-043) |
 | `EmDash proof / <groups>` | 3 | `krapfentaxi-orders`; `krapfentaxi-deadlines` + `static`; `campaign-edge` |
-| Golden installation | 2 | Prepared and fresh installation (must stay separate runners) |
+| Golden installation | 1 or 2 | Prepared installation; the fresh one (`repeat`) only for its inputs (`GOLDEN_REPEAT_PATHS`), with `full-ci` and nightly |
 | Golden journey, CI gate | 1 + 1 | Result comparison; the required check |
 
 That is 22 jobs instead of 56, 16 of them with a runner-heavy suite, in a

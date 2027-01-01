@@ -473,7 +473,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [primary, repeat]
+        # repeat, the installation from nothing, only for its own inputs
+        # (tools/ci/select_suites.py GOLDEN_REPEAT_PATHS) and nightly.
+        part: ${{ fromJSON(needs.select.outputs.golden_parts) }}
     env:
       LEONAID_GOLDEN_PART: ${{ matrix.part }}
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/golden-${{ matrix.part }}
@@ -519,7 +521,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require both independent installations
+      - name: Require every selected installation
         env:
           SELECT: ${{ needs.select.result }}
           SELECTED: ${{ needs.select.outputs.golden == 'true' }}
@@ -529,12 +531,12 @@ jobs:
           test "$SELECT" = success
           if [ "$SELECTED" = true ]; then test "$RESULT" = success; else test "$RESULT" = skipped; fi
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        if: needs.select.outputs.golden == 'true'
+        if: needs.select.outputs.golden == 'true' && contains(needs.select.outputs.golden_parts, 'repeat')
         with:
           pattern: ci-golden-*
           path: comparison
       - name: Compare deterministic first-round results
-        if: needs.select.outputs.golden == 'true'
+        if: needs.select.outputs.golden == 'true' && contains(needs.select.outputs.golden_parts, 'repeat')
         run: |
           test "$(wc -c < comparison/ci-golden-primary/comparison.txt)" -eq 65
           test "$(wc -c < comparison/ci-golden-repeat/comparison.txt)" -eq 65
@@ -632,7 +634,8 @@ jobs:
       - name: Run isolated backup and recovery proof
         env:
           TEST_COMMAND: ${{ matrix.command }}
-        run: bash tools/ci/run-job.sh "$TEST_COMMAND" ./leonaid "$TEST_COMMAND"
+        # A command may carry its part ("test-pilot-release rollback").
+        run: bash tools/ci/run-job.sh "$TEST_COMMAND" ./leonaid $TEST_COMMAND
       - name: Publish sanitized evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

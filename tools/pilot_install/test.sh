@@ -12,6 +12,16 @@ set -eu
 
 root=${1:-$(pwd)}
 root=$(cd "$root" && pwd)
+# CI runs the parts on a runner each, every one from its own first install:
+# install (the installation itself, CRM repair, alerting), cms (provisioning
+# with its interruptions and refusals) and release (CMS backup, restore drill
+# and upgrade). Without a part one installation serves all of them.
+part=${2:-all}
+case "$part" in
+  all | install | cms | release) ;;
+  *) echo "pilot-install-test: ERROR: unknown part: $part" >&2; exit 64 ;;
+esac
+runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 . "$root/tools/testing/owned_teardown.sh"
 . "$root/infra/locks/images.env"
 suffix="$(printf %s "$root" | cksum | cut -d ' ' -f 1)-$$"
@@ -597,6 +607,7 @@ runtime_compose exec -T \
   <"$root/tools/pilot_install/mail_proof.py"
 assert_delivered relay-probe@leonaid.org noreply@leonaid.org "relay probe"
 
+if runs install; then
 echo "pilot-install-test: proves the scheduled CRM match key repair"
 expect_repair_refusal() {
   label=$1
@@ -695,6 +706,8 @@ for secret in alert-webhook-url alert-heartbeat-url; do
   }
 done
 
+fi
+
 echo "pilot-install-test: proves the first System Admin (pilot-create-system-admin)"
 create_admin() {
   set +e
@@ -752,6 +765,7 @@ operators=$(runtime_compose exec -T core-postgres psql --quiet --username leonai
   exit 1
 }
 
+if runs cms || runs release; then
 echo "pilot-install-test: proves CMS provisioning (pilot-cms-provision) end to end"
 cms_release_manifest="$workspace/release-manifest-cms.json"
 cms_admin_id=$(runtime_compose exec -T core-postgres psql --quiet --username leonaid \
@@ -899,8 +913,10 @@ else:
     s3.delete_bucket_policy(Bucket="emdash-media")' "$1"
 }
 
-cms_expect "refused while LEONAID_CMS_ENABLED=false" 1 \
-  "set LEONAID_CMS_ENABLED=true in the environment file first"
+if runs cms; then
+  cms_expect "refused while LEONAID_CMS_ENABLED=false" 1 \
+    "set LEONAID_CMS_ENABLED=true in the environment file first"
+fi
 
 # Enable the CMS: the release now needs the CMS contract (manifest schema 2).
 sed -i 's/^LEONAID_CMS_ENABLED=false$/LEONAID_CMS_ENABLED=true/' "$env_file"
@@ -924,6 +940,11 @@ docker run --rm --interactive \
     --compose-config /tmp/runtime-compose.json \
     --output /proof/release-manifest-cms.json <"$workspace/runtime-compose-cms.json"
 
+printf '%s\n' \
+  "INSERT INTO user_account (id, email, display_name, status) VALUES ('10000000-0000-4000-8000-0000000000c2', 'cms-member@leonaid.org', 'CMS Member', 'active');" |
+  core_sql
+
+if runs cms; then
 # LEONAID_CMS_ENABLED=true is not accepted before the CMS is provisioned.
 set +e
 deploy_output=$(leonaid_test pilot-deploy --env-file "$env_file" \
@@ -955,9 +976,6 @@ cms_expect "resumes and needs the System Admin" 64 \
 printf '%s' "$cms_output" | grep -Fq "1/4 database: already provisioned"
 printf '%s' "$cms_output" | grep -Fq "2/4 media bucket: provisioning"
 
-printf '%s\n' \
-  "INSERT INTO user_account (id, email, display_name, status) VALUES ('10000000-0000-4000-8000-0000000000c2', 'cms-member@leonaid.org', 'CMS Member', 'active');" |
-  core_sql
 cms_expect "refuses a member without the System Admin role" 1 \
   "is no active LeonAid System Admin" --system-admin-email cms-member@leonaid.org
 cms_expect "arms the setup grant" 75 "3/4 editor setup: PENDING" \
@@ -1100,6 +1118,16 @@ for secret in CORE_POSTGRES_PASSWORD CMS_POSTGRES_PASSWORD CMS_S3_SECRET_ACCESS_
   fi
 done
 
+else
+  cms_expect "arms the setup grant" 75 "3/4 editor setup: PENDING" \
+    --system-admin-email "$cms_admin_email"
+  cms_session=$(real_sign_in "$cms_admin_email")
+  cms_proof setup
+  cms_expect "installs the campaign schema" 0 \
+    "pilot-cms-provision: OK: $project serves the CMS"
+fi
+
+if runs release; then
 # Backups take the CMS from now on; the doctor requires them.
 leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
   --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
@@ -1448,7 +1476,10 @@ grep -Fq "upgrade: OK: $project runs the release" "$workspace/cms-unchanged.log"
 cms_state | grep -qx 'traffic=open'
 cms_proof public "$cms_slug" "$cms_title"
 echo "pilot-install-test: an upgrade with an unchanged CMS reopened its traffic before the deploy"
+fi
+fi
 
+if runs install; then
 echo "pilot-install-test: proves a second first install is refused"
 cp "$env_file" "$workspace/second.env"
 # The CMS was enabled above; a first install refuses it before the volume
@@ -1464,9 +1495,6 @@ expect_refusal "install with the provisioned env file" "is not PENDING_PILOT_INS
   --env-file "$env_file" --release-manifest "$release_manifest" \
   --twenty-bootstrap-file "$bootstrap_file" --password-file "$restic_password_file"
 
-echo "pilot-install-test: OK: empty project to verified Twenty admin, provisioned key,"
-echo "pilot-install-test:     full stack, first backup, monitoring and Watchdog,"
-echo "pilot-install-test:     Twenty and core mail over implicit TLS, scheduled CRM repair,"
-echo "pilot-install-test:     CMS provisioned, resumed and repeated, a campaign page published"
-echo "pilot-install-test:     on the public host, CMS backups and a CMS restore drill,"
-echo "pilot-install-test:     upgrade with a synthetic EmDash migration"
+fi
+
+echo "pilot-install-test: OK: part $part, from an empty project to a verified installation"

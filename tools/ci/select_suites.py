@@ -114,7 +114,7 @@ EMDASH_GROUPS = (
     "static",
 )
 # Backup, recovery and pilot proofs (ci.yml job backup-recovery, one
-# ./leonaid command each; the three longest take 17-27 minutes). Every one
+# ./leonaid command each, the long ones in RECOVERY_PARTS). Every one
 # runs nightly and on dispatch; a pull request (and full-ci) runs a command
 # only when one of its operator inputs changed (RECOVERY_OWNERS, E-069,
 # E-072). They are not part of everything(): application code, Dockerfiles,
@@ -131,6 +131,11 @@ RECOVERY_COMMANDS = (
     "test-pilot-import",
     "test-mail-relay",
 )
+# The long proofs run their parts on a runner each (./leonaid COMMAND PART).
+RECOVERY_PARTS: dict[str, tuple[str, ...]] = {
+    "test-pilot-install": ("install", "cms", "release"),
+    "test-pilot-release": ("upgrade", "failure", "rollback"),
+}
 # The operator inputs each proof script exercises beyond the application
 # images (tools/<name>/test.sh and the leonaid functions it calls).
 _PILOT = (
@@ -966,6 +971,28 @@ def everything_but_e2e() -> frozenset[str]:
 # complete runs (nightly, full-ci) keep it (E-042).
 SEED_RESET_PATHS = ("tools/seed/**", "tools/core/**", "tests/fixtures/golden/**")
 
+# The Golden journey's second installation starts from nothing instead of the
+# prepared fixture (about 8 minutes, the longest job of most pull requests).
+# It proves that both give the same result, so a pull request runs it only
+# when an input of the installation or the fixture changes; the nightly run
+# and full-ci always do.
+GOLDEN_REPEAT = "golden:repeat"
+GOLDEN_REPEAT_PATHS = (
+    "tools/golden_journey/**",
+    "tests/e2e/golden-journey.spec.mjs",
+    "tests/fixtures/golden/**",
+    "tools/seed/**",
+    "tools/core/**",
+    "tools/twenty/**",
+    "tools/typst/**",
+    "tools/testing/**",
+    "migrations/**",
+    "infra/compose/**",
+    "infra/locks/**",
+    ".github/workflows/test-fixture.yml",
+    ".github/actions/test-fixture/**",
+)
+
 # E2E leaves that own a Python module, by module stem. The stem matches in
 # leonaid.application, leonaid.domain, leonaid.adapters.postgres and
 # leonaid.modules.<stem>.*. A changed module selects the owners of every
@@ -1361,9 +1388,20 @@ class Selection:
 
     def recovery_commands(self) -> list[str]:
         """Every command nightly; otherwise those whose own paths changed."""
-        if self.nightly:
-            return list(RECOVERY_COMMANDS)
-        return self.shards("recovery", RECOVERY_COMMANDS)
+        commands = (
+            list(RECOVERY_COMMANDS)
+            if self.nightly
+            else self.shards("recovery", RECOVERY_COMMANDS)
+        )
+        return [
+            f"{command} {part}".strip()
+            for command in commands
+            for part in RECOVERY_PARTS.get(command, ("",))
+        ]
+
+    def golden_parts(self) -> list[str]:
+        repeat = self.tier != "pr" or GOLDEN_REPEAT in self.suites
+        return ["primary", "repeat"] if repeat else ["primary"]
 
     def emdash_bins(self) -> list[list[str]]:
         return [list(b) for b in EMDASH_BINS] if "emdash" in self.suites else []
@@ -1379,6 +1417,7 @@ class Selection:
             "emdash": json.dumps(matrix(self.emdash_bins(), emdash_bootstrap)),
             "survey_legs": json.dumps(matrix(self.survey_bins(), lambda _: "browser")),
             "recovery": json.dumps(self.recovery_commands()),
+            "golden_parts": json.dumps(self.golden_parts()),
             "tier": self.tier,
             CHECKS: json.dumps(self.checks),
         }
@@ -1422,6 +1461,8 @@ def map_paths(
         if matches(path, API_PATHS) and not matches(path, API_EXCLUDED):
             # The live API contract rides in an Integration leg.
             selected = selected | {"api", "integration:api-contract"}
+        if "golden" in selected and matches(path, GOLDEN_REPEAT_PATHS):
+            selected = selected | {GOLDEN_REPEAT}
         if matches(path, PINS_PATHS):
             selected = selected | {"pins"}
         selected = selected | integration(

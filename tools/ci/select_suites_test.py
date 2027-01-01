@@ -42,7 +42,11 @@ def broad(selection: s.Selection, *owners: str, seed: bool = False) -> bool:
     recovery proofs come on top by their own paths."""
     base = s.everything_but_e2e() - (set() if seed else {"integration:seed-reset"})
     smoke = set() if set(owners) >= set(s.E2E_SHARDS) else {s.SMOKE}
-    stack = {x for x in selection.suites if not x.startswith("recovery:")}
+    stack = {
+        x
+        for x in selection.suites
+        if not x.startswith("recovery:") and x != s.GOLDEN_REPEAT
+    }
     return not selection.full and stack == base | smoke | s.e2e(*owners)
 
 
@@ -796,8 +800,39 @@ def main() -> int:
     # Recovery proofs: nightly every command; on a pull request and with
     # full-ci the commands whose operator inputs changed (E-072).
     def commands(selection: s.Selection) -> list[str]:
-        result: list[str] = json.loads(selection.outputs()["recovery"])
+        """The selected commands; each must come with all of its parts."""
+        jobs: list[str] = json.loads(selection.outputs()["recovery"])
+        result = list(dict.fromkeys(job.split()[0] for job in jobs))
+        expect(
+            jobs
+            == [
+                f"{command} {part}".strip()
+                for command in result
+                for part in s.RECOVERY_PARTS.get(command, ("",))
+            ],
+            f"every part of a selected proof runs once: {jobs}",
+        )
         return result
+
+    def golden_parts(selection: s.Selection) -> list[str]:
+        result: list[str] = json.loads(selection.outputs()["golden_parts"])
+        return result
+
+    both = ["primary", "repeat"]
+    for path, parts in (
+        ("packages/features/src/invoices/list.tsx", ["primary"]),
+        ("src/leonaid/platform/http.py", ["primary"]),
+        ("migrations/versions/0052_x.py", both),
+        ("tools/seed/golden.py", both),
+        ("infra/compose/compose.yml", both),
+        ("tests/fixtures/golden/v1/dataset.json", both),
+    ):
+        expect(golden_parts(pr(path)) == parts, f"{path}: golden parts != {parts}")
+    for complete in (
+        s.select("schedule", []),
+        s.select("pull_request", ["src/leonaid/platform/http.py"], full_ci=True),
+    ):
+        expect(golden_parts(complete) == both, "a complete run proves both")
 
     for event in ("schedule", "workflow_dispatch"):
         expect(

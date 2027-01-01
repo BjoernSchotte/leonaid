@@ -12,6 +12,14 @@ rollback_project=${LEONAID_UPGRADE_ROLLBACK_PROJECT:-leonaid-restore-poc113-roll
 source_owned=false
 rollback_owned=false
 restore_generation=0
+# CI runs the three parts on a runner each, every one from its own fresh
+# source installation; without a part one installation serves all of them.
+part=${LEONAID_UPGRADE_PART:-all}
+case "$part" in
+  all | upgrade | failure | rollback) ;;
+  *) echo "upgrade-test: ERROR: unknown part: $part" >&2; exit 64 ;;
+esac
+runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 source_http_port=${LEONAID_UPGRADE_TEST_PORT:-18133}
 source_https_port=${LEONAID_UPGRADE_TEST_HTTPS_PORT:-18493}
 rollback_http_port=${LEONAID_UPGRADE_ROLLBACK_PORT:-18134}
@@ -621,6 +629,20 @@ PY_OVERLAY
     /bin/sh "$root/tools/backup/restore.sh" "$root"
 }
 
+# A disposable clone of the source release, restored from its backup.
+clone_source_version() {
+  restore_source_version
+  build_shared_images_as rollback_old "$rollback_project" \
+    api public pwa web survey-validator proxy
+  rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
+  run_dashboard_contract rollback
+  snapshot_and_verify rollback "$1" golden
+}
+
+discard_clone() {
+  rollback_target --profile '*' down --volumes --remove-orphans
+}
+
 # Refuse either occupied identity before acquiring any source resources.
 for checked_project in "$source_project" "$rollback_project"; do
   existing=$(docker ps -aq --filter "label=com.docker.compose.project=$checked_project")
@@ -688,8 +710,13 @@ source_old --profile dev-mail run --rm --user "$(id -u):$(id -g)" --no-deps \
 run_dashboard_contract source
 snapshot_and_verify source pre-upgrade golden
 source_old up --detach --wait --wait-timeout 420 worker public pwa web proxy
-run_e2e "$source_project" before
-run_full_golden_journey source "$source_project" before round-1
+if runs upgrade; then
+  run_e2e "$source_project" before
+fi
+if runs upgrade || runs rollback; then
+  # The backup carries these orders; the rollback has to bring them back.
+  run_full_golden_journey source "$source_project" before round-1
+fi
 
 LEONAID_COMPOSE_PROJECT="$source_project" \
   LEONAID_HTTP_PORT="$source_http_port" \
@@ -705,6 +732,7 @@ LEONAID_COMPOSE_PROJECT="$source_project" \
 . "$root/tools/backup/survey-recovery-fixture.sh"
 prepare_survey_recovery_fixture source_old "$proof"
 
+if runs upgrade; then
 LEONAID_COMPOSE_PROJECT="$source_project" \
   LEONAID_HTTP_PORT="$source_http_port" \
   LEONAID_HTTPS_PORT="$source_https_port" \
@@ -771,15 +799,16 @@ run_dashboard_contract source
 snapshot_and_verify source post-upgrade golden
 run_e2e "$source_project" after
 run_full_golden_journey source "$source_project" after round-2
+elif runs rollback; then
+  # The journey the rolled-back installation has to repeat.
+  run_full_golden_journey source "$source_project" after round-2
+fi
 
 # Retain source data but run only one full owned stack at a time.
 source_target --profile '*' stop
-restore_source_version
-build_shared_images_as rollback_old "$rollback_project" \
-  api public pwa web survey-validator proxy
-rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
-run_dashboard_contract rollback
-snapshot_and_verify rollback failure-clone-before golden
+
+if runs failure; then
+clone_source_version failure-clone-before
 
 LEONAID_COMPOSE_PROJECT="$rollback_project" \
   LEONAID_HTTP_PORT="$rollback_http_port" \
@@ -795,11 +824,13 @@ if rollback_target run --rm --no-deps \
 fi
 run_maintenance_contract rollback maintenance
 
-rollback_target --profile '*' down --volumes --remove-orphans
-restore_source_version
-rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
-run_dashboard_contract rollback
-snapshot_and_verify rollback migration-failure-restored golden
+discard_clone
+clone_source_version migration-failure-restored
+fi
+
+if runs rollback; then
+# After the failure part its restored clone is the one to upgrade.
+runs failure || clone_source_version production-clone
 
 LEONAID_COMPOSE_PROJECT="$rollback_project" \
   LEONAID_HTTP_PORT="$rollback_http_port" \
@@ -845,13 +876,8 @@ if docker run --rm \
   fail "intentionally broken upgrade passed the golden contract"
 fi
 
-rollback_target --profile '*' down --volumes --remove-orphans
-restore_source_version
-build_shared_images_as rollback_old "$rollback_project" \
-  api public pwa web survey-validator proxy
-rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
-run_dashboard_contract rollback
-snapshot_and_verify rollback rollback-restored golden
+discard_clone
+clone_source_version rollback-restored
 run_e2e "$rollback_project" rollback
 run_full_golden_journey rollback "$rollback_project" rollback round-2
 if ! cmp -s \
@@ -863,68 +889,53 @@ if ! cmp -s \
   fail "golden journey is not functionally identical after rollback"
 fi
 
+fi
+
 mkdir -p "$artifact_directory"
-cp "$proof"/upgrade-before.png \
-  "$proof"/upgrade-after.png \
-  "$proof"/upgrade-rollback.png \
-  "$proof"/pre-upgrade.json \
-  "$proof"/post-upgrade.json \
-  "$proof"/objects-before-upgrade.json \
-  "$proof"/objects-after-upgrade.json \
-  "$proof"/objects-before-production.json \
-  "$proof"/objects-after-production.json \
-  "$proof"/migration-failure-restored.json \
-  "$proof"/production-v2.json \
-  "$proof"/failed-upgrade.json \
-    "$proof"/rollback-restored.json \
-    "$proof"/core-migration-failure.log \
-    "$proof"/release-v1.json \
-    "$proof"/release-v2.json \
-    "$proof"/twenty-instance-upgrade-primary.log \
-  "$proof"/twenty-instance-upgrade-failure-clone.log \
-  "$proof"/twenty-upgrade-primary.log \
-  "$proof"/twenty-upgrade-failure-clone.log \
-  "$proof"/journey-before.json \
-  "$proof"/journey-before.normalized.json \
-  "$proof"/journey-after.json \
-  "$proof"/journey-after.normalized.json \
-  "$proof"/journey-rollback.json \
-  "$proof"/journey-rollback.normalized.json \
-  "$root/infra/upgrade/compatibility-matrix.json" \
-  "$artifact_directory/"
-cp -R \
-  "$proof"/journey-before \
-  "$proof"/journey-after \
-  "$proof"/journey-rollback \
-  "$artifact_directory/"
+passed=
+evidence() {
+  for name in "$@"; do cp -R "$proof/$name" "$artifact_directory/"; done
+}
+evidence release-v1.json release-v2.json pre-upgrade.json
+cp "$root/infra/upgrade/compatibility-matrix.json" "$artifact_directory/"
+if runs upgrade; then
+  evidence upgrade-before.png upgrade-after.png post-upgrade.json \
+    objects-before-upgrade.json objects-after-upgrade.json \
+    twenty-instance-upgrade-primary.log twenty-upgrade-primary.log \
+    journey-before.json journey-before.normalized.json journey-before
+  passed="$passed queueStoreMigration objectStoreUpgrade postgresMinorUpgrade
+    preContract preE2e preGoldenJourney maintenanceWriteBoundary
+    postContract postE2e postGoldenJourney"
+fi
+if runs failure; then
+  evidence migration-failure-restored.json core-migration-failure.log
+  passed="$passed coreMigrationFailureDetected"
+fi
+if runs rollback; then
+  evidence upgrade-rollback.png rollback-restored.json production-v2.json \
+    failed-upgrade.json objects-before-production.json \
+    objects-after-production.json twenty-instance-upgrade-failure-clone.log \
+    twenty-upgrade-failure-clone.log journey-rollback.json \
+    journey-rollback.normalized.json journey-rollback
+  passed="$passed failedUpgradeDetected backupRollback rollbackGoldenJourney
+    rollbackJourneyEquivalent"
+fi
+if runs upgrade || runs rollback; then
+  evidence journey-after.json journey-after.normalized.json journey-after
+fi
 docker run --rm \
   --user "$(id -u):$(id -g)" \
   -v "$artifact_directory:/artifacts" \
   "$PYTHON_IMAGE" \
-  python -c 'import json,pathlib
+  python -c 'import json,pathlib,sys
 pathlib.Path("/artifacts/result.json").write_text(json.dumps({
   "schemaVersion":1,
   "result":"passed",
+  "part":sys.argv[1],
   "source":{"twenty":"2.54.0","rustfs":"1.0.4","queueStore":"redis-7.4.12","postgres":"16.9"},
   "target":{"twenty":"2.77.0","rustfs":"1.1.0","queueStore":"valkey-9.1.5","postgres":"16.16"},
-  "queueStoreMigration":"passed",
-  "objectStoreUpgrade":"passed",
-  "postgresMinorUpgrade":"passed",
-  "preContract":"passed",
-  "preE2e":"passed",
-  "preGoldenJourney":"passed",
-  "maintenanceWriteBoundary":"passed",
-  "postContract":"passed",
-  "postE2e":"passed",
-  "postGoldenJourney":"passed",
-  "coreMigrationFailureDetected":"passed",
-  "failedUpgradeDetected":"passed",
-  "backupRollback":"passed",
-  "rollbackGoldenJourney":"passed",
-  "rollbackJourneyEquivalent":"passed"
-},sort_keys=True,indent=2)+"\n")'
+  **{name:"passed" for name in sys.argv[2].split()}
+},sort_keys=True,indent=2)+"\n")' "$part" "$passed"
 
-echo "upgrade-test: OK: real Twenty, RustFS and PostgreSQL upgrades,"
-echo "upgrade-test:     maintenance boundary, contract/E2E before and after the upgrade"
-echo "upgrade-test:     full golden journeys before/after upgrade and rollback"
-echo "upgrade-test:     plus migration failure and recovery proven"
+echo "upgrade-test: OK: part $part against real Twenty, RustFS and PostgreSQL:"
+echo "upgrade-test:    " $passed

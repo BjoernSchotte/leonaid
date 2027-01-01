@@ -28,6 +28,8 @@ on:
         value: ${{ jobs.select.outputs.contract }}
       golden:
         value: ${{ jobs.select.outputs.golden }}
+      golden_parts:
+        value: ${{ jobs.select.outputs.golden_parts }}
       surveys:
         value: ${{ jobs.select.outputs.surveys }}
       api:
@@ -54,6 +56,7 @@ jobs:
       recovery: ${{ steps.select.outputs.recovery }}
       contract: ${{ steps.select.outputs.contract }}
       golden: ${{ steps.select.outputs.golden }}
+      golden_parts: ${{ steps.select.outputs.golden_parts }}
       surveys: ${{ steps.select.outputs.surveys }}
       api: ${{ steps.select.outputs.api }}
       pins: ${{ steps.select.outputs.pins }}
