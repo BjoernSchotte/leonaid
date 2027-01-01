@@ -866,6 +866,44 @@
 }
 ---
 {
+  "apiVersion": "v1",
+  "data": {
+    "start.sh": "#!/bin/sh\n# Start command of the Twenty server, mounted into the unmodified image.\n#\n# Twenty's own entrypoint runs four more Node programs before the server on\n# every start: two cache flushes, the upgrade and the cron registration. They\n# take about a minute and change nothing when the same release starts again on\n# a database it has already migrated (a nightly backup, the end of a\n# maintenance window, a host reboot). This script runs them once per release\n# and records their success next to what they changed:\n#\n# - the migrations in the Twenty database, as the comment of the schema core.\n#   pg_dump carries it, so a restored older database brings its older record\n#   and is migrated again;\n# - the cron jobs in the queue store that holds them, so a reset or lost store\n#   has no record and gets them registered again.\n#\n# Without a record, or if one cannot be read, the entrypoint runs in full. A\n# record is written only after the entrypoint's own success messages, so a\n# changed wording in a later release costs time, never a migration.\nset -eu\n\nentrypoint=/app/entrypoint.sh\n# The worker leaves both steps to the server.\nif [ \"${DISABLE_DB_MIGRATIONS:-false}\" = true ]; then\n  exec \"$entrypoint\" \"$@\"\nfi\n\nrecord=\"leonaid: started by Twenty ${APP_VERSION:?APP_VERSION is missing}\"\n\nmigrations_recorded() {\n  [ \"$(psql -qtAX \"$PG_DATABASE_URL\" -c \\\n    \"SELECT obj_description(to_regnamespace('core'), 'pg_namespace')\" \\\n    2>/dev/null)\" = \"$record\" ]\n}\nrecord_migrations() {\n  psql -qX -v ON_ERROR_STOP=1 -v \"record=$record\" \"$PG_DATABASE_URL\" <<'SQL'\nCOMMENT ON SCHEMA core IS :'record';\nSQL\n}\n# queue_store flush: drops the metadata caches, as the entrypoint does on every\n# start (cache:flush). read: succeeds if the cron jobs are recorded; write:\n# records them.\nqueue_store() {\n  RECORD=$record timeout 30 node -e '\nconst Redis = require(\"ioredis\");\nconst key = \"leonaid:twenty-cron-registration\";\nconst redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });\nredis.on(\"error\", () => {});\nconst actions = {\n  async flush() {\n    for (const namespace of [\"engine:workspace\", \"engine:core-entity\"])\n      for await (const keys of redis.scanStream({ match: `${namespace}:*`, count: 500 }))\n        if (keys.length) await redis.unlink(...keys);\n    return true;\n  },\n  read: async () => (await redis.get(key)) === process.env.RECORD,\n  write: async () => (await redis.set(key, process.env.RECORD)) === \"OK\",\n};\nactions[process.argv[1]]().then((ok) => process.exit(ok ? 0 : 1), () => process.exit(1));' \"$1\"\n}\n\nif migrations_recorded && queue_store flush; then\n  echo \"twenty-start: database already migrated by this release, skipping\"\n  export DISABLE_DB_MIGRATIONS=true\nfi\nif queue_store read; then\n  echo \"twenty-start: cron jobs already registered by this release, skipping\"\n  export DISABLE_CRON_JOBS_REGISTRATION=true\nfi\n\nif [ \"${DISABLE_DB_MIGRATIONS:-false}\" != true ] ||\n  [ \"${DISABLE_CRON_JOBS_REGISTRATION:-false}\" != true ]; then\n  output=$(mktemp)\n  # The entrypoint ends by running its arguments; \"true\" returns here.\n  { \"$entrypoint\" true 2>&1; echo \"twenty-start: entrypoint status $?\"; } | tee \"$output\"\n  if ! grep -qx \"twenty-start: entrypoint status 0\" \"$output\"; then\n    rm -f \"$output\"\n    exit 1\n  fi\n  if [ \"${DISABLE_DB_MIGRATIONS:-false}\" != true ] &&\n    grep -q \"Upgrade summary: [0-9]* workspace(s) succeeded, 0 workspace(s) failed\" \"$output\" &&\n    grep -qx \"Successfully migrated DB!\" \"$output\" &&\n    ! grep -q \"^Warning: \" \"$output\"; then\n    record_migrations || echo \"twenty-start: WARNING: the migrations were not recorded\" >&2\n  fi\n  if [ \"${DISABLE_CRON_JOBS_REGISTRATION:-false}\" != true ] &&\n    grep -qx \"Successfully registered all background sync jobs!\" \"$output\"; then\n    queue_store write || echo \"twenty-start: WARNING: the cron jobs were not recorded\" >&2\n  fi\n  rm -f \"$output\"\n  export DISABLE_DB_MIGRATIONS=true DISABLE_CRON_JOBS_REGISTRATION=true\nfi\n\nexec \"$entrypoint\" \"$@\"\n"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1",
+      "leonaid.org/source": "infra/twenty/start.sh"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "twenty-server-file-1",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "twenty-server-file-1"
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "data": {
+    "start.sh": "#!/bin/sh\n# Start command of the Twenty server, mounted into the unmodified image.\n#\n# Twenty's own entrypoint runs four more Node programs before the server on\n# every start: two cache flushes, the upgrade and the cron registration. They\n# take about a minute and change nothing when the same release starts again on\n# a database it has already migrated (a nightly backup, the end of a\n# maintenance window, a host reboot). This script runs them once per release\n# and records their success next to what they changed:\n#\n# - the migrations in the Twenty database, as the comment of the schema core.\n#   pg_dump carries it, so a restored older database brings its older record\n#   and is migrated again;\n# - the cron jobs in the queue store that holds them, so a reset or lost store\n#   has no record and gets them registered again.\n#\n# Without a record, or if one cannot be read, the entrypoint runs in full. A\n# record is written only after the entrypoint's own success messages, so a\n# changed wording in a later release costs time, never a migration.\nset -eu\n\nentrypoint=/app/entrypoint.sh\n# The worker leaves both steps to the server.\nif [ \"${DISABLE_DB_MIGRATIONS:-false}\" = true ]; then\n  exec \"$entrypoint\" \"$@\"\nfi\n\nrecord=\"leonaid: started by Twenty ${APP_VERSION:?APP_VERSION is missing}\"\n\nmigrations_recorded() {\n  [ \"$(psql -qtAX \"$PG_DATABASE_URL\" -c \\\n    \"SELECT obj_description(to_regnamespace('core'), 'pg_namespace')\" \\\n    2>/dev/null)\" = \"$record\" ]\n}\nrecord_migrations() {\n  psql -qX -v ON_ERROR_STOP=1 -v \"record=$record\" \"$PG_DATABASE_URL\" <<'SQL'\nCOMMENT ON SCHEMA core IS :'record';\nSQL\n}\n# queue_store flush: drops the metadata caches, as the entrypoint does on every\n# start (cache:flush). read: succeeds if the cron jobs are recorded; write:\n# records them.\nqueue_store() {\n  RECORD=$record timeout 30 node -e '\nconst Redis = require(\"ioredis\");\nconst key = \"leonaid:twenty-cron-registration\";\nconst redis = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1 });\nredis.on(\"error\", () => {});\nconst actions = {\n  async flush() {\n    for (const namespace of [\"engine:workspace\", \"engine:core-entity\"])\n      for await (const keys of redis.scanStream({ match: `${namespace}:*`, count: 500 }))\n        if (keys.length) await redis.unlink(...keys);\n    return true;\n  },\n  read: async () => (await redis.get(key)) === process.env.RECORD,\n  write: async () => (await redis.set(key, process.env.RECORD)) === \"OK\",\n};\nactions[process.argv[1]]().then((ok) => process.exit(ok ? 0 : 1), () => process.exit(1));' \"$1\"\n}\n\nif migrations_recorded && queue_store flush; then\n  echo \"twenty-start: database already migrated by this release, skipping\"\n  export DISABLE_DB_MIGRATIONS=true\nfi\nif queue_store read; then\n  echo \"twenty-start: cron jobs already registered by this release, skipping\"\n  export DISABLE_CRON_JOBS_REGISTRATION=true\nfi\n\nif [ \"${DISABLE_DB_MIGRATIONS:-false}\" != true ] ||\n  [ \"${DISABLE_CRON_JOBS_REGISTRATION:-false}\" != true ]; then\n  output=$(mktemp)\n  # The entrypoint ends by running its arguments; \"true\" returns here.\n  { \"$entrypoint\" true 2>&1; echo \"twenty-start: entrypoint status $?\"; } | tee \"$output\"\n  if ! grep -qx \"twenty-start: entrypoint status 0\" \"$output\"; then\n    rm -f \"$output\"\n    exit 1\n  fi\n  if [ \"${DISABLE_DB_MIGRATIONS:-false}\" != true ] &&\n    grep -q \"Upgrade summary: [0-9]* workspace(s) succeeded, 0 workspace(s) failed\" \"$output\" &&\n    grep -qx \"Successfully migrated DB!\" \"$output\" &&\n    ! grep -q \"^Warning: \" \"$output\"; then\n    record_migrations || echo \"twenty-start: WARNING: the migrations were not recorded\" >&2\n  fi\n  if [ \"${DISABLE_CRON_JOBS_REGISTRATION:-false}\" != true ] &&\n    grep -qx \"Successfully registered all background sync jobs!\" \"$output\"; then\n    queue_store write || echo \"twenty-start: WARNING: the cron jobs were not recorded\" >&2\n  fi\n  rm -f \"$output\"\n  export DISABLE_DB_MIGRATIONS=true DISABLE_CRON_JOBS_REGISTRATION=true\nfi\n\nexec \"$entrypoint\" \"$@\"\n"
+  },
+  "kind": "ConfigMap",
+  "metadata": {
+    "annotations": {
+      "argocd.argoproj.io/sync-wave": "-1",
+      "leonaid.org/source": "infra/twenty/start.sh"
+    },
+    "labels": {
+      "app.kubernetes.io/name": "twenty-worker-file-1",
+      "app.kubernetes.io/part-of": "leonaid"
+    },
+    "name": "twenty-worker-file-1"
+  }
+}
+---
+{
   "apiVersion": "apps/v1",
   "kind": "Deployment",
   "metadata": {
@@ -3372,6 +3410,9 @@
     },
     "template": {
       "metadata": {
+        "annotations": {
+          "leonaid.org/config-sha256": "5b08a1d9828628be570cb4a77123e5ff6a676f4b4566ff5b008166a4d76a8a2d"
+        },
         "labels": {
           "app.kubernetes.io/name": "twenty-server",
           "app.kubernetes.io/part-of": "leonaid",
@@ -3404,7 +3445,7 @@
             "command": [
               "/bin/sh",
               "-c",
-              "if [ \"${MAIL_SMTP_MODE}\" = tls ]; then EMAIL_DRIVER=SMTP; else EMAIL_DRIVER=logger; fi\nexport EMAIL_DRIVER\nexec /app/entrypoint.sh \"$@\"\n",
+              "if [ \"${MAIL_SMTP_MODE}\" = tls ]; then EMAIL_DRIVER=SMTP; else EMAIL_DRIVER=logger; fi\nexport EMAIL_DRIVER\nexec /bin/sh /opt/leonaid/twenty-start.sh \"$@\"\n",
               "twenty-mail-policy"
             ],
             "env": [
@@ -3596,6 +3637,12 @@
               {
                 "mountPath": "/app/packages/twenty-server/.local-storage",
                 "name": "twenty-server-data"
+              },
+              {
+                "mountPath": "/opt/leonaid/twenty-start.sh",
+                "name": "twenty-server-file-1",
+                "readOnly": true,
+                "subPath": "start.sh"
               }
             ]
           }
@@ -3613,6 +3660,12 @@
             "persistentVolumeClaim": {
               "claimName": "twenty-server-data"
             }
+          },
+          {
+            "configMap": {
+              "name": "twenty-server-file-1"
+            },
+            "name": "twenty-server-file-1"
           }
         ]
       }
@@ -3672,6 +3725,9 @@
     },
     "template": {
       "metadata": {
+        "annotations": {
+          "leonaid.org/config-sha256": "5b08a1d9828628be570cb4a77123e5ff6a676f4b4566ff5b008166a4d76a8a2d"
+        },
         "labels": {
           "app.kubernetes.io/name": "twenty-worker",
           "app.kubernetes.io/part-of": "leonaid",
@@ -3704,7 +3760,7 @@
             "command": [
               "/bin/sh",
               "-c",
-              "if [ \"${MAIL_SMTP_MODE}\" = tls ]; then EMAIL_DRIVER=SMTP; else EMAIL_DRIVER=logger; fi\nexport EMAIL_DRIVER\nexec /app/entrypoint.sh \"$@\"\n",
+              "if [ \"${MAIL_SMTP_MODE}\" = tls ]; then EMAIL_DRIVER=SMTP; else EMAIL_DRIVER=logger; fi\nexport EMAIL_DRIVER\nexec /bin/sh /opt/leonaid/twenty-start.sh \"$@\"\n",
               "twenty-mail-policy"
             ],
             "env": [
@@ -3902,6 +3958,12 @@
                 "name": "twenty-server-data"
               },
               {
+                "mountPath": "/opt/leonaid/twenty-start.sh",
+                "name": "twenty-worker-file-1",
+                "readOnly": true,
+                "subPath": "start.sh"
+              },
+              {
                 "mountPath": "/run/leonaid-staging-mail",
                 "name": "staging-mail-tls",
                 "readOnly": true
@@ -3922,6 +3984,12 @@
             "persistentVolumeClaim": {
               "claimName": "twenty-server-data"
             }
+          },
+          {
+            "configMap": {
+              "name": "twenty-worker-file-1"
+            },
+            "name": "twenty-worker-file-1"
           },
           {
             "name": "staging-mail-tls",
