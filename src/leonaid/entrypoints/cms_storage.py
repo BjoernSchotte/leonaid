@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 from typing import Any
 from urllib.error import HTTPError
 from urllib.parse import urlencode
@@ -23,6 +24,12 @@ from botocore.credentials import Credentials
 from botocore.exceptions import ClientError
 import boto3
 from botocore.config import Config
+
+
+# RustFS 1.1 remembers for about a minute that an access key is unknown. The
+# provisioning status asks with the CMS key before the key exists, so a new
+# key can stay refused that long after its creation.
+KEY_WAIT_SECONDS = 120.0
 
 
 class ProvisionError(RuntimeError):
@@ -165,24 +172,45 @@ def provision_media(admin: RustfsAdmin, s3: Any, access: str, secret: str) -> No
     provision_media_user(admin, access, secret, "emdash-media")
 
 
+def wait_until_key_works(s3: Any, bucket: str) -> None:
+    """Return once RustFS accepts the new key; only "unknown key" is repeated."""
+    deadline = time.monotonic() + KEY_WAIT_SECONDS
+    while True:
+        try:
+            s3.list_objects_v2(Bucket=bucket, MaxKeys=1)
+            return
+        except ClientError as error:
+            if error.response["Error"]["Code"] != "InvalidAccessKeyId":
+                raise ProvisionError("the CMS key cannot list its bucket") from None
+            if time.monotonic() >= deadline:
+                raise ProvisionError("RustFS does not accept the CMS key") from None
+        time.sleep(1)
+
+
+def s3_client(endpoint: str, access: str, secret: str) -> Any:
+    return boto3.client(
+        "s3",
+        endpoint_url=endpoint,
+        aws_access_key_id=access,
+        aws_secret_access_key=secret,
+        region_name="us-east-1",
+        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+    )
+
+
 def main() -> None:
     endpoint = os.environ["RUSTFS_ENDPOINT_URL"]
     root_access = os.environ["RUSTFS_ACCESS_KEY"]
     root_secret = os.environ["RUSTFS_SECRET_KEY"]
-    s3 = boto3.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=root_access,
-        aws_secret_access_key=root_secret,
-        region_name="us-east-1",
-        config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-    )
+    access = os.environ["CMS_S3_ACCESS_KEY_ID"]
+    secret = os.environ["CMS_S3_SECRET_ACCESS_KEY"]
     provision_media(
         RustfsAdmin(endpoint, root_access, root_secret),
-        s3,
-        os.environ["CMS_S3_ACCESS_KEY_ID"],
-        os.environ["CMS_S3_SECRET_ACCESS_KEY"],
+        s3_client(endpoint, root_access, root_secret),
+        access,
+        secret,
     )
+    wait_until_key_works(s3_client(endpoint, access, secret), "emdash-media")
     print("emdash-rustfs: OK: private bucket and scoped IAM user provisioned")
 
 
