@@ -781,6 +781,8 @@
         "Inhaltlich verantwortlich",
         "Datenschutzerklärung",
         "Datenschutzhinweis für Mitglieder",
+        "Datenschutzhinweis im Bestellformular",
+        "Textversion",
         "Neuen Entwurf beginnen",
         "Als Entwurf speichern",
         "Prüfen und aktivieren",
@@ -809,6 +811,10 @@
       "file": "packages/features/src/system-admin/legal-templates.ts",
       "contains": [
         "## Speicherung auf deinem Gerät",
+        "deine Tour für heute oder den nächsten Liefertag",
+        "spätestens 12 Stunden nach seinem Ende",
+        "## Karte in der Auslieferung",
+        "## Planung der Lieferung",
         "## Benachrichtigungen auf deinem Gerät",
         "[["
       ]

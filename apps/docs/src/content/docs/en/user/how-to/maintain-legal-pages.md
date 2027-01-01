@@ -4,9 +4,9 @@ description: Create, review and activate the § 5 DDG details and the texts of t
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 9
-reviewedRevision: 9
-verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+contentRevision: 10
+reviewedRevision: 10
+verifiedAgainst: b2447d8d22403cd7f74ea8d6e5256000cdc57244
 reviewer: Björn Schotte
 ---
 
@@ -62,11 +62,17 @@ app and in the acquisition app, the links are below your name or in the
    auf deinem Gerät": which data the acquisition app keeps on the device for
    offline capture (a short form of the own sign-in with name, campaigns and
    roles, own sponsors with contact name, phone number and e-mail address,
-   and entries not sent yet, for orders with invoice and delivery address),
-   that they stay on this device only and are encrypted, that unsent entries
-   expire after 14 days and that signing out in either app or another person
-   signing in deletes everything. It describes the acquisition app's offline
-   capture. Keep it only when offline capture is active; otherwise delete the
+   entries not sent yet, for orders with invoice and delivery address, and for
+   drivers their own tour), that they stay on this device only and are
+   encrypted, that unsent entries expire after 14 days and that signing out in either app or another person
+   signing in deletes everything. For the tour it names, per stop, the buyer's
+   name, delivery address, delivery contact, note for the driver, quantities
+   and map position, plus check marks not sent yet and the driver's own order
+   of stops. The app deletes the stops when the delivery window is closed, at
+   the latest 12 hours after it ends; if the app is not open then, the next
+   time it opens. When the session ends, it deletes the tour as well. The
+   section describes the acquisition app's offline capture. Keep it only when
+   offline capture is active; otherwise delete the
    whole section. The template marks this with a `[[ … ]]` note that LeonAid
    reports as an open placeholder until you remove it. The system administration switches on the
    feature flag **Offline-Erfassung in der Akquise-App** only once a notice
@@ -84,9 +90,31 @@ app and in the acquisition app, the links are below your name or in the
    feature flag **Benachrichtigungen in der Akquise-App** only once a notice
    with this section is active. Björn Schotte reviewed and approved this
    text legally as well.
-4. Format: separate paragraphs with an empty line. `## ` at the start of a line
+4. If the club uses tours (see
+   [Plan delivery tours](/en/user/how-to/plan-delivery-tours/)), keep two more
+   sections; otherwise delete them. Both carry a `[[ … ]]` note:
+   - "Karte in der Auslieferung" in the **Datenschutzhinweis für Mitglieder**:
+     the map loads map tiles from OpenStreetMap. The provider learns the IP
+     address and the map section shown.
+   - "Planung der Lieferung" in the **Datenschutzerklärung**: the delivery
+     address goes, without name, contact details and order data, to
+     OpenStreetMap's Nominatim service, which turns it into coordinates.
+
+   The system administration switches on the feature flag **Touren für Fahrer**
+   only once a version with both sections is active. If offline capture is on
+   too, "Speicherung auf deinem Gerät" must name the tour. A notice from a
+   template from before 2027 still says that no delivery data is kept on the
+   device: except the driver's own tour there, and add its data and its
+   deletion as described in step 3. Björn Schotte approved the texts about the
+   tours.
+5. If the notice right on the order form names who receives the data, add the
+   map service there as soon as the club uses tours. You maintain this text in
+   the **Datenschutz** part under **Datenschutzhinweis im Bestellformular**.
+   Enter a new **Textversion** with every change. Anyone who opened the form
+   before must reload the page before sending it.
+6. Format: separate paragraphs with an empty line. `## ` at the start of a line
    starts a heading, `- ` a list item.
-5. Choose **Als Entwurf speichern**.
+7. Choose **Als Entwurf speichern**.
 
 The `/datenschutz` page also shows the controller and the privacy contact, the
 order form's privacy notice with its legal basis (section "Bestellungen über
