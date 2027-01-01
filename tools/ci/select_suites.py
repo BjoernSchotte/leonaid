@@ -119,7 +119,7 @@ EMDASH_GROUPS = (
 # only when one of its operator inputs changed (RECOVERY_OWNERS, E-069,
 # E-072). They are not part of everything(): application code, Dockerfiles,
 # migrations and the test harness are proven by the stack suites of the same
-# pull request (every proof builds the images from HEAD; none upgrades the
+# pull request (every proof uses the images of HEAD; none upgrades the
 # application from an older release), and the nightly run repeats them all.
 RECOVERY_COMMANDS = (
     "test-backup",
@@ -944,6 +944,15 @@ def matches(path: str, patterns: Iterable[str]) -> bool:
     return any(compile_pattern(pattern).match(path) for pattern in patterns)
 
 
+def operator_input(path: str, owned: Iterable[str]) -> bool:
+    """Whether PATH is an operator input of a recovery proof. Runbooks inside
+    an owned directory are not; a Markdown file a proof reads is named itself
+    (the decision register)."""
+    if path.endswith((".md", ".mdx")):
+        return path in owned
+    return matches(path, owned)
+
+
 def everything() -> frozenset[str]:
     return frozenset(
         integration(*INTEGRATION_SHARDS) | e2e(*E2E_SHARDS) | EMDASH | frozenset(FLAGS)
@@ -1424,7 +1433,7 @@ def map_paths(
             )
         )
         selected = selected | recovery(
-            *(c for c, owned in RECOVERY_OWNERS.items() if matches(path, owned))
+            *(c for c, owned in RECOVERY_OWNERS.items() if operator_input(path, owned))
         )
         if path == CLI:
             ops = sorted(u for u in cli_units or () if ops_unit(u))

@@ -537,6 +537,12 @@ OTHER_MUTATIONS = (
     ),
     (
         "pin-drift.yml",
+        'sh tools/ci/retry-infra.sh gh workflow run "$workflow"',
+        'gh workflow run "$workflow"',
+        "must dispatch exactly the required workflows",
+    ),
+    (
+        "pin-drift.yml",
         "  actions: write\n",
         "  actions: write\n  packages: write\n",
         "permissions must be exactly",

@@ -113,6 +113,17 @@ build_shared_images() {
   return "$shared_status"
 }
 
+# build_shared_images_as COMPOSE_FUNCTION PROJECT [SERVICE...]
+#   build_shared_images for a suite whose Compose function or project has
+#   another name, or that runs several projects.
+build_shared_images_as() (
+  shared_compose=$1
+  project=$2
+  shift 2
+  compose() { "$shared_compose" "$@"; }
+  build_shared_images "$@"
+)
+
 # remove_owned_project_images PROJECT
 #   Removes the "PROJECT-<service>" images Compose built for PROJECT. An image
 #   still used by a container is kept with a warning, never forced.

@@ -630,7 +630,8 @@ pathlib.Path("/proof/restic-password").write_text(secrets.token_urlsafe(48)+"\n"
 chmod 600 "$password_file"
 
 run_plan_gate
-source_old build api public pwa web survey-validator proxy
+build_shared_images_as source_old "$source_project" \
+  api public pwa web survey-validator proxy
 create_release_manifest \
   pilot-release-v1 1.0.0 \
   "$TWENTY_UPGRADE_SOURCE_IMAGE" "$RUSTFS_UPGRADE_SOURCE_IMAGE" \
@@ -761,7 +762,8 @@ run_full_golden_journey source "$source_project" after round-2
 # Retain source data but run only one full owned stack at a time.
 source_target --profile '*' stop
 restore_source_version
-rollback_old build api public pwa web survey-validator proxy
+build_shared_images_as rollback_old "$rollback_project" \
+  api public pwa web survey-validator proxy
 rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
 run_dashboard_contract rollback
 snapshot_and_verify rollback failure-clone-before golden
@@ -832,7 +834,8 @@ fi
 
 rollback_target --profile '*' down --volumes --remove-orphans
 restore_source_version
-rollback_old build api public pwa web survey-validator proxy
+build_shared_images_as rollback_old "$rollback_project" \
+  api public pwa web survey-validator proxy
 rollback_old --profile dev-mail up --detach --wait --wait-timeout 420
 run_dashboard_contract rollback
 snapshot_and_verify rollback rollback-restored golden
