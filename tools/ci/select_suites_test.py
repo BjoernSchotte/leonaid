@@ -499,7 +499,7 @@ def main() -> int:
         "an unmapped new module runs every E2E leaf",
     )
     for path, must in (
-        ("src/leonaid/entrypoints/fastapi/routes.py", set(s.E2E_SHARDS)),
+        ("src/leonaid/entrypoints/fastapi/routes/invoices.py", set(s.E2E_SHARDS)),
         ("src/leonaid/entrypoints/fastapi/schemas.py", set(s.E2E_SHARDS)),
         ("src/leonaid/bootstrap/api.py", set(s.E2E_SHARDS)),
         ("src/leonaid/configuration.py", set(s.E2E_SHARDS)),

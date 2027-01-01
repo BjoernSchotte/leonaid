@@ -23,7 +23,7 @@ from leonaid.domain.identity import (
     IdentityPrincipal,
     UserAccount,
 )
-from leonaid.entrypoints.fastapi.routes import router
+from leonaid.entrypoints.fastapi.routes import routers
 
 
 class FixtureIdentity:
@@ -40,7 +40,8 @@ def http_app(actor: IdentityPrincipal) -> tuple[FastAPI, FixtureIdentity]:
     app = FastAPI()
     identity = FixtureIdentity(actor)
     app.state.identity_service = identity
-    app.include_router(router)
+    for router in routers:
+        app.include_router(router)
 
     @app.middleware("http")
     async def request_context(

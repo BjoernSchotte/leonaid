@@ -34,7 +34,7 @@ from leonaid.domain.sessions import (
 )
 from leonaid.domain.commitments import CommitmentSource, CommitmentStatus
 from leonaid.entrypoints.fastapi.platform import create_app
-from leonaid.entrypoints.fastapi.routes import commitment_draft
+from leonaid.entrypoints.fastapi.routes.commitments import commitment_draft
 from leonaid.entrypoints.fastapi.schemas import CreateCommitmentRequest
 
 BASE_URL = "https://offline-capture.leonaid.invalid"
