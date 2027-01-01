@@ -4,10 +4,10 @@ description: Reference for the implemented global and campaign-scoped LeonAid ro
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 7
-reviewedRevision: 7
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+contentRevision: 8
+reviewedRevision: 8
+verifiedAgainst: f9a96438a29c73b108ce0ea7915ec7b292f80493
+reviewer: Björn Schotte
 ---
 
 | Role                                           | Scope                             | Current permissions                                                                                                                                                                                                                                                                                                                         |
@@ -35,6 +35,18 @@ Only a system administrator grants global roles. A charity administrator may
 change campaign roles only in campaigns they manage. Changes apply from the
 next request; sensitive administration actions require a freshly confirmed
 login.
+
+## Change history and suspending
+
+In the administration under **Mitglieder** (members), a system admin sees the
+**Änderungsverlauf** (change history) of every account: who changed the
+status, a role or the sign-in address, and when. Other roles do not see it.
+
+To suspend or archive an account, the system admin chooses a **Grund**
+(reason): **Eigener Wunsch** (own wish), **Nicht mehr im Club** (left the
+club), **Gerät verloren** (device lost), **Verdacht auf Missbrauch** (suspected
+misuse) or **Anderer Grund** (other reason). The reason and the time then
+appear next to the status.
 
 ## Start area after sign-in
 

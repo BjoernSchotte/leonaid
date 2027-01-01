@@ -4,9 +4,9 @@ description: Lieferplanung einer Aktion aktivieren, Zeitfenster ergänzen und be
 docId: DOC-P012
 audience: [user]
 diataxis: how-to
-contentRevision: 10
-reviewedRevision: 10
-verifiedAgainst: 7425865669f0e487ad78293e8be3c472ccb69914
+contentRevision: 11
+reviewedRevision: 11
+verifiedAgainst: c39f274f8cda6b460f50b8025926eb0ab5b30b06
 reviewer: Björn Schotte
 ---
 
@@ -95,8 +95,8 @@ für sie keine Rechnung freigegeben werden: **Rechnung prüfen** zeigt
 
 Die Bestätigung lautet **Angaben gespeichert. Die Bestellung ist prüfbereit.**
 Besteller, Positionen und Preise bleiben unverändert. Ein gebuchtes Fenster
-bleibt fest, auch wenn es später stillgelegt wurde. Fakturierte Bestellungen
-lassen sich nicht mehr ändern.
+bleibt fest, auch wenn es später stillgelegt wurde. Bestellungen mit
+gestellter Rechnung lassen sich nicht mehr ändern.
 
 ### Lieferung nachträglich erfassen
 
@@ -145,8 +145,8 @@ für den Fahrer, Preise und eine Ankunftszeit je Adresse stehen nicht darin.
    Zeitzone der Lieferfenster.
 
 Ab dieser Uhrzeit geht die E-Mail am Liefertag an jede Bestellung, deren
-Fenster an diesem Tag beginnt, wenn die Bestellung prüfbereit, bestätigt oder
-fakturiert ist, eine E-Mail-Adresse des Käufers enthält und auf der Tafel
+Fenster an diesem Tag beginnt, wenn die Bestellung prüfbereit oder bestätigt
+ist oder ihre Rechnung gestellt ist, wenn sie eine E-Mail-Adresse des Käufers enthält und auf der Tafel
 **Auslieferung** noch nicht abgehakt ist. Das gilt für jede Herkunft, auch für
 Bestellungen aus dem öffentlichen Formular. LeonAid prüft alle fünf Minuten;
 die E-Mail kommt also bis zu fünf Minuten nach der gewählten Uhrzeit. Eine

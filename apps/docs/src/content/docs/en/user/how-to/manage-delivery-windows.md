@@ -4,9 +4,9 @@ description: Enable campaign delivery planning, add time windows, and retire exi
 docId: DOC-P012
 audience: [user]
 diataxis: how-to
-contentRevision: 10
-reviewedRevision: 10
-verifiedAgainst: 7425865669f0e487ad78293e8be3c472ccb69914
+contentRevision: 11
+reviewedRevision: 11
+verifiedAgainst: c39f274f8cda6b460f50b8025926eb0ab5b30b06
 reviewer: Björn Schotte
 ---
 

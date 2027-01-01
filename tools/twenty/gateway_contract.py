@@ -487,6 +487,17 @@ async def exercise_match_keys(
     )
     if ids(by_key) != {variant.twenty_id} or ids(found) != {variant.twenty_id}:
         raise ContractFailure("spelling variant was not found exactly via the key")
+    # The next-word filter finds the legal form, not a longer word.
+    for prefix, expected in (
+        ("poc031 baeckerei sonnenschein", {variant.twenty_id}),
+        ("poc031 baeckerei sonnen", set()),
+    ):
+        by_prefix = await gateway.find_companies_by_match_key_prefix(
+            prefix,
+            correlation_id="poc031:keys:prefix",
+        )
+        if ids(by_prefix) != expected:
+            raise ContractFailure(f"key prefix lookup is wrong for {prefix!r}")
 
     twins = await gateway.create_companies(
         (

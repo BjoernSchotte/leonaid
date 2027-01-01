@@ -1226,6 +1226,10 @@ html:has(.tour-dock) .toaster {
     var(--pwa-tab-h) + var(--s-1) + var(--hair) + env(safe-area-inset-bottom)
   );
 }
+/* The stop's sheet takes its place from the map, so no pin hides behind it. */
+.tour:has(> .tour-dock) > .tour-mapview {
+  padding-bottom: var(--tour-dock-h, 0px);
+}
 .tour:has(.tour-mapview) {
   padding-bottom: 0;
 }
@@ -1258,13 +1262,23 @@ html:has(.tour-dock) .toaster {
   font-size: var(--fs-sm);
 }
 /* The map view's sheet: a close button above the stop's head. */
-.tour-dock:has(> .tour-dock-close) {
+.tour-dock:has(> .tour-dock-close):not(:has(> .tour-dock-grip)) {
   padding-top: 44px;
 }
 .tour-dock-close.btn {
   position: absolute;
   top: 0;
   right: var(--s-2);
+}
+/* The grip shares the row with the close button. */
+.tour-dock-close ~ .tour-dock-grip {
+  width: calc(100% - 2 * 48px);
+  margin-inline: auto;
+}
+/* A long note scrolls in the card; the map keeps its share of the screen. */
+.tour-mapview ~ .tour-dock {
+  max-height: 55dvh;
+  overflow-y: auto;
 }
 
 /* ---------- planner map (§6.1, §6.4) ---------- */

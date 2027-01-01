@@ -273,6 +273,29 @@
         "property-type-changed:MemberRoleChangeResponse.role"
       ],
       "rationale": "Global role privacy_officer (\"Datenschutz\"), approved by Björn on 2026-12-28: the club names a privacy officer who runs lookups, exports, revocations and erasures without system administration. The global role enum gains one value in the role path parameter and in three responses. Only the generated client and the apps in this repository (web, PWA, campaign site) read it, regenerated and handled in the same change."
+    },
+    {
+      "oldSha256": "e3a01e46019d2bd7efab051eb5098de20f52d2cc0857d2cc0cf18dcd50c39e5f",
+      "newSha256": "8d9ab0b1c44c5f5e3feca0e174e2cd76ea9745f9e41ed32f208870c4109db2cb",
+      "changes": [
+        "property-type-changed:ActivityFeedItemResponse.commitmentId",
+        "property-type-changed:ActivityFeedItemResponse.currency",
+        "property-type-changed:ActivityFeedItemResponse.eventType",
+        "property-type-changed:ActivityFeedItemResponse.publicReference",
+        "property-type-changed:ActivityFeedItemResponse.totalBoxes",
+        "property-type-changed:ActivityFeedItemResponse.totalMinor",
+        "property-type-changed:ActivityFeedItemResponse.totalPieces"
+      ],
+      "rationale": "The activity feed also lists contacts, orders recorded by members and cancellations. The event type enum gains three values, and the order fields are null for a contact. A client receives such entries only when it sends the new query parameter events; without it the answer stays as before, so a cached older PWA keeps working. Only the generated client and the web app and PWA of this repository read the feed, regenerated and handled in the same change. Decided by Claude under Björn's standing instruction to decide gate entries and report them."
+    },
+    {
+      "oldSha256": "e1a9a2b7e8faf2b7afbb907ecd5890c0799e23d9257ff85915019a0e11024076",
+      "newSha256": "1df1b7ae3468bb0cd84bed7ee5e155dcbf5fb0e20fc56461fe5577bb5677a923",
+      "changes": [
+        "property-type-changed:PrivacyConsentResponse.purpose",
+        "property-type-changed:PrivacySuppressionResponse.purpose"
+      ],
+      "rationale": "The purpose enum of consent and suppression records gains club_newsletter and inbox_case_handling. The order form and the inbox module already store them, and the privacy endpoints failed for every person with such a record. Only the generated client and the web app of this repository read these endpoints, regenerated and handled in the same change. Decided by Claude under Björn's standing instruction to decide gate entries and report them."
     }
   ]
 }

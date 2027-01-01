@@ -66,6 +66,12 @@ class RecordingCrm:
         self.calls.append("find_companies_by_match_key")
         return ()
 
+    async def find_companies_by_match_key_prefix(
+        self, match_key: str, *, correlation_id: str
+    ) -> tuple[CompanyRecord, ...]:
+        self.calls.append("find_companies_by_match_key_prefix")
+        return ()
+
     async def find_people_by_match_key(
         self, match_key: str, *, correlation_id: str
     ) -> tuple[PersonRecord, ...]:

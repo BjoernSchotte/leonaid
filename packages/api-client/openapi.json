@@ -46,6 +46,45 @@
         "title": "AcceptInvitationRequest",
         "type": "object"
       },
+      "AcquirerActivityResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastcontactat"
+          },
+          "sponsorCount": {
+            "minimum": 0.0,
+            "title": "Sponsorcount",
+            "type": "integer"
+          },
+          "userId": {
+            "format": "uuid",
+            "title": "Userid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "sponsorCount",
+          "lastContactAt"
+        ],
+        "title": "AcquirerActivityResponse",
+        "type": "object"
+      },
       "AcquirerDashboardResponse": {
         "additionalProperties": false,
         "properties": {
@@ -72,6 +111,14 @@
       "AcquisitionActivityBoardResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirers": {
+            "description": "Every active acquirer of the action, the longest silent first; for `scope=action` only.",
+            "items": {
+              "$ref": "#/components/schemas/AcquirerActivityResponse"
+            },
+            "title": "Acquirers",
+            "type": "array"
+          },
           "actionId": {
             "format": "uuid",
             "title": "Actionid",
@@ -222,6 +269,30 @@
       "AcquisitionActivityWorkItemResponse": {
         "additionalProperties": false,
         "properties": {
+          "acquirerDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acquirerdisplayname"
+          },
+          "acquirerUserId": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Whose assignment this row is.",
+            "title": "Acquireruserid"
+          },
           "assignedAcquirers": {
             "items": {
               "$ref": "#/components/schemas/AssignedAcquirerResponse"
@@ -278,6 +349,19 @@
               }
             ],
             "title": "Email"
+          },
+          "lastContactAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sponsor's latest recorded contact in this action, by any acquirer; set for `scope=action` only.",
+            "title": "Lastcontactat"
           },
           "nextAction": {
             "anyOf": [
@@ -1307,19 +1391,67 @@
             "title": "Actionname",
             "type": "string"
           },
+          "actorDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who did it; null for a public order.",
+            "title": "Actordisplayname"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "phone",
+                  "email",
+                  "in_person"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a contact.",
+            "title": "Channel"
+          },
           "commitmentId": {
-            "format": "uuid",
-            "title": "Commitmentid",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitmentid"
           },
           "currency": {
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Currency",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
           },
           "eventType": {
-            "const": "public_order_received",
+            "enum": [
+              "public_order_received",
+              "order_recorded",
+              "commitment_cancelled",
+              "contact_recorded"
+            ],
             "title": "Eventtype",
             "type": "string"
           },
@@ -1345,6 +1477,26 @@
             "title": "Occurredat",
             "type": "string"
           },
+          "outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "reached",
+                  "no_answer",
+                  "interested",
+                  "follow_up",
+                  "committed",
+                  "declined"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Set for a contact.",
+            "title": "Outcome"
+          },
           "partyDisplayName": {
             "title": "Partydisplayname",
             "type": "string"
@@ -1363,8 +1515,15 @@
             "type": "string"
           },
           "publicReference": {
-            "title": "Publicreference",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publicreference"
           },
           "quantities": {
             "items": {
@@ -1386,20 +1545,41 @@
             "title": "Readat"
           },
           "totalBoxes": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "deprecated": true,
-            "minimum": 0.0,
-            "title": "Totalboxes",
-            "type": "integer"
+            "title": "Totalboxes"
           },
           "totalMinor": {
-            "minimum": 0.0,
-            "title": "Totalminor",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalminor"
           },
           "totalPieces": {
-            "minimum": 0.0,
-            "title": "Totalpieces",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totalpieces"
           }
         },
         "required": [
@@ -3120,6 +3300,25 @@
             "minimum": 1.0,
             "title": "Expectedrevision",
             "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "own_request",
+                  "left_club",
+                  "device_lost",
+                  "misuse_suspected",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the account is suspended or archived; kept in the audit log.",
+            "title": "Reason"
           },
           "status": {
             "enum": [
@@ -10486,6 +10685,30 @@
             ],
             "title": "Lasterrordetail"
           },
+          "lastRetriedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The latest manual restart after a final failure.",
+            "title": "Lastretriedat"
+          },
+          "lastRetriedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lastretriedbydisplayname"
+          },
           "messageId": {
             "anyOf": [
               {
@@ -10505,6 +10728,18 @@
             "format": "date-time",
             "title": "Requestedat",
             "type": "string"
+          },
+          "requestedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who requested this delivery.",
+            "title": "Requestedbydisplayname"
           },
           "sentAt": {
             "anyOf": [
@@ -10985,6 +11220,18 @@
       "InvoiceRecordResponse": {
         "additionalProperties": false,
         "properties": {
+          "approvedByDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who approved and thereby issued the invoice.",
+            "title": "Approvedbydisplayname"
+          },
           "buyerDisplayName": {
             "title": "Buyerdisplayname",
             "type": "string"
@@ -12652,6 +12899,169 @@
           "partial"
         ],
         "title": "MemberDirectoryResponse",
+        "type": "object"
+      },
+      "MemberHistoryEntryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "actionName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actionname"
+          },
+          "actorDisplayName": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null: changed from the server's command line.",
+            "title": "Actordisplayname"
+          },
+          "eventType": {
+            "enum": [
+              "identity.account.created",
+              "identity.account.status_changed",
+              "identity.global_role.granted",
+              "identity.global_role.revoked",
+              "identity.action_membership.granted",
+              "identity.action_membership.revoked",
+              "identity.email_change.requested",
+              "identity.email_change.confirmed"
+            ],
+            "title": "Eventtype",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "newStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invited",
+                  "active",
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newstatus"
+          },
+          "occurredAt": {
+            "format": "date-time",
+            "title": "Occurredat",
+            "type": "string"
+          },
+          "previousStatus": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invited",
+                  "active",
+                  "suspended",
+                  "archived"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previousstatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "own_request",
+                  "left_club",
+                  "device_lost",
+                  "misuse_suspected",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "roleLabel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolelabel"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "invitation",
+                  "action_created",
+                  "action_admins"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the change came about: an accepted invitation, the creation of the action, or its list of responsible admins. Null: changed in the member administration or on the server.",
+            "title": "Via"
+          }
+        },
+        "required": [
+          "id",
+          "eventType",
+          "occurredAt",
+          "actorDisplayName",
+          "actionName",
+          "roleLabel",
+          "previousStatus",
+          "newStatus",
+          "reason",
+          "via"
+        ],
+        "title": "MemberHistoryEntryResponse",
+        "type": "object"
+      },
+      "MemberHistoryResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemberHistoryEntryResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "MemberHistoryResponse",
         "type": "object"
       },
       "MemberRoleChangeResponse": {
@@ -14765,6 +15175,18 @@
             "title": "Id",
             "type": "string"
           },
+          "legalBasis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legal basis in force for the acknowledged notice; null: none on file. An explicit consent is its own basis.",
+            "title": "Legalbasis"
+          },
           "legalBasisStatus": {
             "enum": [
               "legal_review_pending",
@@ -14773,11 +15195,25 @@
             "title": "Legalbasisstatus",
             "type": "string"
           },
+          "legalConfigurationVersion": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The legal configuration version it comes from.",
+            "title": "Legalconfigurationversion"
+          },
           "purpose": {
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
@@ -14990,6 +15426,43 @@
               }
             ],
             "title": "Deliverywindowsnapshot"
+          },
+          "photoConsentAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Consent to photos at the delivery; null: none.",
+            "title": "Photoconsentat"
+          },
+          "photoConsentRevokedAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When that consent was withdrawn; null: it holds.",
+            "title": "Photoconsentrevokedat"
+          },
+          "photoConsentTextVersion": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photoconsenttextversion"
           }
         },
         "required": [
@@ -15219,7 +15692,9 @@
             "enum": [
               "public_order_fulfilment",
               "acquisition",
-              "marketing"
+              "marketing",
+              "club_newsletter",
+              "inbox_case_handling"
             ],
             "title": "Purpose",
             "type": "string"
@@ -20093,6 +20568,14 @@
             ],
             "title": "Partykind",
             "type": "string"
+          },
+          "similarCandidates": {
+            "description": "Only without an exact match: companies whose name differs in the legal form. Select one, or create the sponsor without a selection.",
+            "items": {
+              "$ref": "#/components/schemas/SponsorMatchCandidateResponse"
+            },
+            "title": "Similarcandidates",
+            "type": "array"
           },
           "status": {
             "enum": [
@@ -33303,6 +33786,24 @@
             }
           },
           {
+            "description": "Which events to list. The default lists public orders only, for clients that do not know the member-made events.",
+            "in": "query",
+            "name": "events",
+            "required": false,
+            "schema": {
+              "default": "public_orders",
+              "description": "Which events to list. The default lists public orders only, for clients that do not know the member-made events.",
+              "enum": [
+                "public_orders",
+                "all",
+                "orders",
+                "contacts"
+              ],
+              "title": "Events",
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "offset",
             "required": false,
@@ -33407,6 +33908,24 @@
     "/api/v1/activity-feed/read": {
       "post": {
         "operationId": "markActivityFeedRead",
+        "parameters": [
+          {
+            "description": "Which events to mark. A client that lists public orders only must not mark entries its user never saw.",
+            "in": "query",
+            "name": "events",
+            "required": false,
+            "schema": {
+              "default": "public_orders",
+              "description": "Which events to mark. A client that lists public orders only must not mark entries its user never saw.",
+              "enum": [
+                "public_orders",
+                "all"
+              ],
+              "title": "Events",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -34902,6 +35421,99 @@
         ]
       }
     },
+    "/api/v1/admin/members/{user_id}/history": {
+      "get": {
+        "operationId": "getMemberHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemberHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Get Member History",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/admin/members/{user_id}/status": {
       "patch": {
         "operationId": "changeMemberStatus",
@@ -35671,6 +36283,112 @@
           }
         },
         "summary": "Lookup Privacy Subject",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/api/v1/admin/privacy/orders/{commitment_id}/photo-consent/revoke": {
+      "post": {
+        "operationId": "revokePrivacyPhotoConsent",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "commitment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Commitment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokePrivacyConsentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Keine gültige serverseitige Sitzung."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Die angemeldete Persona besitzt nicht die nötigen Rechte."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Endpunkt oder Fachobjekt wurde nicht gefunden."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Änderung kollidiert mit dem aktuellen Zustand."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Transport- oder Fachvalidierung ist fehlgeschlagen."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unerwarteter interner Fehler."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Eine erforderliche externe Anbindung ist nicht konfiguriert."
+          }
+        },
+        "summary": "Revoke Privacy Photo Consent",
         "tags": [
           "privacy"
         ]

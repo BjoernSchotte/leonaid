@@ -370,9 +370,16 @@ test("complete Krapfentaxi journey without database intervention", async ({
   const publicOrder = await submitPublicOrder(publicPage, identity);
 
   await memberPage.goto(`${baseUrl}/app/activities`);
-  const feedEntry = memberPage
+  const feedEntries = memberPage
     .getByTestId("activity-feed-entry")
     .filter({ hasText: identity.company });
+  // The order the member recorded, already read, and the public order.
+  await expect(
+    feedEntries.and(memberPage.locator('[data-event-type="order_recorded"]')),
+  ).toHaveAttribute("data-read", "true");
+  const feedEntry = feedEntries.and(
+    memberPage.locator('[data-event-type="public_order_received"]'),
+  );
   await expect(feedEntry).toHaveCount(1);
   await expect(feedEntry).toContainText("1 Box");
 

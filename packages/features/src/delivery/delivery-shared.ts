@@ -58,6 +58,14 @@ export function longDay(day: string) {
   }).format(new Date(`${day}T12:00:00Z`));
 }
 
+/** The entry of a day menu; `today` is the current day in the action's zone. */
+export function dayOption(day: string, zone: string, now = new Date()) {
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: zone }).format(
+    now,
+  );
+  return day < today ? `${longDay(day)} (vergangen)` : longDay(day);
+}
+
 /** "Lieferweg 2, 86150 Augsburg", or null without an address. */
 export function dropAddress(drop: DeliveryDropResponse) {
   const address = drop.address;

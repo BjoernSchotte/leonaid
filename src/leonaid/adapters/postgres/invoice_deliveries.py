@@ -789,6 +789,9 @@ class AsyncpgInvoiceDeliveryRepository:
             SELECT
                 delivery.*,
                 document.document_type,
+                requester.display_name AS requested_by_display_name,
+                event.last_manual_retry_at,
+                retrier.display_name AS retried_by_display_name,
                 event.status AS outbox_status,
                 event.attempts,
                 event.last_error_code,
@@ -800,6 +803,10 @@ class AsyncpgInvoiceDeliveryRepository:
               ON document.id = delivery.generated_document_id
             JOIN outbox_event AS event
               ON event.id = delivery.outbox_event_id
+            LEFT JOIN user_account AS requester
+              ON requester.id = delivery.requested_by_user_id
+            LEFT JOIN user_account AS retrier
+              ON retrier.id::text = event.last_manual_retry_by
             LEFT JOIN mail_delivery AS mail
               ON mail.outbox_event_id = event.id
             WHERE delivery.id = $1
@@ -868,6 +875,9 @@ class AsyncpgInvoiceDeliveryRepository:
             can_retry=outbox_status == "dead_letter" and sent_at is None,
             kind=KINDS[str(row["document_type"])],
             donation_id=row["donation_id"],
+            requested_by_display_name=row.get("requested_by_display_name"),
+            last_retried_at=row.get("last_manual_retry_at"),
+            last_retried_by_display_name=row.get("retried_by_display_name"),
         )
 
     @staticmethod

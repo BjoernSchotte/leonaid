@@ -362,7 +362,7 @@ def main() -> None:
             "OR photo_consent_text_version IS NOT NULL"
         ).fetchall()
         assert db.execute(
-            "SELECT to_jsonb(commitment) - 'delivery_window_id' - 'delivery_window_snapshot' - 'delivery_contact_snapshot' - 'captured_at' - 'public_reference' - 'donation_pledge_minor' - 'photo_consent_at' - 'photo_consent_text_version' FROM commitment ORDER BY id"
+            "SELECT to_jsonb(commitment) - 'delivery_window_id' - 'delivery_window_snapshot' - 'delivery_contact_snapshot' - 'captured_at' - 'public_reference' - 'donation_pledge_minor' - 'photo_consent_at' - 'photo_consent_text_version' - 'photo_consent_revoked_at' FROM commitment ORDER BY id"
         ).fetchall() == [
             (
                 {

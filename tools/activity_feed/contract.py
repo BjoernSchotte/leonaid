@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import os
-from collections.abc import Mapping
+from collections.abc import Set as AbstractSet, Mapping
 from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid5
@@ -29,6 +29,14 @@ MUSTERWERK_ID = UUID("40000000-0000-4000-8000-000000000001")
 DOPPELKONTAKT_ID = UUID("40000000-0000-4000-8000-000000000003")
 FREIE_FIRMA_ID = UUID("40000000-0000-4000-8000-000000000004")
 KLARA_ID = UUID("10000000-0000-4000-8000-000000000002")
+# Every charity admin of the action: Klara and the multi-role members Mara and Kai.
+CHARITY_ADMIN_IDS = frozenset(
+    {
+        KLARA_ID,
+        UUID("10000000-0000-4000-8000-000000000011"),
+        UUID("10000000-0000-4000-8000-000000000012"),
+    }
+)
 ANNA_ID = UUID("10000000-0000-4000-8000-000000000004")
 BERND_ID = UUID("10000000-0000-4000-8000-000000000005")
 CARLA_ID = UUID("10000000-0000-4000-8000-000000000006")
@@ -165,7 +173,7 @@ async def assert_recipients(
     *,
     commitment_id: UUID,
     party_id: UUID,
-    expected_recipients: set[UUID],
+    expected_recipients: AbstractSet[UUID],
 ) -> UUID:
     event = await connection.fetchrow(
         """
@@ -260,6 +268,48 @@ async def get_feed(
     return payload
 
 
+async def prove_handover_ends_visibility(
+    api: httpx.AsyncClient, connection: asyncpg.Connection[Any], token: str
+) -> None:
+    """A recipient who no longer has the sponsor sees and changes nothing of it."""
+
+    before = await get_feed(api, token=token, label="before-handover")
+    entry = next(
+        item for item in feed_items(before) if item["partyId"] == str(DOPPELKONTAKT_ID)
+    )
+    status = await connection.fetchval(
+        "SELECT status FROM acquisition_assignment WHERE id = $1",
+        ANNA_DOPPELKONTAKT_ASSIGNMENT,
+    )
+    await connection.execute(
+        "UPDATE acquisition_assignment SET status = 'handed_over' WHERE id = $1",
+        ANNA_DOPPELKONTAKT_ASSIGNMENT,
+    )
+    try:
+        after = await get_feed(api, token=token, label="after-handover")
+        changed = await authenticated_request(
+            api,
+            "PATCH",
+            f"/api/v1/activity-feed/{entry['id']}",
+            token,
+            "poc082:after-handover-write",
+            {"read": True},
+        )
+    finally:
+        await connection.execute(
+            "UPDATE acquisition_assignment SET status = $2 WHERE id = $1",
+            ANNA_DOPPELKONTAKT_ASSIGNMENT,
+            status,
+        )
+    if (
+        any(item["partyId"] == str(DOPPELKONTAKT_ID) for item in feed_items(after))
+        or after["total"] != before["total"] - 1
+        or after["unreadCount"] != before["unreadCount"] - 1
+        or changed.status_code != 404
+    ):
+        raise ContractFailure("A former acquirer still sees the sponsor's entries")
+
+
 async def exercise(connection: asyncpg.Connection[Any]) -> None:
     tokens = await seed_sessions(connection)
     async with httpx.AsyncClient(
@@ -317,7 +367,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             connection,
             commitment_id=unassigned_commitment,
             party_id=FREIE_FIRMA_ID,
-            expected_recipients={KLARA_ID},
+            expected_recipients=CHARITY_ADMIN_IDS,
         )
 
         anna = await get_feed(api, token=tokens[ANNA_ID], label="anna")
@@ -487,6 +537,8 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
                 {"read": False},
             )
             restored.raise_for_status()
+
+        await prove_handover_ends_visibility(api, connection, tokens[ANNA_ID])
 
         event_count = await connection.fetchval(
             """

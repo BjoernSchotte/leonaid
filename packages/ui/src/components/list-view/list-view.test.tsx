@@ -390,7 +390,7 @@ describe("ListView rendering", () => {
     expect(rowLinks().map((link) => link.textContent)).toEqual([
       "B-003 Café Mitte",
     ]);
-    expect(screen.getByText("1 von 4")).toBeTruthy();
+    expect(screen.getByText("1 von 4 angezeigt")).toBeTruthy();
     expect(window.location.search).toBe("?q=caf%C3%A9");
   });
 
@@ -637,6 +637,34 @@ describe("inline edits", () => {
 });
 
 describe("saved views", () => {
+  it("resetting the filters of a view leads to the view of everything", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Neu" }));
+    expect(rowLinks()).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Zurücksetzen" }));
+    expect(rowLinks()).toHaveLength(4);
+    expect(
+      screen.getByRole("button", { name: "Alle", pressed: true }),
+    ).toBeTruthy();
+    expect(screen.queryByText("(geändert)")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Neu", pressed: false }),
+    ).toBeTruthy();
+  });
+
+  it("resetting an empty view leads to the view of everything", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "Neu" }));
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: "zzz" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filter und Suche zurücksetzen" }),
+    );
+    expect(rowLinks()).toHaveLength(4);
+    expect(window.location.search).toBe("");
+  });
+
   it("saves the current filters under leonaid.views.<id>", async () => {
     render(<Harness />);
     fireEvent.change(screen.getByRole("combobox", { name: "Sortieren" }), {
@@ -755,7 +783,7 @@ describe("palette commands", () => {
 
     runCommand("Filter zurücksetzen");
     expect(rowLinks()).toHaveLength(4);
-    expect(window.location.search).toBe("?view=new&f=none");
+    expect(window.location.search).toBe("");
 
     runCommand("Alle Bestellungen auswählen");
     expect(screen.getByText("4 ausgewählt")).toBeTruthy();

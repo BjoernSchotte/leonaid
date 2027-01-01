@@ -4,9 +4,9 @@ description: Die Lieferstopps in der App abarbeiten, Lieferungen abhaken, Stopps
 docId: DOC-P052
 audience: [user]
 diataxis: how-to
-contentRevision: 2
-reviewedRevision: 2
-verifiedAgainst: 278f0c5658d87a7aaa1829609e883c816d35340b
+contentRevision: 3
+reviewedRevision: 3
+verifiedAgainst: a04dd7831f24fbdbe4d711dbe2addab1e490b78d
 reviewer: Björn Schotte
 ---
 
@@ -21,8 +21,11 @@ wenn das Feature-Flag `delivery.tours` an ist. Ohne Flag nutze
    Adresse, Kontakt und Menge, ohne Beträge.
 2. Der feste Block **Nächster Stopp** unten zeigt den nächsten offenen Stopp.
    Er hat **Zugestellt** und **Nicht da**.
-3. Die Karte zeigt deine Stopps. Ein zusätzlicher Link öffnet den Ort in
-   OpenStreetMap.
+3. **Karte** oben zeigt deine Stopps auf einer großen Karte. Der nächste Stopp
+   mit Adresse und **Zugestellt** bleibt darunter stehen. Schließt du ihn, holt
+   ihn der Knopf **Nächster Stopp** zurück. Eingeklappt zeigt er nur Name,
+   Menge und **Zugestellt**. In der Liste öffnet ein Link am Kartenbild den Ort
+   in OpenStreetMap.
 4. Ein **Hinweis für den Fahrer** vom Kunden steht im Block „Nächster Stopp“
    und in der Stoppzeile.
 
@@ -46,8 +49,8 @@ Karten auf deinem Gerät nicht verfügbar ist, nutze eine der anderen Wahlen.
 ## Umsortieren
 
 Ziehe einen Stopp am Griff. LeonAid speichert beim Ablegen und zeigt
-**Rückgängig**. Um zur Reihenfolge der Planung zurückzukehren, wähle **Zurück
-zur Planung** im ⋮-Menü.
+**Rückgängig**. Um zur Reihenfolge der Planung zurückzukehren, wähle **Geplante
+Reihenfolge wiederherstellen** im ⋮-Menü.
 
 ## Offline
 

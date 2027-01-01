@@ -16,6 +16,15 @@ represent any real Lions Club or real sponsors.
 - **Finn Finanzen** holds the action-scoped finance role.
 - **Gesa Gesperrt** has a membership but sees no action because her user status
   is blocked.
+- **Dana Datenschutz** holds only the global `privacy_officer` role.
+- **Frieda Freigabe** holds only the global `finance_manager` role.
+- **Mara Mehrfach** is global `finance_manager` and, in the running action,
+  charity admin and acquirer at the same time.
+- **Kai Kombi** is charity admin and acquirer of the running action.
+
+A user's `role` is the primary role: `SYSTEM_ADMIN`, `FINANCE_MANAGER` and
+`PRIVACY_OFFICER` are seeded as global roles, action roles come from
+`actionMemberships`, so one person can hold several roles.
 
 ## Conflict and visibility cases
 

@@ -26,6 +26,7 @@ import {
   cn,
   DetailProps,
   DetailSection,
+  DetailTimeline,
   Icon,
   NextStep,
   StatusLabel,
@@ -42,11 +43,13 @@ import {
   relativeDay,
   shortDate,
 } from "./invoice-format";
+import { invoiceHistory } from "./invoice-history";
 import {
   cancellationDeliveryCommandStorageKey,
   cancellationDocumentCommandStorageKey,
   commandKey,
   deliveryCommandStorageKey,
+  documentProducedAt,
   forgetCommandKey,
   invoiceDispatchLabels,
   invoiceSettlement,
@@ -75,6 +78,8 @@ export interface InvoiceDetailProps {
    * issuing a missing cancellation invoice and settling its refund.
    */
   readonly canManageSettlement: boolean;
+  /** The account may open the order list (managers and "Finanzen verwalten"). */
+  readonly canReadOrder: boolean;
   readonly onCommand: (
     command: InvoiceCommand,
     row: InvoiceRow,
@@ -160,6 +165,7 @@ const deliveryStatus = {
 export function InvoiceDetail({
   canManageDelivery,
   canManageSettlement,
+  canReadOrder,
   client,
   onChanged,
   onCommand,
@@ -192,17 +198,6 @@ export function InvoiceDetail({
       variant={size ? "ghost" : "primary"}
     >
       {label}
-    </Button>
-  );
-  const cancelInvoice = (size?: "sm") => (
-    <Button
-      data-testid="open-cancellation-form"
-      icon={Ban}
-      onClick={() => onCommand("cancellation", row)}
-      size={size}
-      variant="ghost"
-    >
-      Stornieren
     </Button>
   );
 
@@ -260,7 +255,6 @@ export function InvoiceDetail({
       (settlement === "outstanding" || settlement === "partial") ? (
         <NextStep
           action={recordPayment("Zahlung erfassen")}
-          alternatives={cancelInvoice()}
           consequence={
             settlement === "partial"
               ? `${money(settlementState.paidMinor)} von ${money(invoice.grossMinor)} eingegangen, ${money(record.openMinor)} offen. Erfassen Sie jeden weiteren Zahlungseingang.`
@@ -280,7 +274,6 @@ export function InvoiceDetail({
       (settlement === "paid" || settlement === "overpaid") ? (
         <div className="cluster">
           {recordPayment("Weitere Zahlung erfassen", "sm")}
-          {cancelInvoice("sm")}
         </div>
       ) : null}
 
@@ -406,7 +399,11 @@ export function InvoiceDetail({
                   },
                 ]
               : []),
-            { label: "Ausgestellt", value: shortDate(invoice.issuedAt, today) },
+            { label: "Ausgestellt", value: formatDate(invoice.issuedAt) },
+            {
+              label: "Freigegeben",
+              value: `${record.approvedByDisplayName ?? "Berechtigte Rolle"}, ${formatDateTime(invoice.issuedAt)}`,
+            },
             { label: "Leistungsdatum", value: formatDate(invoice.serviceOn) },
             {
               label: "Fällig",
@@ -417,16 +414,22 @@ export function InvoiceDetail({
               value: <span className="mono">{invoice.paymentReference}</span>,
             },
             { label: "Versand", value: invoiceDispatchLabels[row.dispatch] },
-            {
-              label: "Bestellung",
-              value: (
-                <a
-                  href={`${ADMIN_BASE}orders?action=${encodeURIComponent(invoice.actionId)}&open=${encodeURIComponent(invoice.commitmentId)}`}
-                >
-                  Bestellung öffnen
-                </a>
-              ),
-            },
+            // "Finanzen lesen" does not open orders; no link into a page
+            // that would refuse the account.
+            ...(canReadOrder
+              ? [
+                  {
+                    label: "Bestellung",
+                    value: (
+                      <a
+                        href={`${ADMIN_BASE}orders?action=${encodeURIComponent(invoice.actionId)}&open=${encodeURIComponent(invoice.commitmentId)}`}
+                      >
+                        Bestellung öffnen
+                      </a>
+                    ),
+                  },
+                ]
+              : []),
           ]}
         />
         {invoice.taxMinor > 0 ? (
@@ -591,6 +594,12 @@ export function InvoiceDetail({
         />
       ) : null}
 
+      <DetailSection title="Verlauf">
+        <div data-testid="invoice-history">
+          <DetailTimeline items={invoiceHistory(record)} />
+        </div>
+      </DetailSection>
+
       <DetailSection title="Rechnungssteller bei Ausstellung">
         <div data-testid={`invoice-payment-details-${invoice.id}`}>
           <DetailProps
@@ -629,6 +638,27 @@ export function InvoiceDetail({
           />
         </div>
       </DetailSection>
+
+      {/* Final and rare: away from "Zahlung erfassen", with its effect. */}
+      {canManageSettlement && !cancellation ? (
+        <DetailSection title="Rechnung stornieren">
+          <div className="inv-cancel-section">
+            <p className="small muted">
+              Hebt die Rechnung vollständig und endgültig auf und stellt eine
+              Stornorechnung aus. Vorher fragt LeonAid nach dem Grund.
+            </p>
+            <Button
+              data-testid="open-cancellation-form"
+              icon={Ban}
+              onClick={() => onCommand("cancellation", row)}
+              size="sm"
+              variant="danger"
+            >
+              Stornieren
+            </Button>
+          </div>
+        </DetailSection>
+      ) : null}
     </div>
   );
 }
@@ -1236,7 +1266,7 @@ function DocumentListItem({
     generated.id,
     filename,
   );
-  const createdAt = generated.availableAt ?? generated.createdAt;
+  const createdAt = documentProducedAt(generated);
   return (
     <ul
       aria-busy={busy || undefined}

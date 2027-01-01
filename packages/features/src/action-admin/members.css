@@ -211,3 +211,24 @@
     padding: 0 0 var(--s-3);
   }
 }
+
+/* One access command with its effect; each stands on its own. */
+.member-access-choice {
+  display: grid;
+  justify-items: start;
+  gap: var(--s-2);
+  margin-block-start: var(--s-3);
+}
+.member-access-choice + .member-access-choice {
+  margin-block-start: var(--s-4);
+  padding-block-start: var(--s-4);
+  border-block-start: var(--hair) solid var(--border);
+}
+.member-access-choice p {
+  margin: 0;
+}
+
+.member-detail .member-status-since {
+  display: block;
+  margin-block-start: var(--s-1);
+}

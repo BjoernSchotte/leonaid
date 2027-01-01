@@ -484,7 +484,7 @@ class Proof:
             self.orders[name][1] for name in order
         ]
         assert values[0]["Besteller"] == f"Bäckerei {self.data.tag} cora"
-        assert values[0]["Status"] == "Fakturiert"
+        assert values[0]["Status"] == "Rechnung gestellt"
         assert values[2]["Status"] == "Prüfbereit"
         assert values[0]["Rechnungsnummer"] == self.invoices["cora"][1]
         assert values[0]["Rechnungsstatus"] == "Offen"

@@ -65,6 +65,38 @@
       "familyName": "Gesperrt",
       "role": "ACQUIRER",
       "status": "LOCKED"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000009",
+      "email": "dana.datenschutz@leonaid.invalid",
+      "givenName": "Dana",
+      "familyName": "Datenschutz",
+      "role": "PRIVACY_OFFICER",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000010",
+      "email": "frieda.freigabe@leonaid.invalid",
+      "givenName": "Frieda",
+      "familyName": "Freigabe",
+      "role": "FINANCE_MANAGER",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000011",
+      "email": "mara.mehrfach@leonaid.invalid",
+      "givenName": "Mara",
+      "familyName": "Mehrfach",
+      "role": "FINANCE_MANAGER",
+      "status": "ACTIVE"
+    },
+    {
+      "id": "10000000-0000-4000-8000-000000000012",
+      "email": "kai.kombi@leonaid.invalid",
+      "givenName": "Kai",
+      "familyName": "Kombi",
+      "role": "CHARITY_ADMIN",
+      "status": "ACTIVE"
     }
   ],
   "featureFlags": [
@@ -200,6 +232,30 @@
       "id": "21000000-0000-4000-8000-000000000008",
       "actionId": "20000000-0000-4000-8000-000000000001",
       "userId": "10000000-0000-4000-8000-000000000008",
+      "role": "ACQUIRER"
+    },
+    {
+      "id": "21000000-0000-4000-8000-000000000009",
+      "actionId": "20000000-0000-4000-8000-000000000001",
+      "userId": "10000000-0000-4000-8000-000000000011",
+      "role": "CHARITY_ADMIN"
+    },
+    {
+      "id": "21000000-0000-4000-8000-000000000010",
+      "actionId": "20000000-0000-4000-8000-000000000001",
+      "userId": "10000000-0000-4000-8000-000000000011",
+      "role": "ACQUIRER"
+    },
+    {
+      "id": "21000000-0000-4000-8000-000000000011",
+      "actionId": "20000000-0000-4000-8000-000000000001",
+      "userId": "10000000-0000-4000-8000-000000000012",
+      "role": "CHARITY_ADMIN"
+    },
+    {
+      "id": "21000000-0000-4000-8000-000000000012",
+      "actionId": "20000000-0000-4000-8000-000000000001",
+      "userId": "10000000-0000-4000-8000-000000000012",
       "role": "ACQUIRER"
     }
   ],

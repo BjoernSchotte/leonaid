@@ -66,7 +66,7 @@ ORDER_STATUS_LABELS: dict[CommitmentStatus, str] = {
     CommitmentStatus.DRAFT: "Entwurf",
     CommitmentStatus.REVIEW_READY: "Prüfbereit",
     CommitmentStatus.CONFIRMED: "Bestätigt",
-    CommitmentStatus.INVOICED: "Fakturiert",
+    CommitmentStatus.INVOICED: "Rechnung gestellt",
     CommitmentStatus.CANCELLED: "Storniert",
 }
 
@@ -272,6 +272,8 @@ class SearchHit:
     status: str | None = None
     detail: str | None = None
     action_name: str | None = None
+    # Order hits: review-ready, but data for the invoice is still missing.
+    incomplete: bool = False
     # Sponsor hits: found as a manager of the action (web admin target), not
     # as the assignment's acquirer (PWA target).
     managed: bool = False
@@ -303,7 +305,9 @@ def _result(hit: SearchHit) -> SearchResult:
             context = _context(
                 hit.detail,
                 hit.action_name,
-                ORDER_STATUS_LABELS[CommitmentStatus(str(hit.status))],
+                "Angaben fehlen"
+                if hit.incomplete
+                else ORDER_STATUS_LABELS[CommitmentStatus(str(hit.status))],
             )
             href = f"{ADMIN_BASE}orders?action={hit.action_id}"
         case SearchResultType.INVOICE:

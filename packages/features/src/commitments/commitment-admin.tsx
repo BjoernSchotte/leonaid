@@ -42,9 +42,10 @@ import {
   shortDay,
   snapshotWindowLabel,
   sourceLabels,
-  statusLabels,
+  displayStatus,
+  displayStatusLabels,
   type OrderRow,
-  type OrderStatus,
+  type OrderDisplayStatus,
 } from "./order-format";
 import { formatQuantities } from "./quantities";
 
@@ -62,7 +63,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError } from "@leonaid/api-client";
 import type {
@@ -82,6 +83,7 @@ import {
   DetailSection,
   DetailTimeline,
   Icon,
+  EmptyState,
   ListView,
   NextStep,
   ReadOnlyNotice,
@@ -106,8 +108,9 @@ interface CommitmentAdminPageProps {
 }
 
 /** In group order: what needs work first. */
-const statusOrder: readonly OrderStatus[] = [
+const statusOrder: readonly OrderDisplayStatus[] = [
   "review_ready",
+  "incomplete",
   "draft",
   "confirmed",
   "invoiced",
@@ -611,7 +614,15 @@ function OrderDetail({
             },
             {
               label: "Status",
-              value: <StatusLabel status={statusLabels[commitment.status]} />,
+              value: (
+                <StatusLabel
+                  status={
+                    displayStatusLabels[
+                      displayStatus(commitment, deliveryEnabled)
+                    ]
+                  }
+                />
+              ),
             },
             { label: "Angebot", value: lineLabel(commitment) },
             {
@@ -919,7 +930,9 @@ const views: readonly ListViewDefinition[] = [
   {
     id: "todo",
     label: "Zu prüfen",
-    filters: [{ prop: "status", values: ["review_ready", "draft"] }],
+    filters: [
+      { prop: "status", values: ["review_ready", "incomplete", "draft"] },
+    ],
     groupBy: "status",
     sort: "new",
   },
@@ -928,7 +941,10 @@ const views: readonly ListViewDefinition[] = [
     id: "windows",
     label: "Nach Lieferfenster",
     filters: [
-      { prop: "status", values: ["review_ready", "confirmed", "invoiced"] },
+      {
+        prop: "status",
+        values: ["review_ready", "incomplete", "confirmed", "invoiced"],
+      },
     ],
     groupBy: "window",
     sort: "buyer",
@@ -945,14 +961,14 @@ const views: readonly ListViewDefinition[] = [
 const getId = (row: OrderRow) => row.commitment.id;
 const detailTitle = (row: OrderRow) =>
   `${row.commitment.buyer.displayName} · ${berlinDate.format(new Date(row.createdAt))}`;
-const searchText = (row: OrderRow) => {
+const searchText = (row: OrderRow, deliveryEnabled: boolean) => {
   const { commitment } = row;
   return [
     commitment.buyer.displayName,
     // The order number a buyer quotes on the phone finds the order.
     commitment.publicReference,
     lineLabel(commitment),
-    statusLabels[commitment.status],
+    displayStatusLabels[displayStatus(commitment, deliveryEnabled)],
     commitment.invoiceRecipient?.recipientName,
     commitment.deliveryRecipient?.recipientName,
     commitment.deliveryRecipient?.city,
@@ -1213,19 +1229,25 @@ export function CommitmentAdminPage({
         id: "status",
         label: "Status",
         icon: CircleDot,
-        get: (row) => row.commitment.status,
+        get: (row) => displayStatus(row.commitment, deliveryEnabled),
         options: statusOrder.map((status) => ({
           value: status,
-          label: statusLabels[status],
+          label: displayStatusLabels[status],
           icon: (
             <StatusIcon
-              label={statusLabels[status]}
-              status={statusShape[statusLabels[status]] ?? "open"}
+              label={displayStatusLabels[status]}
+              status={statusShape[displayStatusLabels[status]] ?? "open"}
             />
           ),
         })),
         chip: (row) => (
-          <StatusLabel status={statusLabels[row.commitment.status]} />
+          <StatusLabel
+            status={
+              displayStatusLabels[
+                displayStatus(row.commitment, deliveryEnabled)
+              ]
+            }
+          />
         ),
       },
       {
@@ -1296,6 +1318,7 @@ export function CommitmentAdminPage({
     [
       capturers,
       deliveryConfiguration.isPending,
+      deliveryEnabled,
       hasUncaptured,
       showWindows,
       windows,
@@ -1347,16 +1370,51 @@ export function CommitmentAdminPage({
     [deliveryEnabled],
   );
 
+  const orderSearchText = useCallback(
+    (row: OrderRow) => searchText(row, deliveryEnabled),
+    [deliveryEnabled],
+  );
+
   const euroTotal = commitments.data?.currencyTotals.find(
     (item) => item.currency === "EUR",
   );
   const status = !actionId
     ? "ready"
-    : commitments.isPending
+    : // The status of an order depends on whether the action delivers.
+      commitments.isPending || deliveryConfiguration.isPending
       ? "loading"
       : commitments.isError
         ? "error"
         : "ready";
+
+  // Not an empty list: there is no action whose orders could be shown,
+  // because none exists yet or because the account may not read any.
+  if (!memberships.length) {
+    const mayReadOrders = systemAdmin || financeManager;
+    return (
+      <div data-zone="orders">
+        <header className="page-header">
+          <div className="page-heading">
+            <h1>Bestellungen</h1>
+          </div>
+        </header>
+        <EmptyState
+          description={
+            mayReadOrders
+              ? "Sobald eine Charity-Aktion angelegt ist, erscheinen ihre Bestellungen hier."
+              : "Bestellungen sehen die Leitung einer Charity-Aktion und die Rolle „Finanzen verwalten“. Ihr Konto hat dieses Recht für keine Aktion."
+          }
+          headingLevel={2}
+          icon={ShoppingBasket}
+          title={
+            mayReadOrders
+              ? "Noch keine Charity-Aktion"
+              : "Kein Zugriff auf Bestellungen"
+          }
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="commitment-list" data-zone="orders" {...fullBleedPage}>
@@ -1503,7 +1561,7 @@ export function CommitmentAdminPage({
           />
         )}
         rows={rows}
-        searchText={searchText}
+        searchText={orderSearchText}
         sorts={sorts}
         status={status}
         title="Bestellungen"

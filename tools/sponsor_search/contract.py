@@ -629,7 +629,9 @@ async def prove_incomplete_answer_deletes_nothing(
             base_url=base_url,
             api_key=SecretStr(key),
             page_size=1,
-            max_rate_limit_retries=0,
+            # The contracts before share the key's 100 requests a minute: wait
+            # for the next minute, the limit is not what this proof is about.
+            max_rate_limit_retries=2,
         )
     )
     try:
@@ -796,7 +798,13 @@ async def prove_boards_with_a_gone_party(
     )
 
 
-async def prove_delete(stack: Stack, company_id: UUID, name: str, token: str) -> None:
+async def prove_delete(
+    stack: Stack,
+    twenty: httpx.AsyncClient,
+    company_id: UUID,
+    name: str,
+    token: str,
+) -> None:
     """Polling cannot see a delete in Twenty; the full pass removes the entry."""
 
     orphan = uuid4()
@@ -823,10 +831,19 @@ async def prove_delete(stack: Stack, company_id: UUID, name: str, token: str) ->
         "The changed pass was expected to miss the delete",
     )
     await prove_boards_with_a_gone_party(stack, company_id, token)
+    # The contracts before this one share Twenty's minute bucket. After a 429
+    # the next run continues the pass, as in the worker.
     full = await stack.run(force_full=True)
+    deleted = full.deleted
+    for _ in range(12):
+        if not full.rate_limited:
+            break
+        await wait_for_twenty_quota(twenty)
+        full = await stack.run()
+        deleted += full.deleted
     check(
-        full.mode == "full" and full.complete and full.deleted >= 2,
-        f"The full pass did not delete the stale entries: {full!r}",
+        full.mode == "full" and full.complete and deleted >= 2,
+        f"The full pass did not delete the stale entries ({deleted}): {full!r}",
     )
     check(await stack.entry(company_id) is None, "The deleted sponsor is still indexed")
     check(await stack.entry(orphan) is None, "An entry without assignment survived")
@@ -1040,7 +1057,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
                 company_id = await prove_assignment_creation(stack, token)
                 renamed = await prove_changed_pass(stack, company_id, token)
                 await prove_budget(stack)
-                await prove_delete(stack, company_id, renamed, token)
+                await prove_delete(stack, twenty, company_id, renamed, token)
             finally:
                 await remove_proof_assignments(connection, company_id)
             await prove_changed_pass_state(stack)

@@ -257,9 +257,52 @@ class MemberDirectoryMemberResponse(TransportModel):
     active_session_count: int = Field(ge=0)
 
 
+AccountStatusReasonValue = Literal[
+    "own_request", "left_club", "device_lost", "misuse_suspected", "other"
+]
+
+
 class ChangeMemberStatusRequest(TransportModel):
     status: Literal["active", "suspended", "archived"]
     expected_revision: int = Field(ge=1)
+    reason: AccountStatusReasonValue | None = Field(
+        default=None,
+        description="Why the account is suspended or archived; kept in the audit log.",
+    )
+
+
+class MemberHistoryEntryResponse(TransportModel):
+    id: UUID
+    event_type: Literal[
+        "identity.account.created",
+        "identity.account.status_changed",
+        "identity.global_role.granted",
+        "identity.global_role.revoked",
+        "identity.action_membership.granted",
+        "identity.action_membership.revoked",
+        "identity.email_change.requested",
+        "identity.email_change.confirmed",
+    ]
+    occurred_at: datetime
+    actor_display_name: str | None = Field(
+        description="Null: changed from the server's command line."
+    )
+    action_name: str | None
+    role_label: str | None
+    previous_status: Literal["invited", "active", "suspended", "archived"] | None
+    new_status: Literal["invited", "active", "suspended", "archived"] | None
+    reason: AccountStatusReasonValue | None
+    via: Literal["invitation", "action_created", "action_admins"] | None = Field(
+        description=(
+            "How the change came about: an accepted invitation, the creation of "
+            "the action, or its list of responsible admins. Null: changed in "
+            "the member administration or on the server."
+        )
+    )
+
+
+class MemberHistoryResponse(TransportModel):
+    items: list[MemberHistoryEntryResponse]
 
 
 class MemberStatusChangeResponse(TransportModel):
@@ -388,11 +431,20 @@ class PrivacySubjectRequest(TransportModel):
     email: str = Field(min_length=3, max_length=320)
 
 
+PrivacyPurposeValue = Literal[
+    "public_order_fulfilment",
+    "acquisition",
+    "marketing",
+    "club_newsletter",
+    "inbox_case_handling",
+]
+
+
 class PrivacyConsentResponse(TransportModel):
     id: UUID
     action_id: UUID | None
     commitment_id: UUID | None
-    purpose: Literal["public_order_fulfilment", "acquisition", "marketing"]
+    purpose: PrivacyPurposeValue
     channel: Literal["email", "phone", "postal"]
     text_version: str
     source: str
@@ -400,12 +452,22 @@ class PrivacyConsentResponse(TransportModel):
     legal_basis_status: Literal["legal_review_pending", "confirmed"]
     granted_at: datetime
     revoked_at: datetime | None
+    legal_basis: str | None = Field(
+        default=None,
+        description=(
+            "The legal basis in force for the acknowledged notice; null: none "
+            "on file. An explicit consent is its own basis."
+        ),
+    )
+    legal_configuration_version: int | None = Field(
+        default=None, description="The legal configuration version it comes from."
+    )
 
 
 class PrivacySuppressionResponse(TransportModel):
     id: UUID
     channel: Literal["email", "phone", "postal"]
-    purpose: Literal["public_order_fulfilment", "acquisition", "marketing"]
+    purpose: PrivacyPurposeValue
     reason: str
     suppressed_at: datetime
 
@@ -449,6 +511,13 @@ class PrivacyOrderDeliveryResponse(TransportModel):
     delivery_contact: DeliveryContactRequest | None
     # Geocoded or pinned coordinates of the delivery address.
     coordinates: GeoPointResponse | None
+    photo_consent_at: datetime | None = Field(
+        default=None, description="Consent to photos at the delivery; null: none."
+    )
+    photo_consent_text_version: str | None = None
+    photo_consent_revoked_at: datetime | None = Field(
+        default=None, description="When that consent was withdrawn; null: it holds."
+    )
 
 
 class PrivacySubjectReportResponse(TransportModel):
@@ -2057,6 +2126,15 @@ class InvoiceDeliveryResponse(TransportModel):
     kind: Literal["invoice", "invoice_cancellation"] = Field(
         description="Which document of the invoice this delivery carries.",
     )
+    requested_by_display_name: str | None = Field(
+        default=None,
+        description="Who requested this delivery.",
+    )
+    last_retried_at: datetime | None = Field(
+        default=None,
+        description="The latest manual restart after a final failure.",
+    )
+    last_retried_by_display_name: str | None = None
 
 
 class InvoicePaymentReversalResponse(TransportModel):
@@ -2128,6 +2206,10 @@ class InvoiceCancellationResponse(TransportModel):
 class InvoiceRecordResponse(TransportModel):
     invoice: InvoiceResponse
     buyer_display_name: str
+    approved_by_display_name: str | None = Field(
+        default=None,
+        description="Who approved and thereby issued the invoice.",
+    )
     # Remainder still to be received: total minus active payment entries.
     open_minor: int = Field(ge=0)
     payment: InvoicePaymentResponse | None = Field(
@@ -2798,6 +2880,13 @@ class SponsorMatchResponse(TransportModel):
     normalized_key: str
     input: SponsorDraftResponse
     candidates: list[SponsorMatchCandidateResponse]
+    similar_candidates: list[SponsorMatchCandidateResponse] = Field(
+        default_factory=list,
+        description=(
+            "Only without an exact match: companies whose name differs in the "
+            "legal form. Select one, or create the sponsor without a selection."
+        ),
+    )
 
 
 class ResolveSponsorMatchRequest(TransportModel):
@@ -2955,6 +3044,24 @@ class AcquisitionActivityWorkItemResponse(TransportModel):
     due_at: datetime | None
     urgency: ReminderUrgencyValue
     revision: int = Field(ge=1)
+    acquirer_user_id: UUID | None = Field(
+        default=None, description="Whose assignment this row is."
+    )
+    acquirer_display_name: str | None = None
+    last_contact_at: datetime | None = Field(
+        default=None,
+        description=(
+            "The sponsor's latest recorded contact in this action, by any "
+            "acquirer; set for `scope=action` only."
+        ),
+    )
+
+
+class AcquirerActivityResponse(TransportModel):
+    user_id: UUID
+    display_name: str
+    sponsor_count: int = Field(ge=0)
+    last_contact_at: datetime | None
 
 
 class RecordedAcquisitionActivityResponse(TransportModel):
@@ -2987,6 +3094,13 @@ class AcquisitionActivityBoardResponse(TransportModel):
     generated_at: datetime
     work_items: list[AcquisitionActivityWorkItemResponse]
     activities: list[RecordedAcquisitionActivityResponse]
+    acquirers: list[AcquirerActivityResponse] = Field(
+        default_factory=list,
+        description=(
+            "Every active acquirer of the action, the longest silent first; "
+            "for `scope=action` only."
+        ),
+    )
 
 
 class RecordAcquisitionActivityResponse(TransportModel):
@@ -3064,6 +3178,13 @@ ActivityFeedStatusValue = Literal["all", "unread"]
 
 class ActivityFeedQuery(TransportModel):
     status: ActivityFeedStatusValue = "all"
+    events: Literal["public_orders", "all", "orders", "contacts"] = Field(
+        default="public_orders",
+        description=(
+            "Which events to list. The default lists public orders only, for "
+            "clients that do not know the member-made events."
+        ),
+    )
     offset: int = Field(default=0, ge=0)
     limit: int = Field(default=50, ge=1, le=100)
 
@@ -3072,16 +3193,31 @@ class ActivityFeedItemResponse(TransportModel):
     id: UUID
     action_id: UUID
     action_name: str
-    event_type: Literal["public_order_received"]
+    event_type: Literal[
+        "public_order_received",
+        "order_recorded",
+        "commitment_cancelled",
+        "contact_recorded",
+    ]
     party_kind: Literal["company", "person"]
     party_id: UUID
     party_display_name: str
-    commitment_id: UUID
-    public_reference: str
-    total_minor: int = Field(ge=0)
-    currency: str = Field(min_length=3, max_length=3)
-    total_boxes: int = Field(ge=0, deprecated=BOX_FIELD_DEPRECATION)
-    total_pieces: int = Field(ge=0)
+    actor_display_name: str | None = Field(
+        default=None, description="Who did it; null for a public order."
+    )
+    channel: ActivityChannelValue | None = Field(
+        default=None, description="Set for a contact."
+    )
+    outcome: ActivityOutcomeValue | None = Field(
+        default=None, description="Set for a contact."
+    )
+    # The order's fields are null for a contact.
+    commitment_id: UUID | None
+    public_reference: str | None
+    total_minor: int | None = Field(ge=0)
+    currency: str | None = Field(min_length=3, max_length=3)
+    total_boxes: int | None = Field(ge=0, deprecated=BOX_FIELD_DEPRECATION)
+    total_pieces: int | None = Field(ge=0)
     quantities: list[UnitQuantityResponse]
     next_action_label: str
     next_action_href: str
@@ -3100,6 +3236,16 @@ class ActivityFeedResponse(TransportModel):
 
 class UpdateActivityFeedItemRequest(TransportModel):
     read: bool
+
+
+class ActivityFeedReadAllQuery(TransportModel):
+    events: Literal["public_orders", "all"] = Field(
+        default="public_orders",
+        description=(
+            "Which events to mark. A client that lists public orders only "
+            "must not mark entries its user never saw."
+        ),
+    )
 
 
 class ActivityFeedReadAllResponse(TransportModel):

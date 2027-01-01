@@ -603,7 +603,7 @@ async def prove(
     assert invoice_a["context"] == f"Firma {tag} A1 · Aktion {tag} Alpha"
     order_a = next(item for item in charity_results if item["type"] == "order")
     assert order_a["context"] == (
-        f"{data.reference_a} · Aktion {tag} Alpha · Fakturiert"
+        f"{data.reference_a} · Aktion {tag} Alpha · Rechnung gestellt"
     )
     # The public reference finds its order.
     by_reference = await charity.search(data.reference_a.lower())

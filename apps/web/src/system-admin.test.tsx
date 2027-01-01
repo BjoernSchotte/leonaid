@@ -164,6 +164,7 @@ function fakeClient() {
     lookupPrivacySubject: vi.fn(async () => report),
     exportPrivacySubject: vi.fn(),
     revokePrivacyConsent: vi.fn(),
+    revokePrivacyPhotoConsent: vi.fn(async () => undefined),
     erasePrivacySubject: vi.fn(async () => ({
       anonymizedCommitments: 1,
       caseId: "case-1",
@@ -519,6 +520,108 @@ describe("SystemPage", () => {
     } finally {
       click.mockRestore();
     }
+  });
+
+  it("names the legal basis of every record", async () => {
+    const client = renderPage("/admin/privacy");
+    const consent = {
+      actionId: null,
+      channel: "email",
+      commitmentId: null,
+      evidenceKind: "notice_acknowledgement",
+      grantedAt: "2026-11-01T09:00:00Z",
+      legalBasis: null,
+      legalBasisStatus: "confirmed",
+      legalConfigurationVersion: null,
+      purpose: "public_order_fulfilment",
+      revokedAt: null,
+      source: "public_order_form",
+      textVersion: "public-order-v1",
+    } as const;
+    client.lookupPrivacySubject.mockResolvedValue({
+      ...report,
+      consents: [
+        {
+          ...consent,
+          id: "order",
+          legalBasis: "Vertragserfüllung",
+          legalConfigurationVersion: 3,
+        },
+        {
+          ...consent,
+          evidenceKind: "explicit_consent",
+          id: "newsletter",
+          purpose: "club_newsletter",
+        },
+        { ...consent, id: "old", legalBasisStatus: "legal_review_pending" },
+        { ...consent, id: "unknown" },
+      ],
+      orderDeliveries: [
+        {
+          actionId: "action-1",
+          commitmentId: "order-1",
+          coordinates: null,
+          deliveryContact: null,
+          deliveryWindowId: null,
+          deliveryWindowSnapshot: null,
+          photoConsentAt: "2026-11-01T09:00:00Z",
+          photoConsentTextVersion: "photos-1",
+        },
+      ],
+    });
+    fireEvent.change(screen.getByTestId("privacy-email"), {
+      target: { value: subject },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Nachweise suchen" }));
+    expect(
+      (await screen.findAllByTestId("privacy-legal-basis")).map(
+        (item) => item.textContent,
+      ),
+    ).toEqual([
+      "Rechtsgrundlage: Vertragserfüllung (Rechtliche Angaben, Version 3)",
+      "Rechtsgrundlage: Einwilligung der Person",
+      "Rechtsgrundlage: noch nicht geprüft",
+      "Rechtsgrundlage: keine hinterlegt",
+    ]);
+    expect(screen.getByText(/Newsletter des Clubs/)).toBeTruthy();
+    expect(screen.getByText(/Fotos bei der Lieferung/)).toBeTruthy();
+    expect(screen.getByText("5 Nachweise")).toBeTruthy();
+    expect(screen.getByText("Keine Kontaktsperre:")).toBeTruthy();
+
+    // The newsletter and the photos end on their own, not all contact.
+    const row = (text: RegExp) => screen.getByText(text).closest("li")!;
+    fireEvent.click(
+      within(row(/Newsletter des Clubs/)).getByRole("button", {
+        name: "Einwilligung widerrufen",
+      }),
+    );
+    const newsletter = await screen.findByRole("alertdialog", {
+      name: "Newsletter-Einwilligung widerrufen?",
+    });
+    expect(newsletter.textContent).toContain(
+      "Kontakt zur Akquise bleibt erlaubt",
+    );
+    fireEvent.click(
+      within(newsletter).getByRole("button", { name: "Abbrechen" }),
+    );
+    fireEvent.click(
+      within(row(/Fotos bei der Lieferung/)).getByRole("button", {
+        name: "Einwilligung widerrufen",
+      }),
+    );
+    fireEvent.click(
+      within(
+        await screen.findByRole("alertdialog", {
+          name: "Einwilligung zu Fotos widerrufen?",
+        }),
+      ).getByRole("button", { name: "Jetzt widerrufen" }),
+    );
+    await waitFor(() =>
+      expect(client.revokePrivacyPhotoConsent).toHaveBeenCalledWith("order-1", {
+        reason: "Kontaktwunsch der betroffenen Person",
+      }),
+    );
+    expect(client.revokePrivacyConsent).not.toHaveBeenCalled();
   });
 
   it("revokes a consent only after the confirmation", async () => {

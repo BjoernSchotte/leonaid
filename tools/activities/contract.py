@@ -198,6 +198,7 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
             },
         )
         today_activity.raise_for_status()
+        await prove_contact_in_feed(api, connection, tokens)
 
         stale = await request(
             api,
@@ -419,6 +420,40 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         ):
             raise ContractFailure(f"Overdue follow-up did not move to soon: {urgency}")
 
+        if after.json()["acquirers"] or any(
+            item["lastContactAt"] for item in after.json()["workItems"]
+        ):
+            raise ContractFailure("The personal board reveals the managers' overview")
+        managed = await request(
+            api,
+            "GET",
+            f"{board_path}?scope=action",
+            tokens[KLARA_ID],
+            "poc061:contact-overview",
+        )
+        managed.raise_for_status()
+        recorded_at = cleared.json()["activity"]["occurredAt"]
+        rows = [
+            item
+            for item in managed.json()["workItems"]
+            if item["partyId"] == str(MUSTERWERK_ID)
+        ]
+        acquirers = {item["userId"]: item for item in managed.json()["acquirers"]}
+        silent = [item["lastContactAt"] for item in managed.json()["acquirers"]]
+        anna_rows = sum(
+            item["acquirerUserId"] == str(ANNA_ID) and item["status"] != "handed_over"
+            for item in managed.json()["workItems"]
+        )
+        if (
+            # The sponsor's contact, also on a row of someone else.
+            {item["lastContactAt"] for item in rows} != {recorded_at}
+            or str(ANNA_ID) not in {item["acquirerUserId"] for item in rows}
+            or acquirers[str(ANNA_ID)]["lastContactAt"] != recorded_at
+            or acquirers[str(ANNA_ID)]["sponsorCount"] != anna_rows
+            or silent != sorted(silent, key=lambda value: value or "")
+        ):
+            raise ContractFailure(f"The contact overview is wrong: {acquirers}")
+
         print(
             "activity-contract: OK:",
             "append-only history, reminder priority, co-assignment,",
@@ -426,6 +461,61 @@ async def exercise(connection: asyncpg.Connection[Any]) -> None:
         )
 
         await exercise_offline_queue(api, connection, tokens)
+
+
+async def prove_contact_in_feed(
+    api: httpx.AsyncClient,
+    connection: asyncpg.Connection[Any],
+    tokens: dict[UUID, str],
+) -> None:
+    """Anna's contact with Doppelkontakt AG reaches those who work with it."""
+
+    async def contacts(user_id: UUID, query: str) -> list[dict[str, Any]]:
+        response = await request(
+            api,
+            "GET",
+            f"/api/v1/activity-feed?limit=100{query}",
+            tokens[user_id],
+            f"poc061:feed-{user_id}{query}",
+        )
+        response.raise_for_status()
+        return [
+            item
+            for item in response.json()["items"]
+            if item["eventType"] == "contact_recorded"
+            and item["partyId"] == str(DOPPELKONTAKT_ID)
+        ]
+
+    # The co-acquirer and the manager have news; Anna has a record of it.
+    for user_id, read, page in (
+        (BERND_ID, False, f"/app/sponsors?action={ACTION_ID}&assignment="),
+        (KLARA_ID, False, f"/admin/acquisition?action={ACTION_ID}&open="),
+        (ANNA_ID, True, f"/app/sponsors?action={ACTION_ID}&assignment="),
+    ):
+        items = await contacts(user_id, "&events=contacts")
+        if (
+            len(items) != 1
+            or items[0]["isRead"] is not read
+            or items[0]["actorDisplayName"] != "Anna Akquise"
+            or items[0]["partyDisplayName"] != "Doppelkontakt AG"
+            or (items[0]["channel"], items[0]["outcome"]) != ("email", "follow_up")
+            or items[0]["commitmentId"] is not None
+            or not str(items[0]["nextActionHref"]).startswith(page)
+        ):
+            raise ContractFailure(f"Contact is wrong in the feed of {user_id}: {items}")
+        if await contacts(user_id, ""):
+            raise ContractFailure("A client that did not ask for contacts got one")
+    if await contacts(CARLA_ID, "&events=all"):
+        raise ContractFailure("An acquirer without the sponsor sees its contact")
+    payload = await connection.fetchval(
+        """
+        SELECT payload::text FROM activity_event
+        WHERE event_type = 'contact_recorded' AND twenty_company_id = $1
+        """,
+        DOPPELKONTAKT_ID,
+    )
+    if "Rückmeldung" in str(payload) or "Doppelkontakt" in str(payload):
+        raise ContractFailure("The feed event stores a note or a name")
 
 
 async def send_activity(

@@ -13,6 +13,7 @@ export const SPONSOR_SORT_KEYS = [
   "place",
   "status",
   "acquirer",
+  "contact",
 ] as const;
 
 export type SponsorSortKey = (typeof SPONSOR_SORT_KEYS)[number];
@@ -34,6 +35,7 @@ export const sponsorSortLabel: Readonly<Record<SponsorSortKey, string>> = {
   place: "Ort",
   status: "Status",
   acquirer: "Akquisiteur",
+  contact: "Letzter Kontakt",
 };
 
 // Pipeline order, as the status filters show it.
@@ -69,11 +71,17 @@ function sortValue(
       );
     case "status":
       return STATUS_RANK[item.status];
+    case "contact":
+      // Never contacted sorts as the longest silence, not as a missing value.
+      return item.lastContactAt ? Date.parse(item.lastContactAt) : 0;
     case "acquirer":
+      // The row's own acquirer; an older server only sends all of them.
       return (
+        item.acquirerDisplayName ??
         item.assignedAcquirers
           .map((person) => person.displayName)
-          .sort(collator.compare)[0] ?? null
+          .sort(collator.compare)[0] ??
+        null
       );
   }
 }

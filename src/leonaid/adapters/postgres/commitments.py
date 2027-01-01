@@ -8,6 +8,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import asyncpg
+from leonaid.adapters.postgres.activity_events import (
+    order_event_payload,
+    record_member_event,
+)
+from leonaid.application.activity_feed import ActivityEventType
 from leonaid.adapters.postgres.retry import (
     is_retryable,
     RETRY_CANDIDATES,
@@ -345,6 +350,12 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
             occurred_at,
         )
         completed = await self._get(connection, commitment_id, replayed=False)
+        await self._announce_order(
+            connection,
+            completed,
+            actor_user_id=actor_user_id,
+            occurred_at=occurred_at,
+        )
         await self._pledge_order_donation(
             connection,
             completed,
@@ -474,7 +485,8 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                     commitment.idempotency_key,
                     commitment.created_at,
                     commitment.captured_at,
-                    commitment.photo_consent_at,
+                    CASE WHEN commitment.photo_consent_revoked_at IS NULL
+                        THEN commitment.photo_consent_at END AS photo_consent_at,
                     commitment.donation_pledge_minor,
                     donation.id AS donation_id,
                     donation.number AS donation_number,
@@ -1172,6 +1184,25 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
         )
 
     @staticmethod
+    async def _announce_order(
+        connection: asyncpg.Connection[Any],
+        commitment: Commitment,
+        *,
+        actor_user_id: UUID,
+        occurred_at: datetime,
+    ) -> None:
+        await record_member_event(
+            connection,
+            action_id=commitment.action_id,
+            event_type=ActivityEventType.ORDER_RECORDED,
+            company_id=commitment.buyer.company_id,
+            person_id=commitment.buyer.person_id,
+            actor_user_id=actor_user_id,
+            payload=order_event_payload(commitment),
+            occurred_at=occurred_at,
+        )
+
+    @staticmethod
     async def _insert(
         connection: asyncpg.Connection[Any],
         *,
@@ -1299,6 +1330,14 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
             ),
             occurred_at,
         )
+        # A draft is not an order yet; its completion is the news.
+        if commitment.status is not CommitmentStatus.DRAFT:
+            await AsyncpgCommitmentRepository._announce_order(
+                connection,
+                commitment,
+                actor_user_id=actor_user_id,
+                occurred_at=occurred_at,
+            )
         updated = await connection.execute(
             """
             UPDATE command_receipt
@@ -1337,7 +1376,8 @@ class AsyncpgCommitmentRepository(CommitmentRepository):
                 customer_snapshot, invoice_recipient_snapshot,
                 delivery_recipient_snapshot, delivery_window_id, delivery_window_snapshot, delivery_contact_snapshot, message_snapshot, public_reference,
                 currency, total_minor, idempotency_key, captured_at,
-                photo_consent_at
+                CASE WHEN photo_consent_revoked_at IS NULL
+                    THEN photo_consent_at END AS photo_consent_at
             FROM commitment
             WHERE id = $1
             """,

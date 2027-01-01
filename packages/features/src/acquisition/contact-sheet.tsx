@@ -75,25 +75,41 @@ function plansFollowUp(outcome: Outcome) {
   return outcome !== "committed" && outcome !== "declined";
 }
 
-/** The prototype proposes a follow-up three days later. */
-function inThreeDays(now: Date = new Date()) {
-  return localIsoDate(new Date(now.getTime() + 3 * 86_400_000));
+/** The proposed follow-up: a week later, on a working day. */
+export function nextWeek(now: Date = new Date()) {
+  const day = new Date(`${localIsoDate(now)}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + 7);
+  const weekend = { 0: 1, 6: 2 }[day.getUTCDay()] ?? 0;
+  day.setUTCDate(day.getUTCDate() + weekend);
+  return day.toISOString().slice(0, 10);
 }
 
-function errorCopy(error: unknown) {
+type Surface = "pwa" | "web";
+
+/** The app says "du", the administration says "Sie". */
+function errorCopy(error: unknown, surface: Surface) {
+  const du = surface === "pwa";
   if (
     error instanceof ApiError &&
     error.detail.code === "assignment_revision_conflict"
   ) {
-    return "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfe deine Angaben und speichere erneut.";
+    return du
+      ? "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfe deine Angaben und speichere erneut."
+      : "Der Sponsor wurde parallel geändert. Der aktuelle Stand ist geladen; prüfen Sie Ihre Angaben und speichern Sie erneut.";
   }
   if (error instanceof ApiError && error.detail.code === "contact_suppressed") {
-    return "Dieser Kontaktweg ist für den Sponsor gesperrt. Wähle einen erlaubten Kontaktweg.";
+    return du
+      ? "Dieser Kontaktweg ist für den Sponsor gesperrt. Wähle einen erlaubten Kontaktweg."
+      : "Dieser Kontaktweg ist für den Sponsor gesperrt. Wählen Sie einen erlaubten Kontaktweg.";
   }
   if (error instanceof ApiError && error.status === 403) {
-    return "Du bist dieser Aktion nicht als Akquisiteur zugeordnet.";
+    return du
+      ? "Du bist dieser Aktion nicht als Akquisiteur zugeordnet."
+      : "Sie sind dieser Aktion nicht als Akquisiteur zugeordnet.";
   }
-  return "Der Kontakt konnte nicht gespeichert werden. Prüfe deine Verbindung; deine Eingaben bleiben erhalten.";
+  return du
+    ? "Der Kontakt konnte nicht gespeichert werden. Prüfe deine Verbindung; deine Eingaben bleiben erhalten."
+    : "Der Kontakt konnte nicht gespeichert werden. Prüfen Sie die Verbindung; Ihre Eingaben bleiben erhalten.";
 }
 
 /** The confirmation of §12.3: sent, kept on the device, or a decision. */
@@ -127,6 +143,7 @@ export function ContactSheet({
   onClose,
   open,
   returnFocus,
+  surface = "pwa",
 }: {
   readonly actionId: string;
   readonly client: LeonAidApiClient;
@@ -137,6 +154,7 @@ export function ContactSheet({
   readonly open: boolean;
   /** Takes the focus when the sheet closes ("Kontakt erfassen"). */
   readonly returnFocus?: RefObject<HTMLElement | null>;
+  readonly surface?: Surface;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const queries = useQueryClient();
@@ -148,11 +166,12 @@ export function ContactSheet({
   const [channel, setChannel] = useState<Channel>(
     allowed("phone") ? "phone" : "in_person",
   );
-  const [dueOn, setDueOn] = useState(inThreeDays);
+  const [dueOn, setDueOn] = useState(nextWeek);
   const [nextAction, setNextAction] = useState("Nachfassen");
   const [note, setNote] = useState("");
 
   const opener = useRef<Element | null>(null);
+  const pointerDownOnBackdrop = useRef(false);
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
@@ -173,6 +192,16 @@ export function ContactSheet({
       target?.focus();
     }
   }, [open]);
+
+  // The app's board, and the administration's board and detail.
+  const refresh = () =>
+    Promise.all(
+      [
+        "acquisition-activity-board",
+        "acquisition-admin-board",
+        "acquisition-assignment",
+      ].map((key) => queries.invalidateQueries({ queryKey: [key, actionId] })),
+    );
 
   const runtime = useOfflineRuntime();
   // Drain mode (flag off, entries left) sends old entries but queues none.
@@ -201,17 +230,11 @@ export function ContactSheet({
         request: body,
       });
     },
-    onError: () => {
-      void queries.invalidateQueries({
-        queryKey: ["acquisition-activity-board", actionId],
-      });
-    },
+    onError: () => void refresh(),
     onSuccess: async (outcome) => {
       toast?.show(queuedToast(outcome));
       setNote("");
-      await queries.invalidateQueries({
-        queryKey: ["acquisition-activity-board", actionId],
-      });
+      await refresh();
       onClose();
     },
   });
@@ -240,14 +263,28 @@ export function ContactSheet({
   return (
     <dialog
       aria-labelledby="contact-sheet-title"
-      className="pwa-sheet"
+      className={surface === "web" ? "pwa-sheet is-centered" : "pwa-sheet"}
       data-testid="contact-sheet"
       onCancel={(event) => {
         event.preventDefault();
         if (!record.isPending) onClose();
       }}
       onClick={(event) => {
-        if (event.target === ref.current && !record.isPending) onClose();
+        // A text selection that ends on the backdrop does not close it.
+        const onBackdrop =
+          pointerDownOnBackdrop.current && event.target === ref.current;
+        pointerDownOnBackdrop.current = false;
+        if (onBackdrop && !record.isPending) onClose();
+      }}
+      onClose={(event) => {
+        if (event.target !== ref.current || !open) return;
+        // Chromium closes on a repeated Esc without asking. While a contact
+        // is being saved the form comes back, so its result is seen.
+        if (record.isPending) ref.current.showModal();
+        else onClose();
+      }}
+      onPointerDown={(event) => {
+        pointerDownOnBackdrop.current = event.target === ref.current;
       }}
       ref={ref}
     >
@@ -360,7 +397,7 @@ export function ContactSheet({
           </Field>
           {record.isError ? (
             <StatusMessage tone="error">
-              {errorCopy(record.error)}
+              {errorCopy(record.error, surface)}
             </StatusMessage>
           ) : null}
           <Button

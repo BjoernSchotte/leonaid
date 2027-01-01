@@ -4,10 +4,10 @@ description: Referenz der implementierten globalen und aktionsbezogenen LeonAid-
 docId: DOC-P016
 audience: [user]
 diataxis: reference
-contentRevision: 7
-reviewedRevision: 7
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Claude Code (Prüfung durch Björn Schotte offen)
+contentRevision: 8
+reviewedRevision: 8
+verifiedAgainst: f9a96438a29c73b108ce0ea7915ec7b292f80493
+reviewer: Björn Schotte
 ---
 
 | Rolle                                          | Bereich                    | Darf im aktuellen Stand                                                                                                                                                                                                                                                                                                                                                                                   |
@@ -34,6 +34,17 @@ Globale Rollen vergibt nur ein System-Admin. Ein Charity-Admin darf
 Aktionsrollen nur in selbst verwalteten Aktionen ändern. Änderungen wirken ab
 dem nächsten Request und benötigen für kritische Verwaltungsaktionen eine
 frisch bestätigte Anmeldung.
+
+## Änderungsverlauf und Sperren
+
+In der Verwaltung unter **Mitglieder** sieht ein System-Admin bei jedem Konto
+den **Änderungsverlauf**: wer wann den Status, eine Rolle oder die
+Anmeldeadresse geändert hat. Andere Rollen sehen ihn nicht.
+
+Beim Sperren und Archivieren wählt der System-Admin einen **Grund**: **Eigener
+Wunsch**, **Nicht mehr im Club**, **Gerät verloren**, **Verdacht auf
+Missbrauch** oder **Anderer Grund**. Grund und Zeitpunkt stehen danach beim
+Status.
 
 ## Startbereich nach der Anmeldung
 

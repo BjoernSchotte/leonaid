@@ -1,10 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 
 import type {
   AcquisitionActivityWorkItemResponse,
   AcquisitionAssignmentHistoryResponse,
+  CurrentIdentityResponse,
   LeonAidApiClient,
+  RecordedAcquisitionActivityResponse,
 } from "@leonaid/api-client";
+import { MessageSquarePlus } from "lucide-react";
 import {
   Button,
   DetailProps,
@@ -14,6 +18,7 @@ import {
 } from "@leonaid/ui";
 
 import { formatDate, formatDateTime } from "../shared/dates";
+import { channelLabels, ContactSheet, outcomeLabels } from "./contact-sheet";
 
 /*
  * The detail of one assignment in the web pipeline: the sponsor's place and
@@ -50,6 +55,8 @@ function textOf(state: Record<string, unknown>, key: string): string | null {
   return typeof value === "string" && value ? value : null;
 }
 
+const UNSPECIFIC_CHANGE = "Zuordnung geändert";
+
 /** One history entry in words: what changed, most important change first. */
 export function historyText(
   entry: Pick<
@@ -80,20 +87,68 @@ export function historyText(
   if (entry.newState.priority !== entry.previousState.priority) {
     return "Priorität geändert";
   }
-  return "Zuordnung geändert";
+  return UNSPECIFIC_CHANGE;
+}
+
+/** Changes of the assignment and recorded contacts, newest first. */
+function timeline(
+  history: readonly AcquisitionAssignmentHistoryResponse[],
+  contacts: readonly RecordedAcquisitionActivityResponse[],
+) {
+  return [
+    ...history
+      .map((entry) => ({
+        actor: entry.changedByDisplayName,
+        at: entry.changedAt,
+        id: entry.id,
+        text: historyText(entry),
+      }))
+      // Recording a contact also saves the assignment. Without a visible
+      // change that entry only repeats the contact.
+      .filter((entry) => entry.text !== UNSPECIFIC_CHANGE),
+    // After the changes: a contact and the status it set share one moment,
+    // and the contact is what happened.
+    ...contacts.map((contact) => ({
+      actor: contact.actorDisplayName,
+      at: contact.occurredAt,
+      id: contact.id,
+      text: `Kontakt: ${outcomeLabels[contact.outcome]} · ${channelLabels[contact.channel]}${contact.note ? ` – ${contact.note}` : ""}`,
+    })),
+  ]
+    .map((entry, index) => ({ ...entry, index }))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || b.index - a.index)
+    .map((entry) => ({
+      dateTime: entry.at,
+      id: entry.id,
+      text: entry.text,
+      time: `${formatDateTime(entry.at)} · ${entry.actor}`,
+    }));
 }
 
 export interface AssignmentDetailProps {
   readonly actionId: string;
   readonly client: LeonAidApiClient;
+  /** The contacts of this assignment among those the board has loaded. */
+  readonly contacts: readonly RecordedAcquisitionActivityResponse[];
+  /** The board holds only the action's latest contacts; older ones exist. */
+  readonly contactsTruncated: boolean;
+  readonly identity: Pick<
+    CurrentIdentityResponse,
+    "actionMemberships" | "userId"
+  >;
   readonly item: AcquisitionActivityWorkItemResponse;
 }
 
 export function AssignmentDetail({
   actionId,
   client,
+  contacts,
+  contactsTruncated,
+  identity,
   item,
 }: AssignmentDetailProps) {
+  const [sheet, setSheet] = useState(false);
+  const contactButton = useRef<HTMLButtonElement>(null);
   const details = useQuery({
     queryFn: () => client.getAcquisitionAssignment(actionId, item.assignmentId),
     queryKey: ["acquisition-assignment", actionId, item.assignmentId],
@@ -105,6 +160,16 @@ export function AssignmentDetail({
   const gone = item.partyDisplayName === CRM_PARTY_GONE_LABEL;
   const endable =
     gone && ["open", "contacted", "committed"].includes(item.status);
+  const acquirer = details.data?.assignment;
+  // Core's rule: only the acquirer of the assignment records its contacts.
+  const mayRecord =
+    !gone &&
+    item.status !== "handed_over" &&
+    acquirer?.acquirerUserId === identity.userId &&
+    identity.actionMemberships.some(
+      (membership) =>
+        membership.actionId === actionId && membership.role === "acquirer",
+    );
   const queryClient = useQueryClient();
   const end = useMutation({
     mutationFn: () =>
@@ -209,6 +274,37 @@ export function AssignmentDetail({
             },
           ]}
         />
+        {mayRecord ? (
+          <div className="acq-admin-contact">
+            <Button
+              data-testid="acquisition-record-contact"
+              icon={MessageSquarePlus}
+              onClick={() => setSheet(true)}
+              ref={contactButton}
+              variant="primary"
+            >
+              Kontakt erfassen
+            </Button>
+            <ContactSheet
+              actionId={actionId}
+              client={client}
+              item={item}
+              onClose={() => setSheet(false)}
+              open={sheet}
+              returnFocus={contactButton}
+              surface="web"
+            />
+          </div>
+        ) : acquirer && !gone && item.status !== "handed_over" ? (
+          <p
+            className="acq-admin-contact-hint"
+            data-testid="acquisition-contact-hint"
+          >
+            {acquirer.acquirerUserId === identity.userId
+              ? "Zum Erfassen von Kontakten fehlt Ihnen in dieser Aktion die Rolle Akquisiteur."
+              : `Kontakte zu diesem Sponsor erfasst ${acquirer.acquirerDisplayName} in der Akquise-App.`}
+          </p>
+        ) : null}
       </DetailSection>
       <DetailSection title="Verlauf">
         {details.isPending ? (
@@ -223,14 +319,15 @@ export function AssignmentDetail({
             </Button>
           </StatusMessage>
         ) : (
-          <DetailTimeline
-            items={[...details.data.history].reverse().map((entry) => ({
-              dateTime: entry.changedAt,
-              id: entry.id,
-              text: historyText(entry),
-              time: `${formatDateTime(entry.changedAt)} · ${entry.changedByDisplayName}`,
-            }))}
-          />
+          <>
+            <DetailTimeline items={timeline(details.data.history, contacts)} />
+            {contactsTruncated ? (
+              <p className="acq-admin-contact-hint">
+                Der Verlauf nennt nur Kontakte, die zu den letzten 100 der
+                Aktion gehören.
+              </p>
+            ) : null}
+          </>
         )}
       </DetailSection>
     </div>
