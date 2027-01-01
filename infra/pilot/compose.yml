@@ -7,7 +7,7 @@ x-logging: &default-logging
     max-file: "5"
 
 # Twenty's SMTP driver hands only host, port, credentials and EMAIL_SMTP_NO_TLS
-# to nodemailer; Twenty 2.54 offers no requireTLS option. On any port but 465
+# to nodemailer; Twenty 2.77 offers no requireTLS option. On any port but 465
 # nodemailer upgrades with STARTTLS only when the relay offers it, so an
 # attacker on the path can strip STARTTLS and read the mail. Twenty therefore
 # sends mail only over implicit TLS: MAIL_SMTP_MODE=tls (port 465, which

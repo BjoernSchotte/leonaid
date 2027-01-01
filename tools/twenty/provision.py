@@ -47,7 +47,7 @@ class SchemaDrift(TwentySchemaError):
 
 TRANSIENT_FLAT_ENTITY_ERROR = "Could not find flat entity"
 
-# Twenty 2.54 caches the workspace metadata ("flat maps") in Redis. A metadata
+# Twenty caches the workspace metadata ("flat maps") in Redis. A metadata
 # mutation commits, flushes the affected keys and recomputes them. A reader in
 # another process (twenty-worker jobs run after every metadata event) that
 # started its own recompute from the database before that commit writes its
@@ -264,9 +264,9 @@ def difference(
 
 
 class Provisioner:
-    """Narrow adapter for the supported Twenty v2.54.0 Metadata API.
+    """Narrow adapter for the supported Twenty v2.77.0 Metadata API.
 
-    Twenty 2.54 dropped View.isCustom. A LeonAid view is identified by the
+    Twenty has no View.isCustom since 2.54. A LeonAid view is identified by the
     fixed id from infra/twenty/schema.json, which the id comparison checks.
     """
 

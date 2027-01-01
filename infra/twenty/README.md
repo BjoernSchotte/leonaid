@@ -5,10 +5,10 @@
 LeonAid provisions only the subset of the Twenty API declared in
 [`schema.json`](./schema.json). Verified:
 
-- Twenty `2.54.0`, upstream tag `twenty/v2.54.0`
-  (`c75ef7bfd0589219bd22e8f134df458af0af3445`)
+- Twenty `2.77.0`, upstream tag `twenty/v2.77.0`
+  (`2b1490d0156cb16dad301c55062da81652530415`)
 - Container digest
-  `sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e`
+  `sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765`
 - GraphQL Metadata API at `/metadata`
 - REST Metadata API at `/rest/metadata`
 - Generated REST Data API at `/rest/<objectPlural>`
@@ -23,7 +23,7 @@ and is checked for real by `./leonaid test-twenty-gateway`.
 
 ## One-time contact import
 
-Twenty 2.54.0 can import CSV, XLSX and XLS files through its interface, but
+Twenty 2.77.0 can import CSV, XLSX and XLS files through its interface, but
 only for one object at a time. For the PoC, LeonAid deliberately uses its own
 API import path, because it needs the business primary keys, a verifiable dry
 run and a shared row-level report for companies and people. The path stays on
@@ -198,7 +198,7 @@ Existing drift is never silently hidden by renaming or deleting. An intended
 change needs an updated manifest, a deliberate migration and the full contract
 test.
 
-## Verified limits of Twenty 2.54.0
+## Verified limits of Twenty 2.77.0
 
 - Custom fields cannot be marked as mandatory in the product. Required-field
   rules therefore stay in LeonAid Core.
@@ -215,17 +215,18 @@ test.
 - Workflows, webhooks and Twenty mail delivery are not part of POC-030.
 - Since 2.54 views have no `isCustom` field; a LeonAid view is identified by
   its fixed id from `schema.json`.
-- Since 2.54 Twenty builds indexes and validates foreign keys of a schema
-  change in deferred worker jobs and refuses further schema mutations of the
-  workspace ("deferred schema action(s) are still running") until they
-  finish. The refusal happens before any change; the provisioning client
-  (`tools/seed/golden.py`) repeats the request for up to 180 seconds.
+- Twenty builds indexes and validates foreign keys of a schema change in
+  deferred worker jobs and refuses further schema mutations of the workspace
+  until they finish (GraphQL error with the `subCode`
+  `DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS`; the message text differs
+  between releases). The refusal happens before any change; the provisioning
+  client (`tools/seed/golden.py`) repeats the request for up to 180 seconds.
 
 References:
 
 - [Twenty APIs](https://docs.twenty.com/developers/extend/api)
 - [Twenty Custom Objects](https://docs.twenty.com/developers/contribute/capabilities/backend-development/custom-objects)
-- [Twenty v2.54.0 source](https://github.com/twentyhq/twenty/tree/twenty/v2.54.0)
+- [Twenty v2.77.0 source](https://github.com/twentyhq/twenty/tree/twenty/v2.77.0)
 
 ## Real verification
 

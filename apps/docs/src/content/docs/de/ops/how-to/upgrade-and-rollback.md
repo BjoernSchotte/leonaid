@@ -4,8 +4,8 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 18
-reviewedRevision: 18
+contentRevision: 19
+reviewedRevision: 19
 verifiedAgainst: d4e1fa4020ce5d0bcce9213c0c4df85035a86add
 reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
@@ -328,17 +328,20 @@ explizit bestätigtes Projekt wieder her. Redis 7.4 kann auch die Datendateien
 von Valkey nicht lesen; ein älteres Release startet deshalb nie auf einem
 migrierten Queue-Volume, das restaurierte Projekt beginnt mit einem leeren.
 
-## Twenty 2.24 auf 2.54
+## Twenty 2.54 auf 2.77
 
-Twenty 2.54 schließt mehrere Sicherheitslücken, darunter eine Übernahme von
-Einladungen ohne Anmeldung in Versionen bis 2.47. Seine Upgrade-Sequenz
-enthält jeden Instanz- und Workspace-Befehl seit 1.21, deshalb migriert
-`command:prod upgrade` eine 2.24-Datenbank in einem Schritt; ein
+Twenty 2.77 behebt 76 der 88 offenen Schwachstellenbefunde des 2.54-Images.
+Die übrigen zwölf hat auch das neueste Twenty-Image noch; sie stehen mit
+Ablaufdatum in der Ausnahmeliste. Die Upgrade-Sequenz von 2.77 enthält jeden
+Instanz- und Workspace-Befehl seit 1.21, deshalb migriert
+`command:prod upgrade` eine 2.54-Datenbank in einem Schritt; ein
 Zwischenrelease ist nicht nötig. `./leonaid test-upgrade` beweist genau diesen
-Sprung mit Golden Data. Twenty 2.54 entfernt die Spalte `isCustom` der Views
-und baut Indizes und Fremdschlüsselprüfungen einer Schemaänderung jetzt in
-Hintergrundjobs. Bis diese fertig sind, lehnt es weitere Schemaänderungen ab;
-`tools/twenty/provision.py` wartet und wiederholt die abgelehnte Anfrage. Die
+Sprung mit Golden Data.
+
+Seit 2.73 kann Twenty ein Upgrade bis zu zehn Minuten anhalten, wenn die
+Datenbank unter Last steht. Im Wartungsmodus arbeitet nichts anderes auf
+dieser Datenbank. `upgrade` schaltet die Pause deshalb mit
+`--disable-database-pause` ab, so wie Twentys eigener Entrypoint. Die
 Umgebungsvariablen, die LeonAid setzt, bleiben unverändert.
 
 ## RustFS 1.0.4 auf 1.1.0

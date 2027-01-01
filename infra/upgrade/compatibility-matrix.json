@@ -11,19 +11,19 @@
   "components": [
     {
       "id": "twenty",
-      "sourceVersion": "2.24.0",
-      "sourceImage": "docker.io/twentycrm/twenty:v2.24.0@sha256:333b6e3d06904293b3bdad9f4a5eb1489fa8719d886b3e6811aff1d0b85b860c",
-      "targetVersion": "2.54.0",
-      "targetImage": "docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e",
+      "sourceVersion": "2.54.0",
+      "sourceImage": "docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e",
+      "targetVersion": "2.77.0",
+      "targetImage": "docker.io/twentycrm/twenty:v2.77.0@sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765",
       "releaseNotes": [
-        "https://github.com/twentyhq/twenty/releases/tag/twenty/v2.54.0",
+        "https://github.com/twentyhq/twenty/releases/tag/twenty/v2.77.0",
         "https://docs.twenty.com/developers/self-hosting/upgrade-guide",
         "https://github.com/twentyhq/twenty/security/advisories",
-        "https://github.com/twentyhq/twenty/compare/twenty/v2.24.0...twenty/v2.54.0"
+        "https://github.com/twentyhq/twenty/compare/twenty/v2.54.0...twenty/v2.77.0"
       ],
       "migration": {
         "owner": "Twenty entrypoint bootstrap followed by fail-closed instance and workspace command runners",
-        "command": "Twenty target entrypoint, then yarn command:prod run-instance-commands, then yarn command:prod upgrade; the 2.54 upgrade sequence contains every instance and workspace command from 1.21 on, so 2.24 upgrades in one step",
+        "command": "Twenty target entrypoint, then yarn command:prod run-instance-commands, then yarn command:prod upgrade --disable-database-pause; the 2.77 upgrade sequence contains every instance and workspace command since 1.21, so 2.54 upgrades in one step",
         "reviewed": true,
         "expectedDataChange": true
       },

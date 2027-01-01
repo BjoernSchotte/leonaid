@@ -298,21 +298,22 @@ run_twenty_upgrade() {
   fi
   if ! $runner run --rm --no-deps \
     --entrypoint yarn \
-    twenty-server command:prod upgrade \
+    twenty-server command:prod upgrade --disable-database-pause \
     >"$proof/twenty-upgrade-$label.log" 2>&1; then
     tail -n 120 "$proof/twenty-upgrade-$label.log" >&2
     fail "Twenty upgrade command failed: $label"
   fi
   $runner up --detach --force-recreate --wait --wait-timeout 420 \
     twenty-server twenty-worker
-  # Exactly two of three columns: keyValuePair.applicationId (since 2.24) and
-  # userSession.country (2.54) exist, view.isCustom (dropped in 2.54) not.
+  # Exactly two of three columns: role.canAccessAllInboxChannels (2.76) and
+  # workspace.isOAuthClientInstallRestricted (2.77) exist, view.visibility
+  # (dropped in 2.65) not.
   $runner exec -T twenty-postgres psql \
     --username "${TWENTY_POSTGRES_USER:-twenty}" \
     --dbname "${TWENTY_POSTGRES_DB:-default}" \
     --tuples-only \
     --no-align \
-    --command "SELECT count(*) FROM information_schema.columns WHERE table_schema='core' AND ((table_name='keyValuePair' AND column_name='applicationId') OR (table_name='userSession' AND column_name='country') OR (table_name='view' AND column_name='isCustom'))" \
+    --command "SELECT count(*) FROM information_schema.columns WHERE table_schema='core' AND ((table_name='role' AND column_name='canAccessAllInboxChannels') OR (table_name='workspace' AND column_name='isOAuthClientInstallRestricted') OR (table_name='view' AND column_name='visibility'))" \
     | grep -Fx "2" >/dev/null ||
     fail "Twenty target schema missing after upgrade command: $label"
   echo "upgrade-test: Twenty upgrade command and target schema OK: $label"
@@ -889,8 +890,8 @@ docker run --rm \
 pathlib.Path("/artifacts/result.json").write_text(json.dumps({
   "schemaVersion":1,
   "result":"passed",
-  "source":{"twenty":"2.24.0","rustfs":"1.0.4","queueStore":"redis-7.4.12","postgres":"16.9"},
-  "target":{"twenty":"2.54.0","rustfs":"1.1.0","queueStore":"valkey-9.1.5","postgres":"16.16"},
+  "source":{"twenty":"2.54.0","rustfs":"1.0.4","queueStore":"redis-7.4.12","postgres":"16.9"},
+  "target":{"twenty":"2.77.0","rustfs":"1.1.0","queueStore":"valkey-9.1.5","postgres":"16.16"},
   "queueStoreMigration":"passed",
   "objectStoreUpgrade":"passed",
   "postgresMinorUpgrade":"passed",

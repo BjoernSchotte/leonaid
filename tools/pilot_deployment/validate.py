@@ -61,7 +61,7 @@ STAGING_MAIL_SERVICES = {"mailpit", "staging-mail-tls"}
 STAGING_MAIL_HOST = "mailpit"
 STAGING_MAIL_CA_FILE = "/run/leonaid-staging-mail/ca.pem"
 STAGING_MAIL_UI_PORT = 8025
-# Twenty 2.54 hands host, port and credentials to nodemailer, which uses
+# Twenty 2.77 hands host, port and credentials to nodemailer, which uses
 # implicit TLS exactly on port 465 and otherwise upgrades with STARTTLS only
 # if the relay offers it. Twenty has no option to require STARTTLS, so it may
 # send mail only with MAIL_SMTP_MODE=tls; the entrypoint below selects the

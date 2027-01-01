@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "twenty": {
-    "version": "2.54.0",
-    "imageDigest": "sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e",
+    "version": "2.77.0",
+    "imageDigest": "sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765",
     "metadataGraphqlPath": "/metadata",
     "metadataRestPath": "/rest/metadata"
   },
