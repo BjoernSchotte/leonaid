@@ -151,31 +151,22 @@ it again.
 
 ## Delivery tours: privacy paragraphs (before the flag goes on)
 
-**Entwurf – Freigabe durch Björn erforderlich.** The two paragraphs below are
-drafts for legal review. Both must be approved and activated (procedure
-of this runbook) before the feature flag `delivery.tours` is switched on.
+Björn Schotte approved the two paragraphs on 2027-01-01. Both stand in the
+templates of the page **Rechtliches**
+(`packages/features/src/system-admin/legal-templates.ts`) and must be part of
+the **active** version before the feature flag `delivery.tours` is switched
+on:
 
-### Member privacy notice: map tiles
+- members' privacy notice, section „Karte in der Auslieferung“: map tiles;
+- privacy policy, section „Planung der Lieferung“: geocoding of the delivery
+  address.
 
-Draft text for `member_privacy_notice_text`:
-
-> Für die Karte in „Meine Tour“ und in der Tourenplanung laden wir Kartenkacheln
-> von OpenStreetMap (Standard: tile.openstreetmap.org). Dabei erfährt der
-> Anbieter Ihre IP-Adresse und den angezeigten Kartenausschnitt. Adressen
-> oder Namen werden nicht übertragen. Rechtsgrundlage ist Art. 6 Abs. 1 lit. f
-> DSGVO (Darstellung der Lieferstopps). Mit einem selbst betriebenen
-> Kartenserver entfällt diese Übermittlung.
-
-### Customer privacy notice: geocoding
-
-Draft text for the privacy notice shown at the public order form and in the
-order confirmation:
-
-> Zur Planung der Lieferung wandelt LeonAid Ihre Lieferadresse (Straße,
-> Postleitzahl, Ort, Land) über den Dienst Nominatim in Koordinaten um.
-> Namen, Kontaktdaten und Bestelldaten werden nicht übermittelt. Rechtsgrundlage
-> ist Art. 6 Abs. 1 lit. b DSGVO (Durchführung der Bestellung). Die Koordinaten
-> werden mit der Lieferadresse gespeichert und gelöscht.
+With `pwa.offline_queue` on as well, the acquisition app keeps the driver's
+own tour on the device: per stop the buyer's name, delivery address, contact,
+driver note, quantities and map position, until the window is closed or 12
+hours after it ends. The section „Speicherung auf deinem Gerät“ of the
+template names this. A notice activated from an earlier template says that no
+delivery data is stored on the device; correct it before both flags are on.
 
 Notes:
 

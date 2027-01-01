@@ -555,6 +555,15 @@ describe("LegalConfigurationPage review and activation", () => {
     expect(notice.value).toContain(
       "Ergänzt du bei der Prüfung eines Entwurfs im CRM die Straße, bleibt sie verschlüsselt auf dem Gerät, bis die Prüfung abgeschlossen ist, längstens 14 Tage.",
     );
+    // With tours and offline capture on, the driver's tour is on the device.
+    expect(notice.value).toContain(
+      "je Stopp mit Name des Bestellers, Lieferadresse, Kontakt für die Lieferung",
+    );
+    expect(notice.value).toContain(
+      "abgesehen von den Stopps deiner eigenen Tour",
+    );
+    expect(notice.value).toContain("spätestens 12 Stunden nach seinem Ende");
+    expect(notice.value).toContain("## Karte in der Auslieferung");
     // Entries that cannot be sent any more wait for "Verwerfen".
     expect(notice.value).toContain(
       "Du kannst sie noch lesen und verwerfen; bis dahin bleiben sie auf dem Gerät.",
@@ -568,6 +577,8 @@ describe("LegalConfigurationPage review and activation", () => {
     const policy = within(editor).getByLabelText(
       /^Datenschutzerklärung/,
     ) as HTMLTextAreaElement;
+    // Geocoding of the delivery address (delivery.tours).
+    expect(policy.value).toContain("## Planung der Lieferung");
     // Club facts stay placeholders for the club to fill in.
     expect(policy.value).toContain("[[");
     fireEvent.click(

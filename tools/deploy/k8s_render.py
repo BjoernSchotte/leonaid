@@ -124,7 +124,7 @@ PROBE_PERIOD_CAP = 5
 REPO_URL = "https://github.com/BjoernSchotte/leonaid.git"
 GIT_IMAGE = (
     "docker.io/alpine/git:v2.56.1"
-    "@sha256:af4922c521d27bb75cb34e3c88c763134fec1d454a8e1f857a17558f5ea52fb1"
+    "@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06"
 )
 
 
