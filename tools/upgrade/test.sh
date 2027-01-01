@@ -317,6 +317,18 @@ run_twenty_upgrade() {
     | grep -Fx "2" >/dev/null ||
     fail "Twenty target schema missing after upgrade command: $label"
   echo "upgrade-test: Twenty upgrade command and target schema OK: $label"
+  # ./leonaid upgrade applies the declaration to the migrated CRM next. Drift
+  # here would stop a production upgrade in maintenance mode.
+  $runner run --rm --no-deps \
+    --user "$(id -u):$(id -g)" \
+    --env-from-file "$env_file" \
+    --env PYTHONPATH=/repo:/workspace/src \
+    --volume "$root:/repo:ro" \
+    --workdir /repo \
+    --entrypoint python \
+    api tools/twenty/provision.py apply ||
+    fail "the CRM declaration does not apply to the upgraded Twenty: $label"
+  echo "upgrade-test: CRM declaration applied to the upgraded Twenty: $label"
 }
 
 snapshot_and_verify() {
