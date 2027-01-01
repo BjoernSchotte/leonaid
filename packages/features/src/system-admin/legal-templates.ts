@@ -43,6 +43,12 @@ Wenn Sie über eine Aktionsseite bestellen oder eine Anfrage senden, verarbeiten
 
 Nimmt ein Mitglied unseres Clubs Ihre Bestellung persönlich oder am Telefon auf, speichern wir Ihren Namen, Ihre Liefer- und Rechnungsanschrift und Ihre E-Mail-Adresse, wenn Sie sie nennen oder sie uns aus einer früheren Bestellung vorliegt. An diese Adresse senden wir die Bestellbestätigung, am Liefertag einen Hinweis auf das Lieferfenster und, falls die Bestellung storniert wird, eine Stornobestätigung. Rechtsgrundlage ist die Erfüllung des Vertrags mit Ihnen (Art. 6 Abs. 1 Buchst. b DSGVO). Werbung senden wir an diese Adresse nicht.
 
+## Planung der Lieferung
+
+[[Diesen Abschnitt nur behalten, wenn der Club Touren nutzt; sonst den ganzen Abschnitt löschen. Danach diese Zeile löschen.]]
+
+Zur Planung der Lieferung wandeln wir Ihre Lieferadresse (Straße, Postleitzahl, Ort, Land) über den Dienst Nominatim von OpenStreetMap in Koordinaten um. Ihren Namen, Ihre Kontaktdaten und Ihre Bestelldaten übermitteln wir dabei nicht. Rechtsgrundlage ist die Durchführung Ihrer Bestellung (Art. 6 Abs. 1 Buchst. b DSGVO). Die Koordinaten speichern und löschen wir zusammen mit der Lieferadresse.
+
 ## Umfragen
 
 Wenn Sie an einer Umfrage teilnehmen, verarbeiten wir Ihre Antworten für den Zweck, der in der Umfrage genannt ist.
@@ -75,6 +81,12 @@ Sie haben nach der Datenschutz-Grundverordnung das Recht auf Auskunft (Art. 15),
  * Text proposed by Claude Code for Björn Schotte's review; the legal
  * configuration's review and activation flow activates it.
  *
+ * With `delivery.tours` on too, the device keeps the driver's own tour
+ * (packages/features/src/offline/tour-cache.ts); the section says so. The
+ * section "Karte in der Auslieferung" covers the map tiles of the tours
+ * (infra/pilot/LEGAL-CONFIGURATION-RUNBOOK.md, approved by Björn Schotte
+ * on 2027-01-01); `delivery.tours` needs it in the active notice.
+ *
  * The section "Benachrichtigungen auf deinem Gerät" is the proposal of
  * specs/mails-documents-donations-push/PLAN.md, Appendix A.4 (P4), in the
  * "Du" of this notice. Core stores the address and the two keys, nothing
@@ -95,15 +107,22 @@ Damit du Kontaktversuche und Bestellungen auch ohne Netz erfassen kannst, speich
 
 - eine Kurzform deiner eigenen Anmeldung, damit die App auch ohne Netz startet: dein Name, deine Aktionen und deine Rollen (nicht deine E-Mail-Adresse);
 - die Liste deiner eigenen zugewiesenen Sponsoren mit Name, Ort, Status und nächstem Schritt sowie den Kontaktdaten Ansprechperson, Telefonnummer und E-Mail-Adresse;
-- Einträge, die noch nicht gesendet sind, zum Beispiel Notizen, Kontaktversuche, neue Sponsoren als Entwurf mit Name, Ansprechperson, E-Mail-Adresse, PLZ und Ort (ohne Straße) und Bestellungen mit Rechnungsadresse, Lieferadresse und Kontakt.
+- Einträge, die noch nicht gesendet sind, zum Beispiel Notizen, Kontaktversuche, neue Sponsoren als Entwurf mit Name, Ansprechperson, E-Mail-Adresse, PLZ und Ort (ohne Straße) und Bestellungen mit Rechnungsadresse, Lieferadresse und Kontakt;
+- wenn du als Ausfahrer Lieferungen übernimmst und der Club Touren nutzt: deine Tour für heute oder den nächsten Liefertag, je Stopp mit Name des Bestellers, Lieferadresse, Kontakt für die Lieferung, Hinweis für den Fahrer, Mengen und Kartenposition, dazu deine noch nicht gesendeten Haken und deine Reihenfolge.
 
-Nicht auf deinem Gerät gespeichert werden die Straßenadressen der Sponsoren (außer der Rechnungs- und Lieferadresse einer Bestellung, die noch nicht gesendet ist), Rechnungen, Bestellungen anderer Mitglieder und Daten der Auslieferung. Ergänzt du bei der Prüfung eines Entwurfs im CRM die Straße, bleibt sie verschlüsselt auf dem Gerät, bis die Prüfung abgeschlossen ist, längstens 14 Tage.
+Nicht auf deinem Gerät gespeichert werden die Straßenadressen der Sponsoren (außer der Rechnungs- und Lieferadresse einer Bestellung, die noch nicht gesendet ist), Rechnungen und, abgesehen von den Stopps deiner eigenen Tour, Bestellungen anderer Mitglieder und Daten der Auslieferung. Ergänzt du bei der Prüfung eines Entwurfs im CRM die Straße, bleibt sie verschlüsselt auf dem Gerät, bis die Prüfung abgeschlossen ist, längstens 14 Tage.
 
 Die Daten liegen nur auf diesem Gerät, verschlüsselt im Speicher des Browsers. Der Schlüssel kann das Gerät nicht verlassen. Zusätzlich schützt die Gerätesperre deines Telefons.
 
-Die App sendet Einträge, sobald du wieder online bist, und löscht sie danach sofort vom Gerät; das gilt auch für die Rechnungs- und Lieferadresse einer Bestellung. Ein Eintrag, der 14 Tage lang nicht gesendet werden konnte, gilt als abgelaufen und wird zwei Tage später gelöscht. Die Sponsorenliste zeigt die App nach 7 Tagen nicht mehr an und löscht sie nach 14 Tagen. Endet deine Mitarbeit in einer Aktion oder schaltet der Club die Akquise dort ab, kann die App deren Einträge nicht mehr senden: Du kannst sie noch lesen und verwerfen; bis dahin bleiben sie auf dem Gerät.
+Die App sendet Einträge, sobald du wieder online bist, und löscht sie danach sofort vom Gerät; das gilt auch für die Rechnungs- und Lieferadresse einer Bestellung. Ein Eintrag, der 14 Tage lang nicht gesendet werden konnte, gilt als abgelaufen und wird zwei Tage später gelöscht. Die Sponsorenliste zeigt die App nach 7 Tagen nicht mehr an und löscht sie nach 14 Tagen. Die Stopps deiner Tour löscht die App, wenn das Lieferfenster geschlossen ist, spätestens 12 Stunden nach seinem Ende; ist die App dann nicht geöffnet, beim nächsten Öffnen. Endet deine Mitarbeit in einer Aktion oder schaltet der Club die Akquise dort ab, kann die App deren Einträge nicht mehr senden: Du kannst sie noch lesen und verwerfen; bis dahin bleiben sie auf dem Gerät.
 
-Wenn du dich abmeldest, in der Akquise-App oder im Verwaltungsbereich, löscht die App alle Daten, die sie auf dem Gerät gespeichert hat. Endet deine Sitzung, löscht sie die Kurzform deiner Anmeldung und die Sponsorenliste; noch nicht gesendete Einträge bleiben, bis du dich wieder anmeldest, längstens bis zu den oben genannten Fristen. Meldet sich auf dem Gerät eine andere Person an, löscht die App deine Daten, bevor sie deren Arbeitsbereich zeigt. Wenn du die Website-Daten im Browser löschst oder die App entfernst, sind die Daten ebenfalls gelöscht.
+Wenn du dich abmeldest, in der Akquise-App oder im Verwaltungsbereich, löscht die App alle Daten, die sie auf dem Gerät gespeichert hat. Endet deine Sitzung, löscht sie die Kurzform deiner Anmeldung, die Sponsorenliste und deine Tour; noch nicht gesendete Einträge bleiben, bis du dich wieder anmeldest, längstens bis zu den oben genannten Fristen. Meldet sich auf dem Gerät eine andere Person an, löscht die App deine Daten, bevor sie deren Arbeitsbereich zeigt. Wenn du die Website-Daten im Browser löschst oder die App entfernst, sind die Daten ebenfalls gelöscht.
+
+## Karte in der Auslieferung
+
+[[Diesen Abschnitt nur behalten, wenn der Club Touren nutzt; sonst den ganzen Abschnitt löschen. Danach diese Zeile löschen.]]
+
+Für die Karte in „Meine Tour“ und in der Tourenplanung laden wir Kartenkacheln von OpenStreetMap (tile.openstreetmap.org). Dabei erfährt der Anbieter deine IP-Adresse und den angezeigten Kartenausschnitt. Adressen oder Namen übertragen wir nicht. Rechtsgrundlage ist Art. 6 Abs. 1 Buchst. f DSGVO (Darstellung der Lieferstopps).
 
 ## Benachrichtigungen auf deinem Gerät
 
