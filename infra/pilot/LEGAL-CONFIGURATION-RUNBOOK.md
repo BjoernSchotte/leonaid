@@ -97,7 +97,8 @@ The section „Benachrichtigungen auf deinem Gerät" of the members' notice
 describes push notifications of the acquisition app: the address at the push
 service of the browser vendor (Google, Apple, Mozilla or Microsoft) and the
 two keys that LeonAid stores per device, and the consent as legal basis.
-LeonAid stores nothing about the browser itself. LEGAL REVIEW PENDING: the wording is a proposal
+LeonAid stores nothing about the browser itself. Björn Schotte approved the
+wording on 2026-12-31
 (`specs/mails-documents-donations-push/PLAN.md`, Appendix A.4, item P4). The
 feature flag `pwa.push` (System → Feature-Flags, „Benachrichtigungen in der
 Akquise-App") may be switched on only once the **active** version of the

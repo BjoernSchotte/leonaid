@@ -4,9 +4,9 @@ description: Pflichtangaben nach § 5 DDG und die Texte der Seite /datenschutz a
 docId: DOC-P048
 audience: [user]
 diataxis: how-to
-contentRevision: 9
-reviewedRevision: 9
-verifiedAgainst: 72903f3588ebd53cefcd8949f19891c8ab4baa4d
+contentRevision: 10
+reviewedRevision: 10
+verifiedAgainst: b2447d8d22403cd7f74ea8d6e5256000cdc57244
 reviewer: Björn Schotte
 ---
 
@@ -65,13 +65,18 @@ deinem Namen beziehungsweise im Menü **Mehr**.
    „Speicherung auf deinem Gerät“: welche Daten die Akquise-App für die
    Erfassung ohne Netz auf dem Gerät speichert (eine Kurzform der eigenen
    Anmeldung mit Name, Aktionen und Rollen, eigene Sponsoren mit
-   Ansprechperson, Telefonnummer und E-Mail-Adresse sowie noch nicht gesendete
-   Einträge, bei Bestellungen mit Rechnungs- und Lieferadresse), dass sie nur
-   auf diesem Gerät und verschlüsselt liegen, dass nicht gesendete Einträge
-   nach 14 Tagen ablaufen und dass Abmelden in einer der beiden Apps oder die
-   Anmeldung einer anderen Person alles löscht. Er beschreibt die
-   Offline-Erfassung der Akquise-App. Behalte ihn nur, wenn die
-   Offline-Erfassung aktiv ist, sonst lösche den ganzen Abschnitt. Die
+   Ansprechperson, Telefonnummer und E-Mail-Adresse, noch nicht gesendete
+   Einträge, bei Bestellungen mit Rechnungs- und Lieferadresse, sowie bei
+   Fahrern die eigene Tour), dass sie nur auf diesem Gerät und verschlüsselt
+   liegen, dass nicht gesendete Einträge nach 14 Tagen ablaufen und dass Abmelden in einer der beiden Apps oder die
+   Anmeldung einer anderen Person alles löscht. Zur Tour nennt er je Stopp
+   Name des Bestellers, Lieferadresse, Kontakt für die Lieferung, Hinweis für
+   den Fahrer, Mengen und Kartenposition, dazu noch nicht gesendete Haken und
+   die eigene Reihenfolge. Die App löscht die Stopps, wenn das Lieferfenster
+   geschlossen ist, spätestens 12 Stunden nach seinem Ende; ist sie dann nicht
+   geöffnet, beim nächsten Öffnen. Endet die Sitzung, löscht sie die Tour
+   ebenfalls. Der Abschnitt beschreibt die Offline-Erfassung der Akquise-App.
+   Behalte ihn nur, wenn die Offline-Erfassung aktiv ist, sonst lösche den ganzen Abschnitt. Die
    Vorlage markiert das mit einem `[[ … ]]`-Hinweis, den LeonAid bis zum
    Entfernen als offenen Platzhalter meldet. Die System-Administration schaltet das
    Feature-Flag **Offline-Erfassung in der Akquise-App** erst ein, wenn ein
@@ -90,9 +95,31 @@ deinem Namen beziehungsweise im Menü **Mehr**.
    der Akquise-App** erst ein, wenn ein Hinweis mit diesem Abschnitt aktiv
    ist. Auch diesen Text hat Björn Schotte rechtlich geprüft und
    freigegeben.
-4. Format: Trenne Absätze durch eine Leerzeile. `## ` am Zeilenanfang beginnt
+4. Nutzt der Club Touren (siehe
+   [Lieferrouten planen](/de/user/how-to/plan-delivery-tours/)), behalte zwei weitere
+   Abschnitte, sonst lösche sie. Beide tragen einen `[[ … ]]`-Hinweis:
+   - „Karte in der Auslieferung“ im **Datenschutzhinweis für Mitglieder**: Die
+     Karte lädt Kartenkacheln von OpenStreetMap. Der Anbieter erfährt dabei die
+     IP-Adresse und den angezeigten Kartenausschnitt.
+   - „Planung der Lieferung“ in der **Datenschutzerklärung**: Die Lieferadresse
+     geht ohne Namen, Kontaktdaten und Bestelldaten an den Dienst Nominatim von
+     OpenStreetMap, der sie in Koordinaten umwandelt.
+
+   Die System-Administration schaltet das Feature-Flag **Touren für Fahrer**
+   erst ein, wenn eine Version mit beiden Abschnitten aktiv ist. Ist auch die
+   Offline-Erfassung an, muss „Speicherung auf deinem Gerät“ die Tour nennen.
+   Ein Hinweis aus einer Vorlage von vor 2027 sagt noch, dass keine Daten der
+   Auslieferung auf dem Gerät liegen: Nimm dort die eigene Tour aus und ergänze
+   ihre Daten und ihre Löschung wie in Schritt 3 beschrieben. Björn Schotte hat
+   die Texte zu den Touren freigegeben.
+5. Nennt der Hinweis direkt am Bestellformular die Empfänger der Daten, ergänze
+   dort den Kartendienst, sobald der Club Touren nutzt. Den Text pflegst du im
+   Bereich **Datenschutz** unter **Datenschutzhinweis im Bestellformular**. Trage
+   bei jeder Änderung auch eine neue **Textversion** ein. Wer das Formular
+   vorher geöffnet hat, muss die Seite vor dem Absenden neu laden.
+6. Format: Trenne Absätze durch eine Leerzeile. `## ` am Zeilenanfang beginnt
    eine Überschrift, `- ` einen Listenpunkt.
-5. Wähle **Als Entwurf speichern**.
+7. Wähle **Als Entwurf speichern**.
 
 Die Seite `/datenschutz` zeigt außerdem den Verantwortlichen und den
 Datenschutz-Kontakt, den Datenschutzhinweis des Bestellformulars mit seiner

@@ -90,8 +90,8 @@ Sie haben nach der Datenschutz-Grundverordnung das Recht auf Auskunft (Art. 15),
  * The section "Benachrichtigungen auf deinem Gerät" is the proposal of
  * specs/mails-documents-donations-push/PLAN.md, Appendix A.4 (P4), in the
  * "Du" of this notice. Core stores the address and the two keys, nothing
- * about the browser. LEGAL REVIEW PENDING: the flag `pwa.push` may
- * be switched on only once the active notice carries this section.
+ * about the browser. Björn Schotte approved the text on 2026-12-31; the flag
+ * `pwa.push` may be switched on only once the active notice carries it.
  */
 export const MEMBER_PRIVACY_NOTICE_TEMPLATE = `## Mitgliederbereich und Akquise-App
 
