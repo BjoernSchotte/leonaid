@@ -3,8 +3,12 @@ set -eu
 
 root=${1:-$(pwd)}
 root=$(cd "$root" && pwd)
+# all, or one part of tools/upgrade/test.sh: upgrade, failure, rollback.
+part=${2:-all}
 . "$root/infra/locks/images.env"
-artifact_directory="$root/.artifacts/pilot043"
+artifact_name=pilot043
+[ "$part" = all ] || artifact_name=pilot043-$part
+artifact_directory="$root/.artifacts/$artifact_name"
 
 rm -rf "$artifact_directory"
 mkdir -p "$artifact_directory"
@@ -16,7 +20,7 @@ docker run --rm \
   "$PYTHON_IMAGE" \
   python tools/pilot_release/contract_test.py
 
-LEONAID_UPGRADE_ARTIFACT_DIR="$artifact_directory" \
+LEONAID_UPGRADE_PART="$part" LEONAID_UPGRADE_ARTIFACT_DIR="$artifact_directory" \
   /bin/sh "$root/tools/upgrade/test.sh" "$root"
 
 docker run --rm \
@@ -25,8 +29,6 @@ docker run --rm \
   --workdir /workspace \
   "$PYTHON_IMAGE" \
   python tools/pilot_release/verify_artifacts.py \
-    /workspace /workspace/.artifacts/pilot043
+    /workspace "/workspace/.artifacts/$artifact_name" "$part"
 
-echo "pilot-release-test: OK: two real release versions,"
-echo "pilot-release-test:     complete golden journeys, migration failure,"
-echo "pilot-release-test:     recovery and rollback proven"
+echo "pilot-release-test: OK: part $part proven with two real release versions"

@@ -53,7 +53,8 @@ entry for every scheduled workflow. The nightly run on `main` is never
 cancelled.
 
 **Recovery proofs** (`ci.yml` `backup-recovery`, one `./leonaid` command
-each, up to two hours): every command nightly and on dispatch; on a pull
+each; the long ones run their `RECOVERY_PARTS` on a runner each, for example
+`./leonaid test-pilot-release rollback`): every command nightly and on dispatch; on a pull
 request (and with `full-ci`) a command runs when an operator input it
 exercises changed (`RECOVERY_OWNERS`, E-069, E-072). Runbooks (`*.md`) in
 these directories start none; only the decision register does, because the
@@ -63,12 +64,11 @@ other test job:
 | Command | Operator inputs |
 |---|---|
 | `test-backup` | `tools/backup/**`, `infra/backup/**` |
-| `test-upgrade` | `tools/upgrade/**`, `infra/upgrade/**`, `infra/locks/images.env`, `infra/locks/external-systems.lock` (the old external images it upgrades from and the pinned ones it upgrades to), `tools/backup/**`, `tools/pilot_release/**` |
+| `test-pilot-release` (runs `test-upgrade` and checks its evidence) | `tools/upgrade/**`, `infra/upgrade/**`, `infra/locks/images.env`, `infra/locks/external-systems.lock` (the old external images it upgrades from and the pinned ones it upgrades to), `tools/backup/**`, `tools/pilot_release/**` |
 | `test-pilot-backup` | `tools/pilot_backup/**`, `tools/backup/**` |
 | `test-pilot-deployment` | `infra/compose/compose.yml` (the base of the production overlay), `infra/pilot/**`, `infra/upgrade/**`, `tools/backup/**`, `infra/backup/**`, `tools/pilot_release/**`, `tools/pilot_deployment/**`, `tools/pilot_decisions/**`, `specs/leonaid-pilot/DECISIONS.md`; operator functions of `leonaid` |
 | `test-pilot-install` | the same, plus `tools/pilot_install/**`, `tools/pilot_alerting/**`, `infra/observability/pilot/**`, `tools/proxy/caddyfiles.py` |
 | `test-pilot-import` | `tools/pilot_import/**` |
-| `test-pilot-release` | `tools/pilot_release/**`, `tools/upgrade/**` |
 | `test-mail-relay` | `tools/mail_relay/**` |
 
 The `leonaid` CLI is shared infrastructure; it adds the two pilot proofs only
@@ -291,7 +291,7 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
 | `E2E / <leaves>` | 8 | All E2E leaves (E-037, E-043) |
 | `EmDash proof / <groups>` | 3 | `krapfentaxi-orders`; `krapfentaxi-deadlines` + `static`; `campaign-edge` |
-| Golden installation | 2 | Prepared and fresh installation (must stay separate runners) |
+| Golden installation | 1 or 2 | Prepared installation; the fresh one (`repeat`) only for its inputs (`GOLDEN_REPEAT_PATHS`), with `full-ci` and nightly |
 | Golden journey, CI gate | 1 + 1 | Result comparison; the required check |
 
 That is 22 jobs instead of 56, 16 of them with a runner-heavy suite, in a
@@ -437,9 +437,9 @@ Survey checks without a stack run under their own names: the `survey-core`,
 The stack checks run in the shards of `./leonaid test-surveys` (`./leonaid
 help` lists them): nine on pull requests that select them and with `full-ci`, four more
 (recovery, exports-recovery, restic, pilot) nightly and on dispatch, beside
-the backup proofs (job `backup-recovery`: test-backup, test-upgrade,
+the backup proofs (job `backup-recovery`: test-backup, test-pilot-release,
 test-pilot-backup, test-pilot-deployment, test-pilot-install,
-test-pilot-import, test-pilot-release, test-mail-relay; all nightly, on a
+test-pilot-import, test-mail-relay; all nightly, on a
 pull request the ones whose operator inputs changed).
 
 The CI gate requires every selected survey shard. `Survey gate` is still a
