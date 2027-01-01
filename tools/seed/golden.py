@@ -28,11 +28,12 @@ from leonaid.domain.calendar import INSTALLATION_TIME_ZONE, local_day
 from leonaid.domain.commitments import order_number
 
 DATASET_VERSION = "1.0.0"
-# Twenty 2.54 builds indexes and validates foreign keys of a schema change in
+# Twenty builds indexes and validates foreign keys of a schema change in
 # deferred worker jobs and refuses every further schema mutation of the
 # workspace until they finish. The refusal happens before any change, so the
-# same request is safe to repeat.
-DEFERRED_SCHEMA_ACTIONS_RUNNING = "deferred schema action(s) are still running"
+# same request is safe to repeat. The code is the contract: the message said
+# "schema action(s)" in 2.54 and says "schema operation(s)" in 2.77.
+DEFERRED_SCHEMA_ACTIONS_RUNNING = "DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS"
 DEFERRED_SCHEMA_ACTIONS_SECONDS = 180.0
 OBJECT_PREFIX = "golden/v1/invoices/"
 ASSIGNMENT_HISTORY_NAMESPACE = UUID("c79fe114-6758-4dcb-a049-4dc7b353a920")
@@ -196,6 +197,15 @@ def canonical_hash(value: JsonObject) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def deferred_schema_actions_running(error: Any) -> bool:
+    """True for Twenty's refusal of a schema change while its jobs still run."""
+    extensions = error.get("extensions") if isinstance(error, dict) else None
+    return (
+        isinstance(extensions, dict)
+        and extensions.get("subCode") == DEFERRED_SCHEMA_ACTIONS_RUNNING
+    )
+
+
 class TwentyClient:
     """Narrow client for Twenty's supported GraphQL auth and REST Data APIs."""
 
@@ -240,7 +250,7 @@ class TwentyClient:
                 if isinstance(item, dict)
             ]
             if (
-                any(DEFERRED_SCHEMA_ACTIONS_RUNNING in message for message in messages)
+                any(deferred_schema_actions_running(item) for item in errors)
                 and time.monotonic() < deadline
             ):
                 time.sleep(0.5)

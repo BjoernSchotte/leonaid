@@ -4,10 +4,10 @@ description: Einen leeren Ubuntu- oder Debian-Server vorbereiten und die Erstins
 docId: DOC-P039
 audience: [ops]
 diataxis: how-to
-contentRevision: 12
-reviewedRevision: 12
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Björn Schotte
+contentRevision: 13
+reviewedRevision: 13
+verifiedAgainst: d4e1fa4020ce5d0bcce9213c0c4df85035a86add
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 Diese Anleitung führt von einem leeren virtuellen Server zu einer laufenden
@@ -363,7 +363,7 @@ Port.
 DMARC der Absenderdomain auch die Mails von Twenty ab.
 
 :::caution[Twenty-Mail braucht implizites TLS]
-Twenty 2.54 kann STARTTLS nicht erzwingen: Sein SMTP-Client wechselt nur zu
+Twenty 2.77 kann STARTTLS nicht erzwingen: Sein SMTP-Client wechselt nur zu
 TLS, wenn das Relay STARTTLS anbietet, und ein Angreifer im Netzpfad kann das
 Angebot unterdrücken und die Mail mitlesen. Twenty hat keine Einstellung, die
 STARTTLS verlangt. LeonAid startet Twenty deshalb nur bei

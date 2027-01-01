@@ -4,10 +4,10 @@ description: Update pinned Core, Twenty, RustFS, and EmDash versions behind a ma
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 17
-reviewedRevision: 17
-verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
-reviewer: Björn Schotte
+contentRevision: 19
+reviewedRevision: 19
+verifiedAgainst: d4e1fa4020ce5d0bcce9213c0c4df85035a86add
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Review pins and vulnerability findings
@@ -313,38 +313,39 @@ confirmed project. Redis 7.4 cannot read Valkey's data files either, so an
 older release never starts on a migrated queue volume; the restored project
 starts with an empty one.
 
-## Twenty 2.24 to 2.54
+## Twenty 2.54 to 2.77
 
-Twenty 2.54 closes several security advisories, among them an unauthenticated
-invitation takeover in versions up to 2.47. Its upgrade sequence contains
-every instance and workspace command since 1.21, so `command:prod upgrade`
-migrates a 2.24 database in one step; no intermediate release is needed.
-`./leonaid test-upgrade` proves exactly this jump with Golden Data. Twenty
-2.54 drops the `isCustom` column of views and now builds indexes and checks
-foreign keys of a schema change in background jobs. It refuses further schema
-changes until they finish; `tools/twenty/provision.py` waits and repeats the
-refused request. The environment variables that LeonAid sets are unchanged.
+Twenty 2.77 fixes 76 of the 88 open vulnerability findings of the 2.54 image.
+The newest Twenty image still has the other twelve; they are in the waiver
+list with an expiry date. The 2.77 upgrade sequence contains every instance
+and workspace command since 1.21, so `command:prod upgrade` migrates a 2.54
+database in one step; no intermediate release is needed. `./leonaid
+test-upgrade` proves exactly this jump with Golden Data.
 
-## RustFS beta.11 to 1.0.4
+Since 2.73, Twenty can pause an upgrade for up to ten minutes when the
+database is under load. In maintenance mode nothing else uses this database.
+`upgrade` therefore turns the pause off with `--disable-database-pause`, as
+Twenty's own entrypoint does. The environment variables that LeonAid sets are
+unchanged.
 
-RustFS 1.0.4 is the first stable release line and fixes the curl, OpenSSL
-and Brotli findings of the beta.11 image. It runs on the existing RustFS
-volume; no data migration or export is needed. It reads the beta.11 object,
-version, bucket and IAM data in place and only adds pool identity, bucket
-incarnation and scanner state files under `.rustfs.sys`. The IAM migration in
-the 1.0 release notes converts MinIO data (`.minio.sys`) and does not run on a
-RustFS volume. The image user (uid 10001), the entrypoint, the `/data` path
-and the environment variables that LeonAid sets are unchanged.
+## RustFS 1.0.4 to 1.1.0
+
+RustFS 1.1.0 fixes the open OpenSSL and BusyBox findings of the 1.0.4 image.
+It runs on the existing RustFS volume; no data migration or export is needed.
+According to its release notes, 1.1.0 does not start when storage pools have
+different numbers of drives per erasure set. LeonAid runs RustFS with a single
+drive and is not affected. The image user (uid 10001), the `/data` path and
+the environment variables that LeonAid sets are unchanged.
 
 `upgrade` enables maintenance, takes the backup and then recreates
 `rustfs` on the new image before Twenty and Core migrate. `./leonaid
-test-upgrade` and `./leonaid test-pilot-release` start beta.11 with Golden
-Data, hash every object version before and after the image swap and fail if
-one key, version, delete marker, ETag, metadata entry or SHA-256 differs. They
-check this twice: on the upgraded staging project and on the production
-attempt restored from the recovery point.
+test-upgrade` starts 1.0.4 with Golden Data, hashes every object version
+before and after the image swap and fails if one key, version, delete marker,
+ETag, metadata entry or SHA-256 differs. It checks this twice: on the upgraded
+staging project and on the production attempt restored from the recovery
+point.
 
-After 1.0.4 has run on the volume, do not start beta.11 again. Roll back by
+After 1.1.0 has run on the volume, do not start 1.0.4 again. Roll back by
 restoring the full RustFS volume together with Core PostgreSQL from the
 recovery point.
 

@@ -6,7 +6,11 @@ from tools.seed.golden import SeedError, TwentyClient
 DEFERRED = {
     "errors": [
         {
-            "message": "2 deferred schema action(s) are still running on workspace w",
+            "message": "2 deferred schema operation(s) are still running on workspace w",
+            "extensions": {
+                "code": "CONFLICT",
+                "subCode": "DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS",
+            },
         }
     ]
 }
@@ -55,7 +59,7 @@ def test_graphql_stops_repeating_after_the_deadline(
     clock = iter([0.0, 0.0, 1000.0])
     monkeypatch.setattr("tools.seed.golden.time.monotonic", lambda: next(clock))
 
-    with pytest.raises(SeedError, match="deferred schema action"):
+    with pytest.raises(SeedError, match="deferred schema operation"):
         twenty.graphql("mutation { createOneField }", {})
 
 

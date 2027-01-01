@@ -43,7 +43,7 @@ expect_failure() {
 }
 
 make_fixture latest
-sed -i 's/twenty:v2\.24\.0@/twenty:latest@/' \
+sed -i 's/twenty:v[0-9][0-9.]*@/twenty:latest@/' \
   "$tmp/latest/infra/locks/external-systems.lock"
 expect_failure latest "forbidden latest tag"
 

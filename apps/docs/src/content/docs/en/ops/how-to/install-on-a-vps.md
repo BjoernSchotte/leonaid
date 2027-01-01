@@ -4,10 +4,10 @@ description: Prepare an empty Ubuntu or Debian server and run the first installa
 docId: DOC-P039
 audience: [ops]
 diataxis: how-to
-contentRevision: 12
-reviewedRevision: 12
-verifiedAgainst: ee007bf6c2e21edf0b939ee5641b3a9f98674560
-reviewer: Björn Schotte
+contentRevision: 13
+reviewedRevision: 13
+verifiedAgainst: d4e1fa4020ce5d0bcce9213c0c4df85035a86add
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 This guide takes an empty virtual server to a running LeonAid installation for
@@ -356,7 +356,7 @@ port.
 records of the sender domain cover Twenty's mail as well.
 
 :::caution[Twenty mail needs implicit TLS]
-Twenty 2.54 cannot enforce STARTTLS: its SMTP client upgrades only when the
+Twenty 2.77 cannot enforce STARTTLS: its SMTP client upgrades only when the
 relay offers STARTTLS, and an attacker on the path can suppress the offer
 and read the mail. Twenty has no setting to require it. LeonAid therefore
 starts Twenty with its SMTP driver only for `MAIL_SMTP_MODE=tls`. With
