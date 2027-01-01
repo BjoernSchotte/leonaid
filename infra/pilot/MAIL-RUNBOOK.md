@@ -22,7 +22,7 @@ Supported modes:
 - `tls`: TLS is in place from connection setup;
 - `plain`: only for local/isolated tests, refused in production.
 
-Twenty 2.54 (nodemailer) uses implicit TLS on port 465 and otherwise
+Twenty 2.77 (nodemailer) uses implicit TLS on port 465 and otherwise
 upgrades with STARTTLS only if the relay offers it; Twenty has no option to
 require STARTTLS, so an attacker on the path could strip it. Twenty therefore
 sends mail only with `MAIL_SMTP_MODE=tls`: the entrypoint policy in

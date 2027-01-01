@@ -549,7 +549,7 @@ services:
     healthcheck: *frontend-health
 
   twenty-server:
-    image: docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e
+    image: docker.io/twentycrm/twenty:v2.77.0@sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -606,7 +606,7 @@ services:
       start_interval: 1s
 
   twenty-worker:
-    image: docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e
+    image: docker.io/twentycrm/twenty:v2.77.0@sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]
@@ -701,7 +701,7 @@ services:
       start_interval: 1s
 
   rustfs:
-    image: docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2
+    image: docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620
     logging: *default-logging
     restart: unless-stopped
     security_opt: [no-new-privileges:true]

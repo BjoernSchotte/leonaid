@@ -11,19 +11,19 @@
   "components": [
     {
       "id": "twenty",
-      "sourceVersion": "2.24.0",
-      "sourceImage": "docker.io/twentycrm/twenty:v2.24.0@sha256:333b6e3d06904293b3bdad9f4a5eb1489fa8719d886b3e6811aff1d0b85b860c",
-      "targetVersion": "2.54.0",
-      "targetImage": "docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e",
+      "sourceVersion": "2.54.0",
+      "sourceImage": "docker.io/twentycrm/twenty:v2.54.0@sha256:e64479a4daa9211864eb45ffdf15ce7a44a3664850dab06213105027538fce1e",
+      "targetVersion": "2.77.0",
+      "targetImage": "docker.io/twentycrm/twenty:v2.77.0@sha256:a41e681d7ecc958840122b70c026d0e2708f82680a6c8ca509418a44cb585765",
       "releaseNotes": [
-        "https://github.com/twentyhq/twenty/releases/tag/twenty/v2.54.0",
+        "https://github.com/twentyhq/twenty/releases/tag/twenty/v2.77.0",
         "https://docs.twenty.com/developers/self-hosting/upgrade-guide",
         "https://github.com/twentyhq/twenty/security/advisories",
-        "https://github.com/twentyhq/twenty/compare/twenty/v2.24.0...twenty/v2.54.0"
+        "https://github.com/twentyhq/twenty/compare/twenty/v2.54.0...twenty/v2.77.0"
       ],
       "migration": {
         "owner": "Twenty entrypoint bootstrap followed by fail-closed instance and workspace command runners",
-        "command": "Twenty target entrypoint, then yarn command:prod run-instance-commands, then yarn command:prod upgrade; the 2.54 upgrade sequence contains every instance and workspace command from 1.21 on, so 2.24 upgrades in one step",
+        "command": "Twenty target entrypoint, then yarn command:prod run-instance-commands, then yarn command:prod upgrade --disable-database-pause; the 2.77 upgrade sequence contains every instance and workspace command since 1.21, so 2.54 upgrades in one step",
         "reviewed": true,
         "expectedDataChange": true
       },
@@ -35,26 +35,25 @@
     },
     {
       "id": "rustfs",
-      "sourceVersion": "1.0.0-beta.11",
-      "sourceImage": "docker.io/rustfs/rustfs:1.0.0-beta.11@sha256:84ce557a0245a06a9aae5516f55ee0f007fca78d41df356f419306fdc0cb168c",
-      "targetVersion": "1.0.4",
-      "targetImage": "docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
+      "sourceVersion": "1.0.4",
+      "sourceImage": "docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
+      "targetVersion": "1.1.0",
+      "targetImage": "docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620",
       "releaseNotes": [
-        "https://github.com/rustfs/rustfs/releases/tag/1.0.0-beta.12",
-        "https://github.com/rustfs/rustfs/releases/tag/1.0.0-rc.6",
-        "https://github.com/rustfs/rustfs/releases/tag/1.0.0",
-        "https://github.com/rustfs/rustfs/releases/tag/1.0.4",
-        "https://github.com/rustfs/rustfs/blob/1.0.4/CHANGELOG.md",
-        "https://github.com/rustfs/rustfs/compare/1.0.0-beta.11...1.0.4"
+        "https://github.com/rustfs/rustfs/releases/tag/1.0.5",
+        "https://github.com/rustfs/rustfs/releases/tag/1.0.6",
+        "https://github.com/rustfs/rustfs/releases/tag/1.0.7",
+        "https://github.com/rustfs/rustfs/releases/tag/1.1.0",
+        "https://github.com/rustfs/rustfs/compare/1.0.4...1.1.0"
       ],
       "migration": {
         "owner": "RustFS startup",
-        "command": "rustfs /data on the existing volume. 1.0.4 reads the beta.11 object, bucket and IAM format in place and only adds pool identity, bucket incarnation and scanner state files under .rustfs.sys. The IAM migration in the 1.0 notes converts MinIO .minio.sys data and is skipped on a RustFS volume. Image user (uid 10001), entrypoint, data path and environment variables are unchanged.",
+        "command": "rustfs /data on the existing volume. 1.1.0 reads the 1.0.4 object, version, bucket and IAM data in place. Its one layout restriction (pools with different erasure set widths refuse to start) does not apply to the single drive of LeonAid. Image user (uid 10001), data path and environment variables are unchanged; the entrypoint moved inside the image, and LeonAid does not override it.",
         "reviewed": true,
         "expectedDataChange": false
       },
       "rollback": {
-        "boundary": "Before the target writes, the source image may start again. After 1.0.4 has run on the volume, LeonAid does not rely on a binary rollback: the full RustFS volume is restored from the recovery point, together with Core PostgreSQL.",
+        "boundary": "Before the target writes, the source image may start again. After 1.1.0 has run on the volume, LeonAid does not rely on a binary rollback: the full RustFS volume is restored from the recovery point, together with Core PostgreSQL.",
         "strategy": "backup_restore",
         "restoredComponents": ["rustfs-data"]
       }

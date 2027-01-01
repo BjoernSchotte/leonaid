@@ -3544,9 +3544,11 @@ print(value["schemas"]["coreAlembicHead"])'
     # run-instance-commands refuses every workspace created on 2.24: its safety
     # check wants the last 2.23 workspace command, while a new workspace starts
     # at the instance cursor. It would block every release of a fresh pilot.
+    # Under maintenance nothing else uses this database, so a pause for
+    # other load (up to ten minutes) would only prolong the downtime.
     pilot_compose_command "$project" "$env_file" \
       run --rm --no-deps --pull missing --entrypoint yarn twenty-server \
-      command:prod upgrade
+      command:prod upgrade --disable-database-pause
   fi
   pilot_compose_command "$project" "$env_file" \
     run --rm --no-deps --pull missing --entrypoint uv api \

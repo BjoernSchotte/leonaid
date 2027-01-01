@@ -25,7 +25,7 @@ The gateway implements the domain port from
   Twenty login nor a Twenty API key. The restricted integration key is injected
   on the server side only.
 
-## Transport contract for Twenty 2.54.0
+## Transport contract for Twenty 2.77.0
 
 - REST Data API for search, read, single create and controlled patch.
 - GraphQL Data API for create batches.
@@ -64,7 +64,7 @@ and maintenance only.
   renamed outside LeonAid. It is idempotent and patches only records whose
   stored key differs from their name.
 
-For the people batch projection, Twenty 2.54.0 needs the direct field
+For the people batch projection, Twenty 2.77.0 needs the direct field
 `companyId`. A GraphQL selection of the relation `company { id }` also tries to
 read the technical company field `deletedAt`, which is not granted, and the
 least-privilege role correctly denies it. The gateway therefore requests no

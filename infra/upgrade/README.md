@@ -58,7 +58,7 @@ infra/upgrade/maintenance.sh disable
      command:prod run-instance-commands
    docker compose --env-file .env.local -f infra/compose/compose.yml \
      run --rm --no-deps --entrypoint yarn twenty-server \
-     command:prod upgrade
+     command:prod upgrade --disable-database-pause
    ```
 
 6. Start the Twenty server/worker and LeonAid; check images, schema and
@@ -140,8 +140,8 @@ document hashes, sessions and browser journey release the environment again.
 ./leonaid test-upgrade
 ```
 
-The test uses no mocks. It starts Twenty 2.24.0 and RustFS 1.0.0-beta.11
-with real golden data, upgrades to Twenty 2.54.0 and RustFS 1.0.4, checks
+The test uses no mocks. It starts Twenty 2.54.0 and RustFS 1.0.4
+with real golden data, upgrades to Twenty 2.77.0 and RustFS 1.1.0, checks
 contracts and Chromium before and after the upgrade, deliberately damages a
 separate target clone and restores it from the encrypted recovery point.
 Secret-free results are stored under `.artifacts/poc113/`.
