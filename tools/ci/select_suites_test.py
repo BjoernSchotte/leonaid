@@ -828,11 +828,11 @@ def main() -> int:
         ("tests/fixtures/golden/v1/dataset.json", both),
     ):
         expect(golden_parts(pr(path)) == parts, f"{path}: golden parts != {parts}")
-    for complete in (
+    for every in (
         s.select("schedule", []),
         s.select("pull_request", ["src/leonaid/platform/http.py"], full_ci=True),
     ):
-        expect(golden_parts(complete) == both, "a complete run proves both")
+        expect(golden_parts(every) == both, "a complete run proves both")
 
     for event in ("schedule", "workflow_dispatch"):
         expect(
