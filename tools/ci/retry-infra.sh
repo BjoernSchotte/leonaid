@@ -1,7 +1,8 @@
 #!/bin/sh
-# Retry an infrastructure command (toolchain bootstrap, image pull) with
-# backoff. Registry, bun, uv and apt downloads fail transiently on hosted
-# runners; a test must never be retried, so only allowlisted commands run.
+# Retry an infrastructure command (toolchain bootstrap, image pull, workflow
+# dispatch) with backoff. Registry, bun, uv and apt downloads and the GitHub
+# API fail transiently on hosted runners; a test must never be retried, so
+# only allowlisted commands run.
 set -eu
 
 case "$*" in
@@ -10,7 +11,8 @@ case "$*" in
     "sh tools/ci/bootstrap-prefetch.sh seed" | \
     "sh tools/ci/bootstrap-prefetch.sh browser" | \
     "sh tools/ci/bootstrap-prefetch.sh api-stack" | \
-    "docker pull "*) ;;
+    "docker pull "* | \
+    "gh workflow run "*) ;;
   *)
     echo "ci-retry-infra: ERROR: not an allowlisted infrastructure command: $*" >&2
     exit 64

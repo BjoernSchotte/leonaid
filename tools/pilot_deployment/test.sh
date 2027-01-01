@@ -426,13 +426,17 @@ docker run --rm \
   python tools/pilot_deployment/test.py /proof/compose.json /proof/compose-split.json \
     /proof/compose-staging-mail.json
 
-echo "pilot-deployment-test: builds six release images before the deployment"
+echo "pilot-deployment-test: prepares six release images before the deployment"
 build_owned=true
-docker compose \
-  --project-name "$build_project" \
-  --env-file "$root/.env.local" \
-  --file "$root/infra/compose/compose.yml" \
-  build api web pwa public survey-validator proxy
+images_compose() {
+  docker compose \
+    --project-name "$build_project" \
+    --env-file "$root/.env.local" \
+    --file "$root/infra/compose/compose.yml" \
+    "$@"
+}
+build_shared_images_as images_compose "$build_project" \
+  api web pwa public survey-validator proxy
 
 # The pilot-deploy and upgrade gates ask the running API whether Twenty
 # accepts its integration key and has the match key field. Provision Twenty

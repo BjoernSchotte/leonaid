@@ -603,9 +603,10 @@ jobs:
     # Full restore, upgrade rollback, the backup target, the first install,
     # the pilot paths and the SMTP relay modes: every command nightly and on
     # dispatch; on pull requests the commands whose inputs changed
-    # (tools/ci/select_suites.py RECOVERY_OWNERS, E-072).
-    needs: select
-    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.recovery != '[]' }}
+    # (tools/ci/select_suites.py RECOVERY_OWNERS, E-072). Like every test job
+    # they use the images the Build job pushed.
+    needs: [select, build]
+    if: ${{ !cancelled() && needs.select.result == 'success' && needs.select.outputs.recovery != '[]' && needs.build.result == 'success' }}
     name: Nightly backup / ${{ matrix.command }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -619,8 +620,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Start freeing runner disk from unused toolchains
         run: sh tools/ci/free-runner-disk.sh start
-      - name: Bootstrap pinned Docker toolchains
-        run: sh tools/ci/retry-infra.sh ./leonaid bootstrap
+      - name: Reuse persistent Docker build layers
+        uses: ./.github/actions/build-cache
+        with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          bootstrap: toolchains
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Run isolated backup and recovery proof

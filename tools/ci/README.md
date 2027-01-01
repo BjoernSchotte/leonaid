@@ -55,7 +55,10 @@ cancelled.
 **Recovery proofs** (`ci.yml` `backup-recovery`, one `./leonaid` command
 each, up to two hours): every command nightly and on dispatch; on a pull
 request (and with `full-ci`) a command runs when an operator input it
-exercises changed (`RECOVERY_OWNERS`, E-069, E-072):
+exercises changed (`RECOVERY_OWNERS`, E-069, E-072). Runbooks (`*.md`) in
+these directories start none; only the decision register does, because the
+proofs read it. The proofs use the images the Build job pushed, like every
+other test job:
 
 | Command | Operator inputs |
 |---|---|
@@ -78,7 +81,7 @@ arm). Shared helpers that operator functions call (`require_docker`,
 nightly run cover them. A diff the selector cannot read (for example
 `--paths-file`) counts as an operator change. Not
 inputs: application code, Dockerfiles, migrations and the test harness. Every
-proof builds the images from HEAD and none upgrades the application from an
+proof uses the images of HEAD and none upgrades the application from an
 older release, so the stack suites of the same pull request prove those;
 the nightly run repeats every proof. The Contract job (pilot plan,
 decisions, readiness) runs when its inputs changed. A red nightly run opens
@@ -177,7 +180,8 @@ gate, so a gate never passes on an empty run; `Survey gate` mirrors the CI
 gate.
 These gates plus `Bilingual site artifact` (Documentation) are the required checks.
 `.github/workflows/pin-drift.yml` dispatches exactly these workflows on its
-re-pin branch, because its `GITHUB_TOKEN` PR starts none by itself; the
+re-pin branch, because its `GITHUB_TOKEN` PR starts none by itself; its daily
+run starts any of them that still has no run on the branch's head. The
 workflow contract fails when the two lists differ (`infra/locks/README.md`).
 The former summary jobs (`Integration`, `E2E / <group>`, `EmDash proofs`,
 `Surveys / <group>`) are gone: they repeated what the gate checks and each
@@ -198,8 +202,8 @@ python3 tools/ci/select_suites.py --event pull_request --base origin/main --head
 Only infrastructure steps are retried; a test step never is.
 
 - `tools/ci/retry-infra.sh` retries `./leonaid bootstrap`,
-  `tools/ci/bootstrap-prefetch.sh` and `docker pull` (3 attempts, 15 s/30 s
-  backoff). It refuses every other command, so a test cannot be wrapped by
+  `tools/ci/bootstrap-prefetch.sh`, `docker pull` and the `gh workflow run` of
+  `pin-drift.yml` (3 attempts, 15 s/30 s backoff). It refuses every other command, so a test cannot be wrapped by
   mistake.
 - `.github/actions/build-cache`: a failed Docker bake (push or registry cache
   import; registry errors) is retried once after 30 s.
@@ -240,7 +244,9 @@ cancelled):
 It uses only `GITHUB_TOKEN` with `actions: read` and `issues: write`.
 `tools/ci/workflow_contract.py` fails when a scheduled workflow or a
 post-merge workflow is not watched.
-`docs.yml` keeps its own `docs-watchdog.yml`.
+`docs.yml` keeps its own `docs-watchdog.yml`. `docs.yml` publishes the
+documentation from every run on `main`: each merge, the nightly run and a
+dispatch. A newer merge cancels an older run; the watchdog ignores that.
 
 ### Required checks
 
