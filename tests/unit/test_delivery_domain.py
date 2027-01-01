@@ -14,7 +14,7 @@ from leonaid.domain.delivery import (
 )
 from leonaid.domain.delivery_geo import GeoPoint
 from leonaid.domain.errors import DomainInvariantError
-from leonaid.entrypoints.fastapi.routes import requested_start_point
+from leonaid.entrypoints.fastapi.routes.delivery import requested_start_point
 from leonaid.entrypoints.fastapi.schemas import DeliveryConfigurationRequest
 
 
