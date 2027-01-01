@@ -160,14 +160,19 @@ for owned in "$project" "$build_project" "$operator_backup_project" "$operator_m
   verify_project_absent "$owned"
 done
 
-echo "pilot-install-test: builds the seven release images"
+echo "pilot-install-test: prepares the seven release images"
 build_owned=true
-docker compose \
-  --project-name "$build_project" \
-  --env-file "$root/.env.local" \
-  --file "$root/infra/compose/compose.yml" \
-  --profile emdash \
-  build $image_services
+images_compose() {
+  docker compose \
+    --project-name "$build_project" \
+    --env-file "$root/.env.local" \
+    --file "$root/infra/compose/compose.yml" \
+    --profile emdash \
+    "$@"
+}
+# One word per service.
+# shellcheck disable=SC2086
+build_shared_images_as images_compose "$build_project" $image_services
 image_id() {
   docker image inspect --format '{{.Id}}' "$build_project-$1:latest"
 }

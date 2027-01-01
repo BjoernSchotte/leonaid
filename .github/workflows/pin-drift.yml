@@ -80,14 +80,16 @@ jobs:
             --message "chore(pins): re-pin image digests after upstream rebuilds" \
             --message "$(cat "$RUNNER_TEMP/repin.md")"
 
-          # Skip an identical branch so an unchanged drift does not rerun CI daily.
+          # Keep an identical branch so an unchanged drift does not rerun CI daily.
           if git fetch --no-tags --depth=1 origin "$BRANCH" 2>/dev/null &&
             [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')" ]; then
             echo "pin-drift: $BRANCH already carries this re-pin"
-            exit 0
+            head=$(git rev-parse FETCH_HEAD)
+          else
+            # The branch belongs to this workflow and is rebuilt from main each run.
+            git push --force origin "HEAD:refs/heads/$BRANCH"
+            head=$(git rev-parse HEAD)
           fi
-          # The branch belongs to this workflow and is rebuilt from main each run.
-          git push --force origin "HEAD:refs/heads/$BRANCH"
 
           {
             cat "$RUNNER_TEMP/repin.md"
@@ -106,6 +108,12 @@ jobs:
               --body-file "$RUNNER_TEMP/body.md"
           fi
 
+          # Only what has no run on this commit: a dispatch that an earlier run
+          # of this workflow could not start is made up for here.
           for workflow in ci.yml pins.yml docs.yml; do
-            gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+            runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" \
+              --commit "$head" --json databaseId --jq length || echo 0)
+            if [ "$runs" -eq 0 ]; then
+              sh tools/ci/retry-infra.sh gh workflow run "$workflow" --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+            fi
           done
