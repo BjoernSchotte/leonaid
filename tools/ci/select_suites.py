@@ -123,12 +123,12 @@ EMDASH_GROUPS = (
 # application from an older release), and the nightly run repeats them all.
 RECOVERY_COMMANDS = (
     "test-backup",
-    "test-upgrade",
+    # Runs tools/upgrade/test.sh (./leonaid test-upgrade) and checks its evidence.
+    "test-pilot-release",
     "test-pilot-backup",
     "test-pilot-deployment",
     "test-pilot-install",
     "test-pilot-import",
-    "test-pilot-release",
     "test-mail-relay",
 )
 # The operator inputs each proof script exercises beyond the application
@@ -151,7 +151,7 @@ RECOVERY_OWNERS: dict[str, tuple[str, ...]] = {
     "test-backup": ("tools/backup/**", "infra/backup/**"),
     # Old external images (infra/upgrade/compose.source.yml) to the pinned
     # ones: a pin bump is exactly what this proof upgrades.
-    "test-upgrade": (
+    "test-pilot-release": (
         "tools/upgrade/**",
         "infra/upgrade/**",
         "infra/locks/images.env",
@@ -169,7 +169,6 @@ RECOVERY_OWNERS: dict[str, tuple[str, ...]] = {
         "tools/proxy/caddyfiles.py",
     ),
     "test-pilot-import": ("tools/pilot_import/**",),
-    "test-pilot-release": ("tools/pilot_release/**", "tools/upgrade/**"),
     "test-mail-relay": ("tools/mail_relay/**",),
 }
 # The leonaid CLI is shared infrastructure. Only a change inside an operator

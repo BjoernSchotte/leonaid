@@ -821,7 +821,7 @@ def main() -> int:
         commands(pr("tools/backup/test.sh"))
         == [
             "test-backup",
-            "test-upgrade",
+            "test-pilot-release",
             "test-pilot-backup",
             "test-pilot-deployment",
             "test-pilot-install",
@@ -829,13 +829,12 @@ def main() -> int:
         "every proof that reads tools/backup runs",
     )
     expect(
-        commands(pr("tools/upgrade/upgrade.sh"))
-        == ["test-upgrade", "test-pilot-release"],
+        commands(pr("tools/upgrade/upgrade.sh")) == ["test-pilot-release"],
         "a pull request runs the recovery proofs of its paths before the merge",
     )
     expect(
         commands(s.select("pull_request", ["tools/upgrade/upgrade.sh"], full_ci=True))
-        == ["test-upgrade", "test-pilot-release"],
+        == ["test-pilot-release"],
         "full-ci runs the recovery proofs of the changed paths",
     )
     # The operator path set, derived from what each proof script runs.
@@ -844,10 +843,10 @@ def main() -> int:
         ("infra/pilot/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
         (
             "infra/upgrade/maintenance.sh",
-            ["test-upgrade", "test-pilot-deployment", "test-pilot-install"],
+            ["test-pilot-release", "test-pilot-deployment", "test-pilot-install"],
         ),
-        ("infra/locks/images.env", ["test-upgrade"]),
-        ("infra/locks/external-systems.lock", ["test-upgrade"]),
+        ("infra/locks/images.env", ["test-pilot-release"]),
+        ("infra/locks/external-systems.lock", ["test-pilot-release"]),
         (
             "infra/backup/cms-operators.yml",
             ["test-backup", "test-pilot-deployment", "test-pilot-install"],
