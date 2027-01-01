@@ -12,7 +12,7 @@ from fastapi import Response
 
 from leonaid.domain.legal_configuration import LegalConfigurationVersion
 from leonaid.entrypoints.fastapi.platform import create_app
-from leonaid.entrypoints.fastapi.routes import (
+from leonaid.entrypoints.fastapi.routes.public_actions import (
     get_public_legal_notice,
     get_public_privacy_policy,
 )

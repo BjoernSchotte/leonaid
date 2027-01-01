@@ -23,7 +23,8 @@ from leonaid.domain.identity import (
     IdentityPrincipal,
     UserAccount,
 )
-from leonaid.entrypoints.fastapi.routes import commitment_draft, public_order_draft
+from leonaid.entrypoints.fastapi.routes.commitments import commitment_draft
+from leonaid.entrypoints.fastapi.routes.public_actions import public_order_draft
 from leonaid.entrypoints.fastapi.schemas import (
     CreateCommitmentRequest,
     CreatePublicOrderRequest,

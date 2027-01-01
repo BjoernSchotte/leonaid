@@ -102,7 +102,7 @@ entry points by dependency injection, so the graph cannot reach them;
 `MODULE_OWNERS` maps them by module prefix (`adapters/mail` → membership,
 invoice flows, public orders; `adapters/twenty` → matching, acquisition;
 `adapters/typst` → invoices; the outbox and worker handlers → every
-messaging leaf). The HTTP surface (`entrypoints/fastapi/routes.py`, schemas,
+messaging leaf). The HTTP surface (`entrypoints/fastapi/routes/`, schemas,
 security), the wiring, configuration and the platform select **every** leaf.
 A module with no owner selects every leaf too, unless it is in the reviewed
 `E2E_NEUTRAL` list (monitoring, metrics, operator CLIs, documents; each with

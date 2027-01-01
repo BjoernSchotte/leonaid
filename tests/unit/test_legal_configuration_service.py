@@ -32,7 +32,7 @@ from leonaid.domain.legal_configuration import (
     LegalConfigurationVersion,
 )
 
-from leonaid.entrypoints.fastapi.routes import omitted_draft_fields
+from leonaid.entrypoints.fastapi.routes.legal_configuration import omitted_draft_fields
 from leonaid.entrypoints.fastapi.schemas import (
     ApproveLegalConfigurationRequest,
     SaveLegalConfigurationDraftRequest,

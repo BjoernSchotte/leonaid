@@ -157,7 +157,7 @@ from leonaid.configuration import (
 from leonaid.domain.errors import DomainInvariantError
 from leonaid.domain.platform import PlatformIdentity
 from leonaid.entrypoints.fastapi.push import router as push_router
-from leonaid.entrypoints.fastapi.routes import router
+from leonaid.entrypoints.fastapi.routes import routers as core_routers
 from leonaid.entrypoints.fastapi.site_hosts import (
     action_router as action_url_router,
     infrastructure_router as site_host_infrastructure_router,
@@ -884,7 +884,7 @@ def create_app(configured_settings: Settings | None = None) -> FastAPI:
     register_api_modules(
         application,
         core=(
-            router,
+            *core_routers,
             site_host_router,
             push_router,
             public_site_router,
