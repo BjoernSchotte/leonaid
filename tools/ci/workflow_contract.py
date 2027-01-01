@@ -124,16 +124,12 @@ DIGEST_PIN = re.compile(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
 RETRYABLE = re.compile(
     r"tools/ci/retry-infra\.sh (?:\./leonaid bootstrap|sh tools/ci/bootstrap-prefetch\.sh"
     r" (?:toolchains|seed|browser|\"\$1\"|\"\$BOOTSTRAP_PROFILE\")"
-    r"|docker pull \"\$[A-Z_]+\")"
+    r"|docker pull \"\$[A-Z_]+\"|gh workflow run \"\$workflow\")"
 )
 # Small AWS-hosted runners start with about 14 GB free disk; every job that
 # builds or loads LeonAid images must free about 18 GB first. Jobs using the
-# build cache need it unless listed as light (one or two small images);
-# the nightly recovery proofs build without the cache.
+# build cache need it unless listed as light (one or two small images).
 FREE_DISK_LIGHT = {("pins.yml", "sbom")}
-FREE_DISK_EXTRA = {
-    ("ci.yml", "backup-recovery"),
-}
 # Composite-action steps whose failure is retried once by the next steps.
 FIRST_ATTEMPTS = {
     ".github/actions/build-cache/action.yml": "bake",
@@ -581,9 +577,7 @@ def check_free_disk(text: str, name: str) -> list[str]:
     for job in jobs_of(text):
         block = job_block(text, job)
         cache = block.find("uses: ./.github/actions/build-cache")
-        if (name, job) in FREE_DISK_LIGHT:
-            continue
-        if cache < 0 and (name, job) not in FREE_DISK_EXTRA:
+        if cache < 0 or (name, job) in FREE_DISK_LIGHT:
             continue
         start = block.find("run: sh tools/ci/free-runner-disk.sh start")
         finish = block.find("run: sh tools/ci/free-runner-disk.sh wait")
@@ -939,7 +933,11 @@ def check_pr_bot(workflows: Path, bot: str) -> list[str]:
         )
     if "GH_TOKEN: ${{ github.token }}" not in text or "secrets." in text:
         problems.append(f"{bot}: must use GITHUB_TOKEN and no other secret.")
-    dispatch = re.search(r"for workflow in ([^;\n]+); do\n\s+gh workflow run ", text)
+    dispatch = re.search(
+        r"for workflow in ([^;\n]+); do\n(?:(?!\s+done\n).*\n)*?"
+        r"\s+sh tools/ci/retry-infra\.sh gh workflow run \"\$workflow\" ",
+        text,
+    )
     dispatched = set(dispatch.group(1).split()) if dispatch else set()
     required = set(GATED_WORKFLOWS) | set(UNGATED_REQUIRED)
     if dispatched != required:
