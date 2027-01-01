@@ -4,10 +4,10 @@ description: Gepinnte Core-, Twenty-, RustFS- und EmDash-Versionen mit Wartungsg
 docId: DOC-P024
 audience: [ops]
 diataxis: how-to
-contentRevision: 17
-reviewedRevision: 17
-verifiedAgainst: ec05fb9aa2353169a93f87764acd128981044971
-reviewer: Björn Schotte
+contentRevision: 18
+reviewedRevision: 18
+verifiedAgainst: d4e1fa4020ce5d0bcce9213c0c4df85035a86add
+reviewer: Claude Code (Prüfung durch Björn Schotte offen)
 ---
 
 ## Pins und Schwachstellenbefunde prüfen
@@ -341,28 +341,26 @@ Hintergrundjobs. Bis diese fertig sind, lehnt es weitere Schemaänderungen ab;
 `tools/twenty/provision.py` wartet und wiederholt die abgelehnte Anfrage. Die
 Umgebungsvariablen, die LeonAid setzt, bleiben unverändert.
 
-## RustFS beta.11 auf 1.0.4
+## RustFS 1.0.4 auf 1.1.0
 
-RustFS 1.0.4 ist die erste stabile Release-Linie und behebt die curl-,
-OpenSSL- und Brotli-Befunde des beta.11-Images. Es läuft auf dem vorhandenen
-RustFS-Volume; eine Datenmigration oder ein Export ist nicht nötig. Es liest
-die Objekt-, Versions-, Bucket- und IAM-Daten von beta.11 direkt und legt
-unter `.rustfs.sys` nur Dateien für Pool-Identität, Bucket-Inkarnation und
-Scanner-Zustand an. Die IAM-Migration aus den Release Notes von 1.0 wandelt
-MinIO-Daten (`.minio.sys`) um und läuft auf einem RustFS-Volume nicht. Der
-Image-Benutzer (UID 10001), der Entrypoint, der Pfad `/data` und die
-Umgebungsvariablen, die LeonAid setzt, bleiben unverändert.
+RustFS 1.1.0 behebt die offenen OpenSSL- und BusyBox-Befunde des 1.0.4-Images.
+Es läuft auf dem vorhandenen RustFS-Volume; eine Datenmigration oder ein
+Export ist nicht nötig. Laut Release Notes startet 1.1.0 nicht, wenn
+Storage-Pools unterschiedlich viele Laufwerke je Erasure-Set haben. LeonAid
+betreibt RustFS mit einem einzigen Laufwerk und ist nicht betroffen. Der
+Image-Benutzer (UID 10001), der Pfad `/data` und die Umgebungsvariablen, die
+LeonAid setzt, bleiben unverändert.
 
 `upgrade` aktiviert den Wartungsmodus, erstellt das Backup und erzeugt
 `rustfs` dann mit dem neuen Image neu, bevor Twenty und Core migrieren.
-`./leonaid test-upgrade` und `./leonaid test-pilot-release` starten beta.11
-mit Golden Data, hashen jede Objektversion vor und nach dem Imagewechsel und
-schlagen fehl, wenn sich ein Key, eine Version, ein Delete Marker, ein ETag,
-ein Metadateneintrag oder ein SHA-256 unterscheidet. Sie prüfen das zweimal:
-im aktualisierten Staging-Projekt und im Produktionsversuch, der aus dem
-Recovery Point wiederhergestellt wurde.
+`./leonaid test-upgrade` startet 1.0.4 mit Golden Data, hasht jede
+Objektversion vor und nach dem Imagewechsel und schlägt fehl, wenn sich ein
+Key, eine Version, ein Delete Marker, ein ETag, ein Metadateneintrag oder ein
+SHA-256 unterscheidet. Der Test prüft das zweimal: im aktualisierten
+Staging-Projekt und im Produktionsversuch, der aus dem Recovery Point
+wiederhergestellt wurde.
 
-Nachdem 1.0.4 auf dem Volume lief, beta.11 nicht wieder starten. Der Rollback
+Nachdem 1.1.0 auf dem Volume lief, 1.0.4 nicht wieder starten. Der Rollback
 stellt das vollständige RustFS-Volume zusammen mit Core-PostgreSQL aus dem
 Recovery Point wieder her.
 

@@ -75,22 +75,22 @@
     },
     {
       "id": "rustfs",
-      "version": "1.0.4",
-      "image": "docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
-      "digest": "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
+      "version": "1.1.0",
+      "image": "docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620",
+      "digest": "sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620",
       "license": "Apache-2.0",
-      "upstream": "https://github.com/rustfs/rustfs/releases/tag/1.0.4",
+      "upstream": "https://github.com/rustfs/rustfs/releases/tag/1.1.0",
       "roles": [
         "object-storage"
       ]
     },
     {
       "id": "rustfs-upgrade-source",
-      "version": "1.0.0-beta.11",
-      "image": "docker.io/rustfs/rustfs:1.0.0-beta.11@sha256:84ce557a0245a06a9aae5516f55ee0f007fca78d41df356f419306fdc0cb168c",
-      "digest": "sha256:84ce557a0245a06a9aae5516f55ee0f007fca78d41df356f419306fdc0cb168c",
+      "version": "1.0.4",
+      "image": "docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
+      "digest": "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
       "license": "Apache-2.0",
-      "upstream": "https://github.com/rustfs/rustfs/releases/tag/1.0.0-beta.11",
+      "upstream": "https://github.com/rustfs/rustfs/releases/tag/1.0.4",
       "roles": [
         "object-storage-upgrade-source"
       ]
