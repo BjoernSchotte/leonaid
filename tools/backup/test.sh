@@ -129,7 +129,7 @@ docker run --rm \
 pathlib.Path("/proof/restic-password").write_text(secrets.token_urlsafe(48)+"\n")'
 chmod 600 "$password_file"
 
-source_compose build api public pwa web
+build_shared_images_as source_compose "$source_project" api public pwa web
 source_compose --profile dev-mail up --detach --wait --wait-timeout 420 \
   core-postgres rustfs mailpit twenty-server twenty-worker
 source_compose run --rm --no-deps \
@@ -321,7 +321,7 @@ if (export LEONAID_RESTORE_TLS_STATE=yes; restore_tls_state "$proof/tls-root" "$
 fi
 echo "backup-test: a plain restore leaves the production TLS state behind"
 
-target_compose build api public pwa web
+build_shared_images_as target_compose "$target_project" api public pwa web
 target_compose run --rm --user "$(id -u):$(id -g)" --no-deps \
   --env-from-file "$env_file" \
   --env "TWENTY_DATABASE_URL=postgresql://twenty:${twenty_password}@twenty-postgres:5432/default" \
