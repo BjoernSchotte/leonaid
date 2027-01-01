@@ -81,12 +81,21 @@ async function workerRegistration(context, page) {
   return { registrationId: await found, session };
 }
 
-async function deliverPush(session, registrationId, data) {
-  await session.send("ServiceWorker.deliverPushMessage", {
-    data: typeof data === "string" ? data : JSON.stringify(data),
-    origin: new URL(baseUrl).origin,
-    registrationId,
-  });
+/**
+ * Deliver one push and wait until the device shows the expected state.
+ * DevTools drops a push while the worker is still busy with the one before,
+ * so an unseen push is sent again. That is safe: a repeated push replaces
+ * its own notification (same tag).
+ */
+async function deliverPush(session, registrationId, data, shown, expected) {
+  await expect(async () => {
+    await session.send("ServiceWorker.deliverPushMessage", {
+      data: typeof data === "string" ? data : JSON.stringify(data),
+      origin: new URL(baseUrl).origin,
+      registrationId,
+    });
+    await expect.poll(shown, { timeout: 3_000 }).toEqual(expected);
+  }).toPass({ timeout: 15_000 });
 }
 
 /** What the device shows: the notifications of the app's registration. */
@@ -315,67 +324,67 @@ test("a push shows a notification, and a tap opens its page", async ({
   const { registrationId, session } = await workerRegistration(context, page);
 
   // Kind, count and path arrive; the text is written on the device.
-  await deliverPush(session, registrationId, {
-    count: 3,
-    kind: "follow_ups",
-    path: "/app/activities?view=contacts",
-  });
-  await expect
-    .poll(() => shownNotifications(page))
-    .toEqual([
+  await deliverPush(
+    session,
+    registrationId,
+    {
+      count: 3,
+      kind: "follow_ups",
+      path: "/app/activities?view=contacts",
+    },
+    () => shownNotifications(page),
+    [
       {
         body: "3 Wiedervorlagen sind fällig.",
         data: { path: "/app/activities?view=contacts" },
         tag: "leonaid-follow_ups",
         title: "LeonAid",
       },
-    ]);
+    ],
+  );
 
   // A second push of the same kind replaces the first; another kind adds.
-  await deliverPush(session, registrationId, {
-    count: 1,
-    kind: "follow_ups",
-    path: "/app/activities?view=contacts",
-  });
-  await expect
-    .poll(async () => (await shownNotifications(page)).map((item) => item.body))
-    .toEqual(["1 Wiedervorlage ist fällig."]);
-  await deliverPush(session, registrationId, {
-    count: 2,
-    kind: "tasks",
-    path: "/app/tasks",
-  });
-  await expect
-    .poll(async () =>
-      (await shownNotifications(page)).map((item) => item.body).sort(),
-    )
-    .toEqual([
-      "1 Wiedervorlage ist fällig.",
-      "Dir wurden 2 Aufgaben zugewiesen.",
-    ]);
+  const bodies = async () =>
+    (await shownNotifications(page)).map((item) => item.body).sort();
+  await deliverPush(
+    session,
+    registrationId,
+    {
+      count: 1,
+      kind: "follow_ups",
+      path: "/app/activities?view=contacts",
+    },
+    bodies,
+    ["1 Wiedervorlage ist fällig."],
+  );
+  await deliverPush(
+    session,
+    registrationId,
+    { count: 2, kind: "tasks", path: "/app/tasks" },
+    bodies,
+    ["1 Wiedervorlage ist fällig.", "Dir wurden 2 Aufgaben zugewiesen."],
+  );
 
   // A push the worker cannot read still shows a notification, and one
   // with a path outside the app leads to the app's start.
-  // Each push is awaited for its notification: two pushes sent back to back
-  // through DevTools may reach a worker that is still busy with the first.
   const newsAndFeed = async () =>
     (await shownNotifications(page))
       .filter((item) => ["leonaid-news", "leonaid-feed"].includes(item.tag))
       .map((item) => [item.tag, item.body, item.data.path])
       .sort();
-  await deliverPush(session, registrationId, "not json");
-  await expect
-    .poll(newsAndFeed)
-    .toEqual([["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"]]);
-  await deliverPush(session, registrationId, {
-    count: 1,
-    kind: "feed",
-    path: "https://attacker.example/",
-  });
-  await expect.poll(newsAndFeed).toEqual([
-    ["leonaid-feed", "Es gibt eine neue Bestellung unter „Neues“.", "/app/"],
+  await deliverPush(session, registrationId, "not json", newsAndFeed, [
     ["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"],
   ]);
+  await deliverPush(
+    session,
+    registrationId,
+    { count: 1, kind: "feed", path: "https://attacker.example/" },
+    newsAndFeed,
+    [
+      ["leonaid-feed", "Es gibt eine neue Bestellung unter „Neues“.", "/app/"],
+      ["leonaid-news", "Es gibt Neues in LeonAid.", "/app/"],
+    ],
+  );
 
   // The tap on the follow-up notification: the worker gets the browser's
   // own event for the shown notification; the open app moves to the page.
