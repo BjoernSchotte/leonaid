@@ -66,7 +66,7 @@ other test job:
 | `test-backup` | `tools/backup/**`, `infra/backup/**` |
 | `test-pilot-release` (runs `test-upgrade` and checks its evidence) | `tools/upgrade/**`, `infra/upgrade/**`, `infra/locks/images.env`, `infra/locks/external-systems.lock` (the old external images it upgrades from and the pinned ones it upgrades to), `tools/backup/**`, `tools/pilot_release/**` |
 | `test-pilot-backup` | `tools/pilot_backup/**`, `tools/backup/**` |
-| `test-pilot-deployment` | `infra/compose/compose.yml` (the base of the production overlay), `infra/pilot/**`, `infra/upgrade/**`, `tools/backup/**`, `infra/backup/**`, `tools/pilot_release/**`, `tools/pilot_deployment/**`, `tools/pilot_decisions/**`, `specs/leonaid-pilot/DECISIONS.md`; operator functions of `leonaid` |
+| `test-pilot-deployment` | `infra/compose/compose.yml` (the base of the production overlay), `infra/twenty/start.sh`, `infra/pilot/**`, `infra/upgrade/**`, `tools/backup/**`, `infra/backup/**`, `tools/pilot_release/**`, `tools/pilot_deployment/**`, `tools/pilot_decisions/**`, `specs/leonaid-pilot/DECISIONS.md`; operator functions of `leonaid` |
 | `test-pilot-install` | the same, plus `tools/pilot_install/**`, `tools/pilot_alerting/**`, `infra/observability/pilot/**`, `tools/proxy/caddyfiles.py` |
 | `test-pilot-import` | `tools/pilot_import/**` |
 | `test-mail-relay` | `tools/mail_relay/**` |

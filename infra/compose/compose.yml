@@ -557,7 +557,12 @@ services:
     # closing, which the kernel ignores for PID 1, so `docker stop` would end
     # in SIGKILL. The init process forwards the signal and reaps children.
     init: true
-    # Peak 1218 MiB (2026-11, Twenty 2.54): every start first runs
+    # Migrates and registers the cron jobs once per release, then only starts
+    # the server (about 10 s instead of over a minute).
+    entrypoint: ["/bin/sh", "/opt/leonaid/twenty-start.sh"]
+    # Setting an entrypoint clears the image's CMD; this is the image's own.
+    command: ["node", "dist/main"]
+    # Peak 1218 MiB (2026-11, Twenty 2.54): a new release first runs
     # `yarn command:prod upgrade` (node up to ~1085 MiB RSS plus the yarn
     # wrapper) before `node dist/main`. 1728m keeps that peak at 70 %.
     mem_limit: 1728m
@@ -584,6 +589,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=1024
     volumes:
       - twenty-server-data:/app/packages/twenty-server/.local-storage
+      - ../twenty/start.sh:/opt/leonaid/twenty-start.sh:ro
     networks:
       - edge
       - crm-data
@@ -628,6 +634,7 @@ services:
       NODE_OPTIONS: --max-old-space-size=768
     volumes:
       - twenty-server-data:/app/packages/twenty-server/.local-storage
+      - ../twenty/start.sh:/opt/leonaid/twenty-start.sh:ro
     networks:
       - crm-data
     depends_on:

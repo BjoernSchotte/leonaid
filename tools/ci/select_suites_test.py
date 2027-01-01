@@ -876,6 +876,7 @@ def main() -> int:
     for path, proofs in (
         ("infra/compose/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
         ("infra/pilot/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
+        ("infra/twenty/start.sh", ["test-pilot-deployment", "test-pilot-install"]),
         (
             "infra/upgrade/maintenance.sh",
             ["test-pilot-release", "test-pilot-deployment", "test-pilot-install"],

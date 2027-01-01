@@ -142,6 +142,8 @@ _PILOT = (
     # The production overlay extends the base Compose file.
     "infra/compose/compose.yml",
     "infra/pilot/**",
+    # The start command of the Twenty server.
+    "infra/twenty/start.sh",
     # upgrade: maintenance.sh and twenty-queue-store.sh.
     "infra/upgrade/**",
     "tools/backup/**",
