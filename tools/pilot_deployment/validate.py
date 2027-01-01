@@ -74,6 +74,9 @@ TWENTY_MAIL_POLICY_SCRIPT = (
     "export EMAIL_DRIVER\n"
     'exec /bin/sh /opt/leonaid/twenty-start.sh "$@"\n'
 )
+# The start command both Twenty services run (infra/twenty/start.sh).
+TWENTY_START_SOURCE = "/infra/twenty/start.sh"
+TWENTY_START_TARGET = "/opt/leonaid/twenty-start.sh"
 # The CRM UI is admin-only: twenty-server publishes its port on the host's
 # loopback interface for an SSH tunnel and joins no network the proxy uses.
 TWENTY_ADMIN_SERVICE = "twenty-server"
@@ -327,16 +330,21 @@ def validate(
                 continue
             source = str(volume.get("source", ""))
             target = str(volume.get("target", ""))
-            if (
-                service_name != "proxy"
-                or not source.endswith(
+            caddyfile = (
+                service_name == "proxy"
+                and source.endswith(
                     (*CADDYFILES.values(), *TEST_CADDYFILES)
                     if isolated_test_mode
                     else tuple(CADDYFILES.values())
                 )
-                or target != "/etc/caddy/Caddyfile"
-                or volume.get("read_only") is not True
-            ):
+                and target == "/etc/caddy/Caddyfile"
+            )
+            twenty_start = (
+                service_name in TWENTY_MAIL_SERVICES
+                and source.endswith(TWENTY_START_SOURCE)
+                and target == TWENTY_START_TARGET
+            )
+            if not (caddyfile or twenty_start) or volume.get("read_only") is not True:
                 raise DeploymentContractError(
                     f"{service_name} contains an unapproved bind mount"
                 )

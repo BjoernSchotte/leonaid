@@ -154,6 +154,28 @@ def main() -> None:
     )
     mutations.append(("live code mount", changed))
 
+    def twenty_start_mount(label: str, service: str, **fields: object) -> None:
+        changed = copy.deepcopy(config)
+        mount = next(
+            volume
+            for volume in changed["services"]["twenty-server"]["volumes"]
+            if volume.get("type") == "bind"
+        )
+        if service != "twenty-server":
+            mount = copy.deepcopy(mount)
+            changed["services"][service].setdefault("volumes", []).append(mount)
+        mount.update(fields)
+        mutations.append((label, changed))
+
+    twenty_start_mount("writable Twenty start script", "twenty-server", read_only=False)
+    twenty_start_mount(
+        "another script as the Twenty start", "twenty-server", source="/tmp/start.sh"
+    )
+    twenty_start_mount(
+        "Twenty start script at another path", "twenty-server", target="/app/start.sh"
+    )
+    twenty_start_mount("Twenty start script in another service", "api")
+
     changed = copy.deepcopy(config)
     changed["networks"]["mail-egress"]["internal"] = True
     mutations.append(("internal mail egress", changed))
