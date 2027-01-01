@@ -161,7 +161,7 @@ if (
 const watchdogJob = watchdog.jobs?.monitor;
 const watchdogScript = watchdogJob?.steps?.[0]?.run ?? "";
 for (const contract of [
-  "github.event.workflow_run.head_branch == 'main'",
+  "github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.event != 'pull_request'",
   'RUN_CONCLUSION" = cancelled',
   '.event != "pull_request"',
   "-gt 108000",
