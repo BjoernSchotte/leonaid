@@ -64,11 +64,10 @@ def test_domain_and_application_do_not_import_concrete_infrastructure() -> None:
 
 
 def test_fastapi_routes_only_depend_on_application_and_domain_layers() -> None:
-    path = ROOT / "src/leonaid/entrypoints/fastapi/routes.py"
-    modules = imported_modules(path)
     forbidden = {
-        module
-        for module in modules
+        f"{path.name}: {module}"
+        for path in python_files("entrypoints/fastapi/routes")
+        for module in imported_modules(path)
         if module.startswith(("leonaid.adapters", "leonaid.configuration"))
         or module.split(".", 1)[0] in FORBIDDEN_INFRASTRUCTURE - {"fastapi"}
     }
