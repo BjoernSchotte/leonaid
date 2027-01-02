@@ -80,7 +80,8 @@ runs five times. The rule: a result nobody in the part uses is not produced.
   with and go on; on a CI runner they leave their stack behind
   (`LEONAID_DISCARDED_HOST`), because the runner is deleted.
 - `install` alone runs Twenty's first start with its 180 migrations. The other
-  parts start on a blank database this Twenty release already migrated
+  parts and `test-pilot-deployment` start on a blank database this Twenty
+  release already migrated
   (`tools/pilot_install/blank_twenty_database.sh`, cached by Twenty image and start
   command). Without the cached file a job builds it first.
 - The images load before the proof (bootstrap profile `pilot`), not one by one

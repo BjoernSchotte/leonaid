@@ -647,10 +647,11 @@ jobs:
       - name: Start freeing runner disk from unused toolchains
         run: sh tools/ci/free-runner-disk.sh start
       # Twenty's first start runs about 180 migrations. The part "install"
-      # proves it; the other parts start on a database already migrated.
+      # proves it; the other parts and the deployment proof start on a
+      # database already migrated.
       - name: Name the prepared blank Twenty database
         id: blank
-        if: startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install'
+        if: matrix.command == 'test-pilot-deployment' || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
         run: |
           echo "key=twenty-blank-v1-$(sh tools/pilot_install/blank_twenty_database.sh key)" >> "$GITHUB_OUTPUT"
           echo "LEONAID_TWENTY_BLANK_DATABASE=$RUNNER_TEMP/twenty-blank/twenty.sql" >> "$GITHUB_ENV"
@@ -668,7 +669,7 @@ jobs:
           images: ${{ needs.build.outputs.images }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
-          bootstrap: ${{ startsWith(matrix.command, 'test-pilot-install ') && 'pilot' || 'toolchains' }}
+          bootstrap: ${{ (matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Migrate a blank Twenty database for a new release
