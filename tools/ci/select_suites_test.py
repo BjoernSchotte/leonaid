@@ -913,10 +913,28 @@ def main() -> int:
             f"{key}: leg ids must be 1..n",
         )
     for leg in json.loads(complete["integration"]):
-        free = set(leg["shards"].split()) <= s.TWENTY_FREE
+        leg_shards = set(leg["shards"].split())
+        profile = "browser" if leg_shards & s.BROWSER_INTEGRATION else "seed"
         expect(
-            leg["bootstrap"] == ("toolchains" if free else "seed"),
+            leg["bootstrap"]
+            == ("toolchains" if leg_shards <= s.TWENTY_FREE else profile),
             f"integration bootstrap: {leg}",
+        )
+    # Every profile a leg names exists in the script that loads it.
+    prefetch = (HERE / "bootstrap-prefetch.sh").read_text(encoding="utf-8")
+    for key in ("integration", "e2e", "emdash", "survey_legs"):
+        for leg in json.loads(complete[key]):
+            expect(
+                f"#   {leg['bootstrap']} " in prefetch,
+                f"{key}: unknown bootstrap profile {leg['bootstrap']}",
+            )
+    # Exactly the shards whose scripts run Playwright load its image.
+    for shard in ("storage", "documents", "typst", "twenty", "policy", "privacy"):
+        script = HERE.parent / shard / "test.sh"
+        expect(
+            ("$PLAYWRIGHT_IMAGE" in script.read_text(encoding="utf-8"))
+            == (shard in s.BROWSER_INTEGRATION),
+            f"{shard}: BROWSER_INTEGRATION does not match its script",
         )
     full_selection = s.select("push", [])
     expect(s.load_warnings(full_selection) == [], "complete run warns about leg load")
@@ -1031,7 +1049,7 @@ def main() -> int:
         )
         for leg in survey_legs:
             leg_names = set(leg["shards"].split())
-            expect(leg["bootstrap"] == "browser", f"survey leg bootstrap: {leg}")
+            expect(leg["bootstrap"] == "survey", f"survey leg bootstrap: {leg}")
             expect(
                 not (leg_names & set(s.SURVEY_NIGHTLY)) or len(leg_names) == 1,
                 f"a nightly survey shard runs alone: {leg}",

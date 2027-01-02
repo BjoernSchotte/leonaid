@@ -371,8 +371,8 @@ jobs:
           retention-days: 14
 
   build:
-    needs: select
-    if: ${{ !cancelled() && needs.select.result == 'success' }}
+    # Beside the selector, not after it: every test job waits for both.
+    if: github.event.pull_request.draft != true
     name: Build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -393,8 +393,6 @@ jobs:
     outputs:
       images: ${{ steps.images.outputs.images }}
       attest: ${{ steps.images.outputs.attest }}
-    env:
-      LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/build
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -406,7 +404,6 @@ jobs:
         id: images
         uses: ./.github/actions/build-cache
         with:
-          bootstrap: toolchains
           push: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -418,6 +415,31 @@ jobs:
           # A push to main builds and exports only the images the merge
           # changed; the nightly run re-exports all (tools/ci/bake.sh).
           refresh: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+      - name: Finish freeing runner disk
+        run: sh tools/ci/free-runner-disk.sh wait
+
+  image-runtime:
+    # The production runtime checks of the pushed public and proxy images.
+    # Their own job, so the test jobs do not wait for them; the CI gate,
+    # attest and edge do.
+    needs: build
+    name: Image runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/build
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start freeing runner disk from unused toolchains
+        run: sh tools/ci/free-runner-disk.sh start
+      - name: Reuse persistent Docker build layers
+        uses: ./.github/actions/build-cache
+        with:
+          images: ${{ needs.build.outputs.images }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
+          bootstrap: toolchains
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Check the pushed images at runtime
@@ -442,7 +464,7 @@ jobs:
     # and attestations: write, and only on main (the trusted path of
     # tools/ci/bake.sh). Outside the CI gate; edge waits for it.
     name: Attest images
-    needs: [build]
+    needs: [build, image-runtime]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.attest != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -661,6 +683,7 @@ jobs:
       - security
       - vulnerability
       - build
+      - image-runtime
       - golden-parts
       - golden-journey
       - surveys
@@ -750,7 +773,7 @@ jobs:
   edge:
     # The edge channel for staging (./leonaid upgrade --channel edge), an
     # early-warning build: on every push to main, right after the Build job
-    # and without waiting for the checks or the CI gate, each image's tag
+    # and the runtime checks of its images, and without waiting for the checks or the CI gate, each image's tag
     # main points at the digest the Build job pushed, and the GitHub
     # pre-release edge carries the release files of that commit, made by the
     # same script as a release (tools/release/release-files.sh). A
@@ -764,13 +787,13 @@ jobs:
     # for the attest job (skipped when the Build job built nothing) and
     # promotes only digests main's Build job attested (promote.py).
     name: Edge channel
-    needs: [build, attest]
+    needs: [build, image-runtime, attest]
     outputs:
       # true when this run published edge (the commit was still main's tip).
       published: ${{ steps.tip.outputs.current }}
     # !cancelled(): a cancelled run never publishes; build success is
     # required explicitly.
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.image-runtime.result == 'success' && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     concurrency:

@@ -19,6 +19,34 @@ SPEC.loader.exec_module(module)
 ROOT = Path(__file__).resolve().parents[2]
 
 
+class BrowserImageTests(unittest.TestCase):
+    """The handover of tools/ci/bootstrap-prefetch.sh: a directory with a status."""
+
+    def setUp(self):
+        self.directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.directory)
+        self.addCleanup(os.environ.pop, "LEONAID_BROWSER_PREFETCH", None)
+        os.environ["LEONAID_BROWSER_PREFETCH"] = str(self.directory)
+
+    def test_waits_until_the_pull_ended(self):
+        writer = subprocess.Popen(
+            ["sh", "-c", 'sleep 1; echo 0 >"$1/status"', "pull", str(self.directory)]
+        )
+        self.addCleanup(writer.wait)
+        module.wait_for_browser_image(limit=30)
+        self.assertTrue((self.directory / "status").exists())
+
+    def test_a_failed_or_endless_pull_does_not_stop_the_leaf(self):
+        module.wait_for_browser_image(limit=0.1)
+        (self.directory / "log").write_text("registry unavailable")
+        (self.directory / "status").write_text("1\n")
+        module.wait_for_browser_image(limit=30)
+
+    def test_outside_ci_nothing_is_awaited(self):
+        os.environ["LEONAID_BROWSER_PREFETCH"] = str(self.directory / "missing")
+        module.wait_for_browser_image(limit=30)
+
+
 class SharedStackTests(unittest.TestCase):
     def stack(self):
         stack = module.SharedStack(ROOT, "golden")

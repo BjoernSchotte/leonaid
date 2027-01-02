@@ -45,6 +45,29 @@ DIGEST_SCRIPT = (
 )
 
 
+def wait_for_browser_image(limit=300):
+    """CI pulls Playwright while the stack starts (tools/ci/bootstrap-prefetch.sh).
+
+    The pull retries on its own. If it failed or takes too long, the leaf's
+    `docker run` pulls the image itself.
+    """
+    directory = os.environ.get("LEONAID_BROWSER_PREFETCH")
+    if not directory or not Path(directory).is_dir():
+        return
+    status = Path(directory) / "status"
+    start = time.monotonic()
+    while not status.exists():
+        if time.monotonic() - start > limit:
+            print("shared-stack: the browser image is still loading", flush=True)
+            return
+        time.sleep(0.2)
+    waited = time.monotonic() - start
+    if status.read_text().strip() != "0":
+        print((Path(directory) / "log").read_text(), flush=True)
+    elif waited > 1:
+        print(f"shared-stack: waited {waited:.1f}s for the browser image", flush=True)
+
+
 class SharedStack:
     def __init__(
         self, root: Path, kind: str, output=None, directory: Path | None = None
@@ -186,14 +209,19 @@ class SharedStack:
                 image_tags.record(self.root, self.project, builds, missing)
 
     def remove_built_images(self):
-        """Remove the `<project>-<service>` images Compose built for this project."""
+        """Remove this project's `<project>-<service>` image names.
+
+        By name, not by Compose label: an image adopted from a shared tag
+        carries the label of the project that built it, so a label filter
+        left every adopted name behind.
+        """
         tags = self.call(
             [
                 "docker",
                 "image",
                 "ls",
                 "--filter",
-                f"label=com.docker.compose.project={self.project}",
+                f"reference={self.project}-*",
                 "--format",
                 "{{.Repository}}:{{.Tag}}",
             ],
@@ -744,6 +772,7 @@ class LeafRunner:
         try:
             try:
                 env = dict(os.environ, **stack.prepare())
+                wait_for_browser_image()
             except Exception as error:
                 self.say(
                     f"shared-stack: {getattr(stack, 'project', 'stack')} failed to "

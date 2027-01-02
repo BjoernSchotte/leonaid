@@ -14,11 +14,12 @@ root=${1:-$(pwd)}
 root=$(cd "$root" && pwd)
 # CI runs the parts on a runner each, every one from its own first install:
 # install (the installation itself, CRM repair, alerting), cms (provisioning
-# with its interruptions and refusals) and release (CMS backup, restore drill
-# and upgrade). Without a part one installation serves all of them.
+# with its interruptions and refusals), restore (CMS backup and restore drill,
+# upgrade with an unchanged CMS) and release (the CMS step of upgrade: failure,
+# rollback, resumption). Without a part one installation serves all of them.
 part=${2:-all}
 case "$part" in
-  all | install | cms | release) ;;
+  all | install | cms | restore | release) ;;
   *) echo "pilot-install-test: ERROR: unknown part: $part" >&2; exit 64 ;;
 esac
 runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
@@ -765,7 +766,7 @@ operators=$(runtime_compose exec -T core-postgres psql --quiet --username leonai
   exit 1
 }
 
-if runs cms || runs release; then
+if runs cms || runs restore || runs release; then
 echo "pilot-install-test: proves CMS provisioning (pilot-cms-provision) end to end"
 cms_release_manifest="$workspace/release-manifest-cms.json"
 cms_admin_id=$(runtime_compose exec -T core-postgres psql --quiet --username leonaid \
@@ -1127,7 +1128,7 @@ else
     "pilot-cms-provision: OK: $project serves the CMS"
 fi
 
-if runs release; then
+if runs restore || runs release; then
 # Backups take the CMS from now on; the doctor requires them.
 leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
   --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
@@ -1167,10 +1168,8 @@ runtime_compose --profile emdash exec -T campaign-site node --input-type=module 
 import { createStorage } from "emdash/storage/s3";
 await createStorage({}).upload({ key: "restore-drill.txt", body: Buffer.from("restore-drill-media"), contentType: "text/plain" });'
 
-echo "pilot-install-test: restores the CMS from the backup (restore drill)"
-leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
-  --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
-assert_cms_backup
+# The release the unchanged upgrade at the end repeats: the one that runs then.
+current_manifest=$cms_release_manifest
 # Restores the latest recovery point (backup manifest) into a fresh project
 # and proves the CMS there: published page, setup state, own credentials,
 # media with the scoped key. $1 names the drill.
@@ -1246,9 +1245,17 @@ cms_restore_drill() {
   verify_owned_project_removed "$restore_project"
   restore_owned=false
 }
+
+if runs restore; then
+echo "pilot-install-test: restores the CMS from the backup (restore drill)"
+leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
+  --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
+assert_cms_backup
 cms_restore_drill pilot-cms
 echo "pilot-install-test: CMS restore drill: published page, media with the scoped key and closed setup grant restored"
+fi
 
+if runs release; then
 echo "pilot-install-test: proves the CMS step of upgrade with a synthetic EmDash migration"
 # The next release's campaign-site image: this release plus one EmDash
 # migration (999_leonaid_release_probe) in both copies of the migration list,
@@ -1456,12 +1463,15 @@ cms_proof public "$cms_slug" "$cms_title"
 cms_manifest_argument=$next_manifest
 cms_expect "repeats as a no-op after the release" 0 "pilot-cms-provision: OK: $project serves the CMS"
 echo "pilot-install-test: upgrade migrated the CMS (synthetic EmDash migration) and kept the published page"
+current_manifest=$next_manifest
+fi
 
+if runs restore; then
 # The same release again: the change plan finds the CMS unchanged. Traffic
 # closes with maintenance and must reopen before the deploy, whose CMS check
 # and the campaign-site health (/health/ready is 503 while closed) need it.
 leonaid_test upgrade --env-file "$env_file" \
-  --backup-manifest "$backup_manifest" --release-manifest "$next_manifest" \
+  --backup-manifest "$backup_manifest" --release-manifest "$current_manifest" \
   --password-file "$restic_password_file" \
   --credentials-file "$backup_credentials_file" 2>&1 | tee "$workspace/cms-unchanged.log"
 grep -Eq '^upgrade: plan: .* cms=unchanged ' "$workspace/cms-unchanged.log"
@@ -1476,6 +1486,7 @@ grep -Fq "upgrade: OK: $project runs the release" "$workspace/cms-unchanged.log"
 cms_state | grep -qx 'traffic=open'
 cms_proof public "$cms_slug" "$cms_title"
 echo "pilot-install-test: an upgrade with an unchanged CMS reopened its traffic before the deploy"
+fi
 fi
 fi
 

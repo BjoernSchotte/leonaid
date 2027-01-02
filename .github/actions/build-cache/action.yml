@@ -37,15 +37,24 @@ outputs:
 runs:
   using: composite
   steps:
+    # Test jobs only: the Build job keeps few images on its own disk.
+    - name: Give Docker a fast disk
+      if: inputs.images != ''
+      shell: bash
+      run: sh tools/ci/fast-docker-disk.sh
     - name: Start independent toolchain and image preparation
       id: bootstrap
       if: inputs.bootstrap != ''
       shell: bash
       env:
         BOOTSTRAP_PROFILE: ${{ inputs.bootstrap }}
+        LEONAID_PREBUILT_IMAGES: ${{ inputs.images }}
       run: |
         directory=$(mktemp -d "$RUNNER_TEMP/leonaid-bootstrap.XXXXXX")
         echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        # Playwright keeps loading after this action; the harness waits for it.
+        export LEONAID_BROWSER_PREFETCH="$directory/browser"
+        echo "LEONAID_BROWSER_PREFETCH=$LEONAID_BROWSER_PREFETCH" >> "$GITHUB_ENV"
         nohup sh -c '
           status=0
           sh tools/ci/retry-infra.sh sh tools/ci/bootstrap-prefetch.sh "$1" > "$2/log" 2>&1 || status=$?

@@ -28,6 +28,7 @@ REQUIRED_JOBS = {
     "gate",
     "golden-journey",
     "golden-parts",
+    "image-runtime",
     "integration-shards",
     "lint",
     "security",
@@ -37,8 +38,8 @@ REQUIRED_JOBS = {
     "unit",
     "vulnerability",
 }
-# Jobs without own test output: selector, gates, Golden comparison.
-NO_EVIDENCE = {"select", "gate", "survey-gate", "golden-journey"}
+# Jobs without own test output: selector, Build, gates, Golden comparison.
+NO_EVIDENCE = {"select", "build", "gate", "survey-gate", "golden-journey"}
 # Removed pure summary jobs: tools/ci/gate.py already requires every selected
 # matrix leg, and each summary cost a runner slot per run.
 REMOVED_SUMMARIES = ("integration", "e2e-summary", "emdash-proofs")
@@ -81,10 +82,10 @@ E2E_SHARDS = (
     "invoice-flows",
 )
 
-# Always-on jobs of ci.yml; the CI gate requires each. Build runs whenever
-# the selector succeeded (on main it writes the shared layer cache); the
-# checks run on every event (select_suites.CHECKS).
-HEAVY_JOBS = ("build",)
+# Always-on jobs of ci.yml; the CI gate requires each. Build runs beside the
+# selector (on main it writes the shared layer cache), the runtime checks of
+# its images right after it; the checks run on every event
+# (select_suites.CHECKS).
 CHECK_JOBS = ("lint", "unit", "security", "vulnerability")
 # Workflows whose push to main runs no test suite (select-suites.yml
 # post-merge: the pull request ran them, E-072): runs on main are never
@@ -123,7 +124,7 @@ DIGEST_PIN = re.compile(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
 # The only commands tools/ci/retry-infra.sh may wrap; tests are never retried.
 RETRYABLE = re.compile(
     r"tools/ci/retry-infra\.sh (?:\./leonaid bootstrap|sh tools/ci/bootstrap-prefetch\.sh"
-    r" (?:toolchains|seed|browser|\"\$1\"|\"\$BOOTSTRAP_PROFILE\")"
+    r" (?:toolchains|seed|browser|survey|emdash|\"\$1\"|\"\$BOOTSTRAP_PROFILE\")"
     r"|docker pull \"\$[A-Z_]+\"|gh workflow run \"\$workflow\")"
 )
 # Small AWS-hosted runners start with about 14 GB free disk; every job that
@@ -296,16 +297,23 @@ def check(path: Path) -> list[str]:
             problems.append(
                 f"{job}: the leg name must be stable (bin id/count), shards go to the summary."
             )
-    for job in HEAVY_JOBS:
-        block = job_block(text, job)
-        found = re.search(r"(?m)^    if: (.*)$", block)
-        condition = found.group(1) if found else ""
-        if (
-            "select" not in needs_of(block)
-            or "needs.select.result == 'success'" not in condition
-            or "outputs." in condition
-        ):
-            problems.append(f"{job} must run whenever the selector succeeded.")
+    build = job_block(text, "build")
+    if needs_of(build) or (
+        "\n    if: github.event.pull_request.draft != true\n" not in build
+    ):
+        problems.append(
+            "build must run on every event (drafts excepted) without waiting "
+            "for another job: every test job waits for it."
+        )
+    runtime = job_block(text, "image-runtime")
+    if (
+        needs_of(runtime) != {"build"}
+        or "\n    if: " in runtime
+        or "run: bash tools/ci/run-job.sh build bash tools/ci/build.sh\n" not in runtime
+    ):
+        problems.append(
+            "image-runtime must check the pushed images after every Build job."
+        )
     gate = job_block(text, "gate")
     for job in CHECK_JOBS:
         block = job_block(text, job)
@@ -321,7 +329,6 @@ def check(path: Path) -> list[str]:
                 f"{job} must run whenever the selector succeeded and selected "
                 "the checks, and the CI gate must require it as selectable."
             )
-    build = job_block(text, "build")
     if (
         "write: ${{ github.ref == 'refs/heads/main' && github.event_name != "
         "'pull_request' && 'true' || 'false' }}"
@@ -365,16 +372,17 @@ def check_edge(text: str) -> list[str]:
     edge = job_block(text, "edge")
     found = re.search(r"(?m)^    if: (.*)$", edge)
     condition = found.group(1) if found else ""
-    if needs_of(edge) != {"build", "attest"} or "needs.gate" in edge:
+    if needs_of(edge) != {"build", "image-runtime", "attest"} or "needs.gate" in edge:
         problems.append(
-            "ci.yml: edge must need only the Build and attest jobs; it does "
-            "not wait for the checks or the CI gate."
+            "ci.yml: edge must need only the Build, image-runtime and attest "
+            "jobs; it does not wait for the checks or the CI gate."
         )
     for part in (
         "!cancelled()",
         "github.event_name == 'push'",
         "github.ref == 'refs/heads/main'",
         "needs.build.result == 'success'",
+        "needs.image-runtime.result == 'success'",
         "(needs.attest.result == 'success' || needs.attest.result == 'skipped')",
     ):
         if part not in condition:
@@ -528,7 +536,7 @@ def check_attestations(workflows: Path) -> list[str]:
     found = re.search(r"(?m)^    if: (.*)$", attest)
     condition = found.group(1) if found else ""
     if (
-        needs_of(attest) != {"build"}
+        needs_of(attest) != {"build", "image-runtime"}
         or job_permissions(attest) != SIGNING
         or "github.event_name != 'pull_request'" not in condition
         or "github.ref == 'refs/heads/main'" not in condition
@@ -541,7 +549,7 @@ def check_attestations(workflows: Path) -> list[str]:
     ):
         problems.append(
             "ci.yml: the attest job must run only on main after a successful "
-            "Build, hold exactly id-token: write and attestations: write, and "
+            "Build and its image-runtime checks, hold exactly id-token: write and attestations: write, and "
             "sign the Build job's predicate with actions/attest (pinned by SHA) "
             "as " + provenance.PREDICATE_TYPE + "."
         )

@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["LEONAID_IMAGE_REPOSITORY"] = f"leonaid-local-selftest-{os.getpid()}"
 import image_tags
 from ci_fixture import environment
+from shared_stack import SharedStack
 
 ROOT = Path(__file__).resolve().parents[2]
 PINNED = "docker.io/library/alpine:3@sha256:" + "a" * 64
@@ -260,6 +261,23 @@ class TaggingTests(unittest.TestCase):
             image_tags.adopt(self.root, self.project, self.builds, ["svc"]), {}
         )
         self.assertTrue(image_tags.exists(f"{self.project}-svc"))
+
+    def test_a_stack_removes_the_image_names_it_adopted(self):
+        """An adopted image carries no label of the project that adopts it."""
+        os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "100000"
+        self.addCleanup(os.environ.pop, "LEONAID_IMAGE_MAX_AGE_DAYS", None)
+        shared = f"{image_tags.REPOSITORY}/svc:{image_tags.spec_hash(self.root, self.builds['svc'])}"
+        subprocess.run(["docker", "tag", self.alpine, shared], check=True)
+        stack = SharedStack(ROOT, "core")
+        self.addCleanup(subprocess.run, ["rm", "-rf", str(stack.directory)])
+        name = f"{stack.project}-svc"
+        self.assertEqual(
+            image_tags.adopt(self.root, stack.project, self.builds, ["svc"]), {}
+        )
+        self.assertTrue(image_tags.exists(name))
+        stack.remove_built_images()
+        self.assertFalse(image_tags.exists(name))
+        self.assertTrue(image_tags.exists(shared))
 
     def test_inputs_changed_during_the_build_are_not_recorded(self):
         missing = image_tags.adopt(self.root, self.project, self.builds, ["svc"])

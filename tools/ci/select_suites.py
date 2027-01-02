@@ -133,7 +133,7 @@ RECOVERY_COMMANDS = (
 )
 # The long proofs run their parts on a runner each (./leonaid COMMAND PART).
 RECOVERY_PARTS: dict[str, tuple[str, ...]] = {
-    "test-pilot-install": ("install", "cms", "release"),
+    "test-pilot-install": ("install", "cms", "restore", "release"),
     "test-pilot-release": ("upgrade", "failure", "rollback"),
 }
 # The operator inputs each proof script exercises beyond the application
@@ -314,6 +314,8 @@ MAX_BINS = {"integration": 6, "e2e": 8, "surveys": 4}
 # image beside the layer import: run 42569824316 pulled it lazily for 31 s
 # and 39 s inside the first leaf of two legs (acquisition-contracts, privacy).
 TWENTY_FREE = frozenset({"delivery", "schema-outbox", "schema", "outbox"})
+# Shards with Playwright specs (tools/documents/test.sh).
+BROWSER_INTEGRATION = frozenset({"documents"})
 
 # Security proofs a pull request always runs when it reaches what they guard
 # (decision E-019): a pull request into main selects each one
@@ -1885,12 +1887,16 @@ def matrix(
     ]
 
 
+# The bootstrap profiles of tools/ci/bootstrap-prefetch.sh: what a leg loads
+# before its suite starts.
 def integration_bootstrap(names: Sequence[str]) -> str:
-    return "toolchains" if set(names) <= TWENTY_FREE else "seed"
+    if set(names) <= TWENTY_FREE:
+        return "toolchains"
+    return "browser" if BROWSER_INTEGRATION & set(names) else "seed"
 
 
 def emdash_bootstrap(names: Sequence[str]) -> str:
-    return "toolchains" if set(names) == {"static"} else "browser"
+    return "toolchains" if set(names) == {"static"} else "emdash"
 
 
 @dataclass(frozen=True)
@@ -1963,7 +1969,7 @@ class Selection:
             ),
             "e2e": json.dumps(matrix(self.e2e_bins(), lambda _: "browser")),
             "emdash": json.dumps(matrix(self.emdash_bins(), emdash_bootstrap)),
-            "survey_legs": json.dumps(matrix(self.survey_bins(), lambda _: "browser")),
+            "survey_legs": json.dumps(matrix(self.survey_bins(), lambda _: "survey")),
             "recovery": json.dumps(self.recovery_commands()),
             "golden_parts": json.dumps(self.golden_parts()),
             "tier": self.tier,
