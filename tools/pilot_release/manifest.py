@@ -101,6 +101,12 @@ def _image_inventory(schema_version: object) -> set[str]:
     return REQUIRED_IMAGES | ({"campaign-site"} if schema_version == 2 else set())
 
 
+def schema_version_of_compose(value: dict[str, Any]) -> int:
+    """A stack with the CMS needs the CMS release contract (version 2)."""
+    services = _object(value.get("services"), "Compose services")
+    return 2 if "campaign-site" in services else 1
+
+
 def images_from_compose(
     value: dict[str, Any], *, schema_version: int = 1
 ) -> dict[str, str]:
@@ -429,8 +435,9 @@ def _parse_arguments() -> argparse.Namespace:
     verify.add_argument("--root", type=Path, required=True)
     verify.add_argument("--manifest", type=Path, required=True)
     verify.add_argument("--expected-commit")
+    # "compose": 2 for a --compose-config with the CMS service, otherwise 1.
     verify.add_argument(
-        "--expected-schema-version", type=int, choices=(1, 2), default=1
+        "--expected-schema-version", choices=("1", "2", "compose"), default="1"
     )
     verify.add_argument("--compose-config", type=Path)
     return parser.parse_args()
@@ -463,16 +470,27 @@ def main() -> int:
             print(f"pilot-release-manifest: OK: {manifest_sha256(manifest)}")
             return 0
         manifest = _load_object(arguments.manifest)
+        compose_configuration = (
+            _load_object(arguments.compose_config)
+            if arguments.compose_config is not None
+            else None
+        )
+        if arguments.expected_schema_version != "compose":
+            expected_schema_version = int(arguments.expected_schema_version)
+        elif compose_configuration is not None:
+            expected_schema_version = schema_version_of_compose(compose_configuration)
+        else:
+            raise InvalidManifest("the Compose configuration is missing")
         validate_manifest(
             manifest,
             root=root,
             expected_commit=arguments.expected_commit,
-            expected_schema_version=arguments.expected_schema_version,
+            expected_schema_version=expected_schema_version,
         )
-        if arguments.compose_config is not None:
+        if compose_configuration is not None:
             validate_compose_images(
                 manifest,
-                _load_object(arguments.compose_config),
+                compose_configuration,
             )
         print(f"pilot-release-manifest: OK: {manifest_sha256(manifest)}")
         return 0

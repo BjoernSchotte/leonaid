@@ -184,6 +184,42 @@ def main() -> int:
         assert allowed.returncode == 0 and not allowed.stderr, (
             "explicit v2 CLI verification must succeed"
         )
+        # pilot-deploy takes the version from the effective Compose
+        # configuration: 2 with the CMS service, 1 without it.
+        effective = target / "compose.json"
+        for services, accepted in (
+            (manifest["images"], True),
+            (
+                {k: v for k, v in manifest["images"].items() if k != "campaign-site"},
+                False,
+            ),
+        ):
+            effective.write_text(
+                json.dumps(
+                    {"services": {k: {"image": v} for k, v in services.items()}}
+                ),
+                encoding="utf-8",
+            )
+            derived = subprocess.run(
+                [
+                    *command,
+                    "--expected-schema-version",
+                    "compose",
+                    "--compose-config",
+                    str(effective),
+                ],
+                cwd=root,
+                capture_output=True,
+                timeout=20,
+            )
+            assert (derived.returncode == 0) is accepted, derived.stderr
+        undecided = subprocess.run(
+            [*command, "--expected-schema-version", "compose"],
+            cwd=root,
+            capture_output=True,
+            timeout=20,
+        )
+        assert undecided.returncode == 1, "no Compose configuration to decide from"
     print(
         "cms-release-contract: exact v2 CMS image/source/package/schema/gate binding; v1 isolation, actual source drift, symlink and default CLI denial passed; no deployment authorization"
     )

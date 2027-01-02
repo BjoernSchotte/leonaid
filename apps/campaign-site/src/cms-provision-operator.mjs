@@ -52,7 +52,8 @@ import {
 //                but the grant was not marked (crash or a raced reset).
 //   status       read-only state of every step, one "key=value" line each;
 //                database=pending: a live CMS waits for this image's EmDash
-//                migrations (upgrade applies them).
+//                migrations (upgrade applies them); storage is not asked and
+//                stays "missing" while the database step is open.
 // The campaign schema itself is installed by cms-migration-operator.mjs
 // ("install") under closed CMS traffic.
 const bootstrapDirectory = "/app/bootstrap-state";
@@ -346,11 +347,16 @@ async function status() {
   } catch (error) {
     result.database = databaseErrorState(error);
   }
-  try {
-    await createStorage({}).list({ limit: 1 });
-    result.storage = "ready";
-  } catch (error) {
-    result.storage = storageErrorState(error);
+  // The storage step follows the database step. Asking RustFS with the CMS key
+  // before that step created it makes RustFS refuse the new key for about a
+  // minute, which the storage step then has to wait out.
+  if (result.database !== "missing") {
+    try {
+      await createStorage({}).list({ limit: 1 });
+      result.storage = "ready";
+    } catch (error) {
+      result.storage = storageErrorState(error);
+    }
   }
   result.traffic = (await cmsMaintenanceClosed()) ? "closed" : "open";
   for (const [key, value] of Object.entries(result))

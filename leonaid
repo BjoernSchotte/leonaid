@@ -198,7 +198,7 @@ Commands:
                     Prove private pilot paths, manifests and public evidence
   test-pilot-deployment
                     Prove the merged production topology and fail-closed guards
-  test-pilot-install [install|cms|restore|release]
+  test-pilot-install [install|cms|cms-setup|restore|release]
                     Prove the first install end to end in an isolated stack
   test-pilot-import Prove private Dry Run, approval, Apply, Verify and Restore
   test-pilot-backup Prove a real networked S3/Restic target and failures
@@ -2108,12 +2108,6 @@ pilot_verify_release_manifest() {
   expected_commit=$3
   # A stack with the CMS needs the CMS release contract (manifest schema 2);
   # one without it must not accept one (tools/pilot_release/manifest.py).
-  schema_version=1
-  if docker run --rm --network none \
-    --volume "$compose_config:/pilot/compose.json:ro" "$PYTHON_IMAGE" \
-    python -c 'import json,sys; sys.exit(0 if "campaign-site" in json.load(open("/pilot/compose.json"))["services"] else 1)'; then
-    schema_version=2
-  fi
   docker run --rm \
     --env PYTHONPATH=/workspace \
     --volume "$root:/workspace:ro" \
@@ -2125,7 +2119,7 @@ pilot_verify_release_manifest() {
       --root /workspace \
       --manifest /pilot/release-manifest.json \
       --expected-commit "$expected_commit" \
-      --expected-schema-version "$schema_version" \
+      --expected-schema-version compose \
       --compose-config /pilot/compose.json
 }
 
@@ -2395,6 +2389,10 @@ pilot_cms_provision() {
     exit 1
   }
 
+  # Each read starts a container: the state is read again only after a step
+  # that changed it, and once more at the end.
+  cms_step_ran=false
+
   # Step 1: role, database, grants, EmDash migrations, identity mapping.
   case "$(pilot_cms_status_value database "$state")" in
     ready) echo "pilot-cms-provision: 1/4 database: already provisioned" ;;
@@ -2413,6 +2411,7 @@ pilot_cms_provision() {
         --entrypoint node campaign-site \
         /app/operator/cms-provision-operator.mjs database
       unset CORE_POSTGRES_PASSWORD
+      cms_step_ran=true
       ;;
     refused)
       echo "pilot-cms-provision: BLOCKED: the CMS database exists with another EmDash migration state; it is not provisioned over (runbook: CMS provisioning)" >&2
@@ -2444,13 +2443,16 @@ pilot_cms_provision() {
         --entrypoint python \
         api -m leonaid.entrypoints.cms_storage
       unset CMS_S3_SECRET_ACCESS_KEY
+      cms_step_ran=true
       ;;
     *)
       echo "pilot-cms-provision: BLOCKED: rustfs does not answer the CMS probe" >&2
       exit 1
       ;;
   esac
-  state=$(pilot_cms_status "$project" "$env_file")
+  if [ "$cms_step_ran" = true ]; then
+    state=$(pilot_cms_status "$project" "$env_file")
+  fi
   for expected in database=ready storage=ready; do
     printf '%s\n' "$state" | grep -qx "$expected" || {
       echo "pilot-cms-provision: BLOCKED: ${expected%%=*} is still not ready after provisioning" >&2
@@ -2583,6 +2585,7 @@ pilot_cms_provision() {
       LEONAID_ENV_FILE="$env_file" \
         /bin/sh "$root/tools/pilot_release/migrate-cms.sh" \
         "$root" "$project" "$cms_image" install "$@"
+      state=$(pilot_cms_status "$project" "$env_file")
       ;;
     *)
       echo "pilot-cms-provision: BLOCKED: the CMS database carries another campaign schema; it is not installed over" >&2
@@ -2592,7 +2595,6 @@ pilot_cms_provision() {
 
   # Reopen traffic only after the installed schema verified, and never while
   # another migration controller holds the project lock.
-  state=$(pilot_cms_status "$project" "$env_file")
   [ "$(pilot_cms_status_value schema "$state")" = ready ] || {
     echo "pilot-cms-provision: BLOCKED: the campaign schema does not verify; CMS traffic stays closed" >&2
     exit 1
