@@ -149,6 +149,13 @@ proxy_lane() {
   # host routing table of specs/multi-domain proven against a running Caddy.
   /bin/sh "$root/tools/proxy/validate-caddyfiles.sh" "$root"
   /bin/sh "$root/tools/proxy/routing-test.sh" "$root"
+  # The Kubernetes stack rendered from Compose, its renderer and seeds.
+  /bin/sh "$root/tools/deploy/render.sh" --check
+  for test in k8s_render_test edge_seed_test edge_campaign_seed_test; do
+    docker run --rm --network none \
+      -v "$root:/workspace:ro" "$PYTHON_IMAGE" \
+      python "/workspace/tools/deploy/$test.py"
+  done
 }
 
 frontend_lane() {
