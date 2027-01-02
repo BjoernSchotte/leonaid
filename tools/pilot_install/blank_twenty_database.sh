@@ -79,8 +79,18 @@ case "$(query "SELECT obj_description(to_regnamespace('core'), 'pg_namespace')")
   "leonaid: started by Twenty "*) ;;
   *) echo 'twenty-blank: ERROR: the start command recorded no finished migration' >&2; exit 1 ;;
 esac
-[ "$(query 'SELECT (SELECT count(*) FROM core."workspace") + (SELECT count(*) FROM core."user")')" = 0 ] || {
-  echo 'twenty-blank: ERROR: the database is not blank' >&2
+# CI caches the dump, so it holds the records of the migrations and no other
+# row (tools/pilot/boundary.py allows its path for that reason).
+filled=$(query "
+  SELECT string_agg(name, ' ' ORDER BY name COLLATE \"C\") FROM (
+    SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
+    WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+  ) AS tables
+  WHERE (xpath('/row/filled/text()', query_to_xml(
+    format('SELECT EXISTS (SELECT FROM %s) AS filled', name), false, true, '')
+  ))[1]::text = 'true'")
+[ "$filled" = 'core."upgradeMigration" core._typeorm_migrations' ] || {
+  echo "twenty-blank: ERROR: the database is not blank, filled tables: $filled" >&2
   exit 1
 }
 mkdir -p "$(dirname -- "$target")"
