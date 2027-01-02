@@ -58,6 +58,10 @@ RUN rm -rf /usr/local/lib/python3.13/site-packages/pip \
 COPY src ./src
 COPY alembic.ini ./
 COPY migrations ./migrations
+# Compiled once here instead of at every container start (0.5 s each): the
+# runtime cannot keep what it compiles. The hash in each file ties it to its
+# source, whatever the source's modification time.
+RUN python -m compileall -q --invalidation-mode checked-hash src migrations
 COPY infra/compose/start-api.sh ./infra/compose/start-api.sh
 
 # Runtime uv calls (e.g. `uv run alembic` during upgrade) must not need a
