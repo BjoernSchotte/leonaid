@@ -582,7 +582,12 @@ def record(
                 f"image-tags: {service}: no {built} image; not shared", file=sys.stderr
             )
             continue
-        docker("tag", built, f"{REPOSITORY}/{service}:{content}")
+        shared = f"{REPOSITORY}/{service}:{content}"
+        tagged = docker("tag", built, shared, check=False)
+        # Two stacks that built the same inputs at once race for the same tag;
+        # Docker refuses the second one, whose image is the same.
+        if tagged.returncode != 0 and not exists(shared):
+            raise RuntimeError(f"cannot tag {shared}: {tagged.stderr.strip()}")
         touch(service, content)
         prune(service)
         recorded.append(service)

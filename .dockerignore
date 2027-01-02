@@ -10,5 +10,5 @@ node_modules
 **/.emdash
 **/.astro
 apps/*/dist
-__pycache__
-*.pyc
+**/__pycache__
+**/*.pyc

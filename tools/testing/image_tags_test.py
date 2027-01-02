@@ -262,6 +262,30 @@ class TaggingTests(unittest.TestCase):
         )
         self.assertTrue(image_tags.exists(f"{self.project}-svc"))
 
+    def test_a_lost_race_for_the_shared_tag_is_no_error(self):
+        """Docker refuses a tag another stack creates at the same moment."""
+        missing = image_tags.adopt(self.root, self.project, self.builds, ["svc"])
+        self.build()
+        shared = f"{image_tags.REPOSITORY}/svc:{missing['svc']}"
+        original = image_tags.docker
+
+        def refused(*arguments, check=True):
+            if arguments[0] != "tag":
+                return original(*arguments, check=check)
+            if winner:
+                original("tag", self.alpine, shared)
+            return subprocess.CompletedProcess(arguments, 1, "", "already exists")
+
+        self.addCleanup(setattr, image_tags, "docker", original)
+        image_tags.docker = refused
+        winner = False
+        with self.assertRaisesRegex(RuntimeError, "already exists"):
+            image_tags.record(self.root, self.project, self.builds, missing)
+        winner = True
+        self.assertEqual(
+            image_tags.record(self.root, self.project, self.builds, missing), ["svc"]
+        )
+
     def test_a_stack_removes_the_image_names_it_adopted(self):
         """An adopted image carries no label of the project that adopts it."""
         os.environ["LEONAID_IMAGE_MAX_AGE_DAYS"] = "100000"
