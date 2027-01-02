@@ -198,7 +198,7 @@ Commands:
                     Prove private pilot paths, manifests and public evidence
   test-pilot-deployment
                     Prove the merged production topology and fail-closed guards
-  test-pilot-install [install|cms|release]
+  test-pilot-install [install|cms|restore|release]
                     Prove the first install end to end in an isolated stack
   test-pilot-import Prove private Dry Run, approval, Apply, Verify and Restore
   test-pilot-backup Prove a real networked S3/Restic target and failures

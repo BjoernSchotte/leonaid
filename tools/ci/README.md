@@ -24,7 +24,7 @@ inputs. Every other job took 4 to 6 minutes.
 |---|---|
 | `pull_request` into `main` | Always: Lint and types; Unit; Build; Security; Vulnerability gate (blocks only targets the pull request touches, see [Vulnerability gate](#vulnerability-gate)); Documentation. Plus every suite the changed paths select (mapping below): Integration shards and Contract, E2E leaves by module paths, specs and the import graph, every non-E2E suite plus the smoke leg for shared or unmapped paths (except Integration / `seed-reset`, which runs only for its own inputs, `SEED_RESET_PATHS`, E-042), EmDash proofs, Golden Journey, survey legs, API contract and pins by their filters (`API_PATHS`, `PINS_PATHS`). The security proofs of `REQUIRED_PROOFS` (E-019) are added whenever a path reaches what they guard: Integration / `policy` for `src/leonaid/**`, `migrations/**`, `alembic.ini`, `tools/policy/**`, `tools/sessions/**` and its inputs (`tests/fixtures/golden/**`, `tools/twenty/**`, `tools/seed/**`, `infra/compose/**`, `infra/proxy/**`, `tools/typst/render_golden.sh`); Integration / `privacy` and `schema` for their server rules. The recovery proofs (`backup-recovery`) run only when one of their operator inputs changed (`RECOVERY_OWNERS`, below). Shards are bin-packed into at most `MAX_BINS` parallel legs per kind (`pack()`, `INTEGRATION_SECONDS`, `E2E_SECONDS`). While a pull request carries `full-ci`, the gate of any run below the full tier fails (`gate.py` `full_ci_pending`). |
 | `pull_request` with the `full-ci` label | The complete suite before the merge, every E2E leaf and survey shard included, plus the recovery proofs of the changed paths. Use it for large rewrites where the path mapping is not trusted. A label change starts no run: set the label, then push a new commit (`git commit --allow-empty -m 'ci: full-ci'`), or set it while the pull request is still a draft. A reopen is not enough: it keeps the same commit, whose old green gate counts until the complete run reports. The gate of any run that is not the complete one fails while the label is set (`tools/ci/gate.py` reads the labels live). |
-| `push` to `main` | Build (it reuses every image whose input key an earlier main build pushed, builds only images whose inputs changed, and writes the shared layer cache), then at once the edge channel (job `edge`, about 2 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
+| `push` to `main` | Build (it reuses every image whose input key an earlier main build pushed, builds only images whose inputs changed, and writes the shared layer cache), then at once the edge channel (job `edge`, after the runtime checks of the images, 2 to 3 minutes after the push; it does not wait for the checks, see [Build once](#build-once-test-and-release-the-same-images)); in parallel the stack-free checks: Lint and types, Unit, Security, Vulnerability gate (`select-suites.yml` `post-merge: true`, tier `post-merge`, about 3 to 5 minutes; the Vulnerability gate also writes the scan record that `edge-scan` attaches to the edge pre-release). No stack suite: the pull request ran them against the `main` it was opened on. The checks catch type and unit conflicts between two pull requests that were each green against an older `main`, right after the merge (the Vulnerability gate blocks only targets the merge touched; new advisories elsewhere go into the `security-remediation` issue); what such pull requests break only in a stack suite, the nightly run finds (the ruleset does not require up-to-date branches). `nightly-watchdog.yml` opens an issue when the newest run on `main` is red. Runs on `main` are never cancelled. `pins.yml` and `docs.yml` run completely on every push to `main`. |
 | other `pull_request` events | None. Only `opened`, `reopened`, `synchronize` and `ready_for_review` start CI; a title, body, base or label change leaves the last gate as it is. A pull request into another branch runs like one into `main`, but its gates fail (stacked: a retarget to `main` starts no run, so push or close and reopen after it). |
 | draft `pull_request` | No suite. The gates (and `Bilingual site artifact`) **fail** with "draft: no CI ran", so a stale result can never pass between `ready_for_review` and the new run's gate. `ready_for_review` starts the normal run; Agents open PRs as drafts and mark them ready when done. Expect red checks (and GitHub's failure notifications) on every draft push; `gh pr checks` reports a draft as failed; |
 | nightly `schedule` (`7 3 * * *`), `workflow_dispatch` | Everything: every E2E leaf, the nightly survey shards and every recovery proof. |
@@ -311,7 +311,8 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | `select`, `fixture` | 1 + 1 | Suite selection; synthetic fixture (a cache hit takes seconds) |
 | Lint and types | 1 | `tools/ci/lint-types.sh`: Python, proxy and frontend lanes in parallel |
 | Unit | 1 | `tools/ci/unit.sh`: every unit test once; the disclosure solver proof in six `pytest_shard` shards beside the rest |
-| Build | 1 | Builds and pushes every missing image as `inputs-<hash>` (the test jobs and the release use exactly these; an image whose inputs did not change is reused), runtime checks of the public and proxy images; the only job that writes the layer cache |
+| Build | 1 | Builds and pushes every missing image as `inputs-<hash>` (the test jobs and the release use exactly these; an image whose inputs did not change is reused); starts beside `select`, because every test job waits for it; the only job that writes the layer cache |
+| Image runtime | 1 | Runtime checks of the pushed public and proxy images (`tools/ci/build.sh`), beside the test jobs; the CI gate, `attest` and `edge` require it |
 | Security | 1 | Policy lane (self-tests, pilot, release, pins, migrations, secret scan) beside the security stack test |
 | Vulnerability gate | 1 | Own images as the Build job pushed them, scanned with the checkout, both lockfiles and every pinned third-party image; four Trivy lanes on one read-only advisory snapshot; blocks only targets the change touches ([Vulnerability gate](#vulnerability-gate)) |
 | `Integration / <shards>` | 6 | All Integration shards and Contract (E-043) |
@@ -320,9 +321,9 @@ bootstrap, fixture restore and image pulls before its first test. Most of the
 | Golden installation | 1 or 2 | Prepared installation; the fresh one (`repeat`) only for its inputs (`GOLDEN_REPEAT_PATHS`), with `full-ci` and nightly |
 | Golden journey, CI gate | 1 + 1 | Result comparison; the required check |
 
-That is 22 jobs instead of 56, 16 of them with a runner-heavy suite, in a
-complete run. A fast-tier pull request runs 9 of them (select, fixture, lint,
-unit, build, security, vulnerability gate, Golden journey check, gate) plus
+That is 23 jobs instead of 56, 16 of them with a runner-heavy suite, in a
+complete run. A fast-tier pull request runs 10 of them (select, fixture, lint,
+unit, build, image runtime, security, vulnerability gate, Golden journey check, gate) plus
 at most two Integration legs.
 `select_suites.py` packs the selected shards with longest-processing-time-first
 into at most `MAX_BINS` legs per kind, using the measured seconds in
@@ -418,6 +419,23 @@ its own). Measured on run 42401453286: `./leonaid bootstrap` takes 20 s and
 the build-layer import 24–67 s per leg; caching the installed `.venv` and
 `node_modules` (830 MB together) would restore no faster than bootstrap
 installs them, so there is no dependency cache.
+
+**What a test job loads** (2027-01-02). Before its first test a job unpacks up
+to 6 GB of images; the runner's disk (about 220 MB/s) and four cores set the
+pace, not the download. Three rules keep that short:
+
+- The leg's profile (`tools/ci/bootstrap-prefetch.sh`; chosen in
+  `select_suites.py`, field `bootstrap`) names only what its suites start:
+  survey legs no Twenty (E-031), EmDash legs no Playwright, Integration legs
+  Playwright only for `documents`. The images the Build job pushed load at the
+  same time as the toolchains, not after them.
+- Playwright (1 GB) loads last and nobody waits for it at the start: the stack
+  starts meanwhile, and `shared_stack.py` waits for it before the first test.
+- `tools/ci/fast-docker-disk.sh` puts Docker's directory on its own file
+  system without a journal, so unpacking does not wait for the disk.
+  Measured in 16 runs, per CPU model: the stack can start after 42 to 44 s
+  instead of 50 to 58 s (Intel), 57 to 65 s instead of 73 to 86 s (AMD).
+  Before all three: 69 to 101 s.
 
 Measured and decided against (2026-11-07, run 42405365220): leg setup is
 bound by CPU and I/O contention on the 4-vCPU runner, not by downloads
@@ -901,7 +919,7 @@ harness keeps building through `build_shared_images` and `shared_stack.py`:
 the stack's build section is the base `compose.yml` one, so every suite runs
 exactly the pushed images and no suite builds them again. An overlay that
 changes a build (EmDash proof images, alert sink) still builds locally. The
-Build job itself pulls its pushed images back for the runtime checks
+job `image-runtime` pulls the pushed images back for the runtime checks
 (`tools/ci/build.sh`), and the Vulnerability gate scans them.
 
 `release.yml` builds nothing: `tools/release/promote.py` computes the input
@@ -917,7 +935,8 @@ commit without tagging anything. Both use
 manifests, `SHA256SUMS`).
 
 Edge channel (decision 2026-12-18): edge is an early-warning build. After
-every push to `main`, the `ci.yml` job `edge` runs right after the Build job,
+every push to `main`, the `ci.yml` job `edge` runs right after the Build job
+and the runtime checks of its images (`image-runtime`),
 without waiting for Lint, Unit, Security, the Vulnerability gate or the CI
 gate. It runs the same script with version `edge-<short sha>` and the moving
 image tag `main` (`--move`), moves the git tag `edge` to the commit and
@@ -1118,7 +1137,7 @@ The four Journey cases run with two browser workers, each owning its survey,
 recipients and proof files. Authoring, responses, exports and deletion stay
 sequential within a case. No reset happens between concurrent cases; the owner
 holds its fixture lease until all cases and final SQL/object checks finish.
-Journey and permissions prefetch Twenty and Playwright while bootstrap runs.
+Survey legs prefetch Playwright and no Twenty.
 
 Golden Journey compares the digest of normalized first-round results from a
 prepared environment (two functional rounds) and an independent fresh installation

@@ -16,24 +16,44 @@ from tools.ci import workflow_contract as contract  # noqa: E402
 
 CI_MUTATIONS = (
     (
-        "    name: Edge channel\n    needs: [build, attest]\n",
-        "    name: Edge channel\n    needs: [build, attest, gate]\n",
-        "ci.yml: edge must need only the Build and attest jobs",
+        "    name: Edge channel\n    needs: [build, image-runtime, attest]\n",
+        "    name: Edge channel\n    needs: [build, image-runtime, attest, gate]\n",
+        "ci.yml: edge must need only the Build, image-runtime and attest jobs",
     ),
     (
+        "    name: Edge channel\n    needs: [build, image-runtime, attest]\n",
         "    name: Edge channel\n    needs: [build, attest]\n",
-        "    name: Edge channel\n    needs: [build]\n",
-        "ci.yml: edge must need only the Build and attest jobs",
+        "ci.yml: edge must need only the Build, image-runtime and attest jobs",
     ),
     (
-        "github.ref == 'refs/heads/main' && needs.build.result == 'success' && (needs.attest",
-        "github.ref == 'refs/heads/main' && (needs.attest",
+        "github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.image-runtime",
+        "github.ref == 'refs/heads/main' && needs.image-runtime",
         "ci.yml: edge must run only with needs.build.result == 'success'",
     ),
     (
         " && (needs.attest.result == 'success' || needs.attest.result == 'skipped') }}",
         " }}",
         "ci.yml: edge must run only with (needs.attest.result",
+    ),
+    (
+        "needs.build.result == 'success' && needs.image-runtime.result == 'success' && (needs.attest",
+        "needs.build.result == 'success' && (needs.attest",
+        "ci.yml: edge must run only with needs.image-runtime.result == 'success'",
+    ),
+    (
+        "    name: Attest images\n    needs: [build, image-runtime]\n",
+        "    name: Attest images\n    needs: [build]\n",
+        "ci.yml: the attest job must run only on main",
+    ),
+    (
+        "    if: github.event.pull_request.draft != true\n    name: Build\n",
+        "    needs: select\n    if: github.event.pull_request.draft != true\n    name: Build\n",
+        "build must run on every event",
+    ),
+    (
+        "    needs: build\n    name: Image runtime\n",
+        "    needs: build\n    if: false\n    name: Image runtime\n",
+        "image-runtime must check the pushed images",
     ),
     # Signing: only the attest job, only on main, only the Build job's predicate.
     (
