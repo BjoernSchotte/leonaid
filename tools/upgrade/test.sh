@@ -108,6 +108,12 @@ cleanup() {
       rollback_target logs --no-color --tail=240 api core-postgres rustfs twenty-postgres twenty-server proxy >&2 || true
     fi
   fi
+  # A CI runner is deleted after the job; nobody uses what is removed here. The
+  # part upgrade still proves that the teardown leaves nothing behind.
+  if [ "${LEONAID_DISCARDED_HOST:-}" = 1 ] && ! runs upgrade; then
+    rm -rf "$proof"
+    exit "$status"
+  fi
   if [ "$rollback_owned" = true ]; then
     if ! rollback_target --profile '*' down --volumes --remove-orphans >/dev/null 2>&1; then status=1; fi
     if ! verify_owned_project_removed "$rollback_project"; then status=1; fi
@@ -288,31 +294,36 @@ run_twenty_upgrade() {
   esac
   # Twenty's supported entrypoint establishes any instance-level schema
   # prerequisites before it invokes the workspace upgrade. Let that bootstrap
-  # finish once, then repeat the documented upgrade command with a strict exit
-  # code instead of accepting the entrypoint's warning-and-continue behavior.
+  # finish once. The source installation then repeats the documented upgrade
+  # command with a strict exit code instead of accepting the entrypoint's
+  # warning-and-continue behavior; its clone holds the same data.
   $runner up --detach --force-recreate --wait --wait-timeout 420 \
     twenty-server
   if $runner logs --no-color twenty-server \
     | grep -F "Warning: Upgrade completed with errors" >/dev/null; then
     fail "Twenty entrypoint reports a failed upgrade run: $label"
   fi
-  $runner stop twenty-server
-  if ! $runner run --rm --no-deps \
-    --entrypoint yarn \
-    twenty-server command:prod run-instance-commands \
-    >"$proof/twenty-instance-upgrade-$label.log" 2>&1; then
-    tail -n 120 "$proof/twenty-instance-upgrade-$label.log" >&2
-    fail "Twenty instance upgrade failed: $label"
+  if [ "$mode" = source ]; then
+    $runner stop twenty-server
+    if ! $runner run --rm --no-deps \
+      --entrypoint yarn \
+      twenty-server command:prod run-instance-commands \
+      >"$proof/twenty-instance-upgrade-$label.log" 2>&1; then
+      tail -n 120 "$proof/twenty-instance-upgrade-$label.log" >&2
+      fail "Twenty instance upgrade failed: $label"
+    fi
+    if ! $runner run --rm --no-deps \
+      --entrypoint yarn \
+      twenty-server command:prod upgrade --disable-database-pause \
+      >"$proof/twenty-upgrade-$label.log" 2>&1; then
+      tail -n 120 "$proof/twenty-upgrade-$label.log" >&2
+      fail "Twenty upgrade command failed: $label"
+    fi
+    $runner up --detach --force-recreate --wait --wait-timeout 420 \
+      twenty-server twenty-worker
+  else
+    $runner up --detach --wait --wait-timeout 420 twenty-worker
   fi
-  if ! $runner run --rm --no-deps \
-    --entrypoint yarn \
-    twenty-server command:prod upgrade --disable-database-pause \
-    >"$proof/twenty-upgrade-$label.log" 2>&1; then
-    tail -n 120 "$proof/twenty-upgrade-$label.log" >&2
-    fail "Twenty upgrade command failed: $label"
-  fi
-  $runner up --detach --force-recreate --wait --wait-timeout 420 \
-    twenty-server twenty-worker
   # Exactly two of three columns: role.canAccessAllInboxChannels (2.76) and
   # workspace.isOAuthClientInstallRestricted (2.77) exist, view.visibility
   # (dropped in 2.65) not.
@@ -488,6 +499,7 @@ run_full_golden_journey() {
     --project=chromium-390 \
     --project=firefox-390 \
     --project=webkit-390 \
+    --workers=3 \
     --output="/proof/results-journey-$phase" \
     --trace=retain-on-failure \
     --reporter=line
@@ -655,6 +667,30 @@ done
 python3 "$root/tools/surveys/network_override.py" "$source_isolation"
 source_owned=true
 source_old --profile '*' config --format json | python3 "$root/tools/testing/reserve_compose_networks.py" "$source_project" "$source_isolation"
+# Optional dump of "tools/pilot_install/blank_twenty_database.sh build FILE
+# source": the source installation then starts on a database its Twenty already
+# migrated. What this proof upgrades and restores is the same either way.
+if [ -n "${LEONAID_TWENTY_BLANK_DATABASE:-}" ]; then
+  [ -s "$LEONAID_TWENTY_BLANK_DATABASE" ] ||
+    fail "LEONAID_TWENTY_BLANK_DATABASE is no dump: $LEONAID_TWENTY_BLANK_DATABASE"
+  python3 - "$source_isolation" "$LEONAID_TWENTY_BLANK_DATABASE" <<'PY_BLANK'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+text = path.read_text()
+assert text.startswith("services:\n") and "\nconfigs:" not in text
+path.write_text(
+    "services:\n"
+    "  twenty-postgres:\n"
+    "    configs:\n"
+    "      - source: twenty-blank\n"
+    "        target: /docker-entrypoint-initdb.d/twenty.sql\n"
+    + text.removeprefix("services:\n")
+    + f"\nconfigs:\n  twenty-blank:\n    file: {sys.argv[2]}\n"
+)
+PY_BLANK
+fi
 mkdir -p "$repository"
 docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -808,6 +844,9 @@ fi
 source_target --profile '*' stop
 
 if runs failure; then
+# A release that goes wrong on a clone: the core migration fails, the repeated
+# upgrade succeeds but leaves wrong data, and the backup brings the source
+# version back.
 clone_source_version failure-clone-before
 
 LEONAID_COMPOSE_PROJECT="$rollback_project" \
@@ -824,20 +863,6 @@ if rollback_target run --rm --no-deps \
 fi
 run_maintenance_contract rollback maintenance
 
-discard_clone
-clone_source_version migration-failure-restored
-fi
-
-if runs rollback; then
-# After the failure part its restored clone is the one to upgrade.
-runs failure || clone_source_version production-clone
-
-LEONAID_COMPOSE_PROJECT="$rollback_project" \
-  LEONAID_HTTP_PORT="$rollback_http_port" \
-  LEONAID_HTTPS_PORT="$rollback_https_port" \
-  TWENTY_INTEGRATION_API_KEY="$integration_key" \
-  LEONAID_MAINTENANCE_COMPOSE_OVERLAY="$rollback_network_overlay" \
-  /bin/sh "$root/infra/upgrade/maintenance.sh" enable "$root"
 object_inventory rollback_old objects-before-production
 migrate_queue_store "$rollback_project"
 rollback_target up --detach --force-recreate --wait --wait-timeout 420 \
@@ -877,7 +902,16 @@ if docker run --rm \
 fi
 
 discard_clone
-clone_source_version rollback-restored
+clone_source_version migration-failure-restored
+fi
+
+if runs rollback; then
+if runs failure; then
+  # The clone just restored after the failed release is the one to use.
+  cp "$proof/migration-failure-restored.json" "$proof/rollback-restored.json"
+else
+  clone_source_version rollback-restored
+fi
 run_e2e "$rollback_project" rollback
 run_full_golden_journey rollback "$rollback_project" rollback round-2
 if ! cmp -s \
@@ -908,17 +942,15 @@ if runs upgrade; then
     postContract postE2e postGoldenJourney"
 fi
 if runs failure; then
-  evidence migration-failure-restored.json core-migration-failure.log
-  passed="$passed coreMigrationFailureDetected"
+  evidence migration-failure-restored.json core-migration-failure.log \
+    production-v2.json failed-upgrade.json objects-before-production.json \
+    objects-after-production.json
+  passed="$passed coreMigrationFailureDetected failedUpgradeDetected"
 fi
 if runs rollback; then
-  evidence upgrade-rollback.png rollback-restored.json production-v2.json \
-    failed-upgrade.json objects-before-production.json \
-    objects-after-production.json twenty-instance-upgrade-failure-clone.log \
-    twenty-upgrade-failure-clone.log journey-rollback.json \
+  evidence upgrade-rollback.png rollback-restored.json journey-rollback.json \
     journey-rollback.normalized.json journey-rollback
-  passed="$passed failedUpgradeDetected backupRollback rollbackGoldenJourney
-    rollbackJourneyEquivalent"
+  passed="$passed backupRollback rollbackGoldenJourney rollbackJourneyEquivalent"
 fi
 if runs upgrade || runs rollback; then
   evidence journey-after.json journey-after.normalized.json journey-after

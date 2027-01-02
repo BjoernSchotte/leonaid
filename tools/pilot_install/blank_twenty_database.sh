@@ -1,8 +1,12 @@
 #!/bin/sh
 # A database that Twenty migrated and nobody used yet, as a dump.
 #
-#   blank_twenty_database.sh key          the inputs as one hash (the CI cache key)
-#   blank_twenty_database.sh build FILE   write the dump to FILE
+#   blank_twenty_database.sh key [source]          the inputs as one hash (the CI
+#                                                  cache key)
+#   blank_twenty_database.sh build FILE [source]   write the dump to FILE
+#
+# "source" takes the release the upgrade proof starts from
+# (tools/upgrade/test.sh) instead of the current one.
 #
 # A first start of Twenty runs about 180 migrations, 70 to 105 seconds of CPU
 # time with the same result every time. Proofs whose subject is not that first
@@ -18,7 +22,25 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 . "$root/infra/locks/images.env"
 
+usage() {
+  echo 'usage: blank_twenty_database.sh key [source] | build FILE [source]' >&2
+  exit 64
+}
 case "${1:-}" in
+  key) release=${2:-} ;;
+  build) target=${2:?the target file is missing} release=${3:-} ;;
+  *) usage ;;
+esac
+case "$release" in
+  '') ;;
+  source)
+    TWENTY_IMAGE=$TWENTY_UPGRADE_SOURCE_IMAGE
+    POSTGRES_IMAGE=$POSTGRES_UPGRADE_SOURCE_IMAGE
+    VALKEY_IMAGE=$REDIS_UPGRADE_SOURCE_IMAGE
+    ;;
+  *) usage ;;
+esac
+case "$1" in
   key)
     {
       printf '%s\n' "$TWENTY_IMAGE" "$POSTGRES_IMAGE" "$VALKEY_IMAGE"
@@ -26,8 +48,6 @@ case "${1:-}" in
     } | sha256sum | cut -d ' ' -f 1
     exit 0
     ;;
-  build) target=${2:?the target file is missing} ;;
-  *) echo 'usage: blank_twenty_database.sh key | build FILE' >&2; exit 64 ;;
 esac
 
 name="leonaid-twenty-blank-$$"

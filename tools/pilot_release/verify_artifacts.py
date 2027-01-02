@@ -49,9 +49,8 @@ REQUIRED_RESULTS = {
         "queueStoreMigration",
         "objectStoreUpgrade",
     },
-    "failure": {"coreMigrationFailureDetected"},
+    "failure": {"coreMigrationFailureDetected", "failedUpgradeDetected"},
     "rollback": {
-        "failedUpgradeDetected",
         "backupRollback",
         "rollbackGoldenJourney",
         "rollbackJourneyEquivalent",
@@ -90,7 +89,7 @@ def verify(root: Path, artifact_directory: Path, part: str) -> None:
             raise InvalidEvidence(f"document SHAs drifted: {snapshot}")
     for name, before_name, after_name in (
         ("upgrade", "objects-before-upgrade", "objects-after-upgrade"),
-        ("rollback", "objects-before-production", "objects-after-production"),
+        ("failure", "objects-before-production", "objects-after-production"),
     ):
         if name not in parts:
             continue
