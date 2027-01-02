@@ -11,6 +11,7 @@ case "$*" in
     "sh tools/ci/bootstrap-prefetch.sh seed" | \
     "sh tools/ci/bootstrap-prefetch.sh browser" | \
     "sh tools/ci/bootstrap-prefetch.sh survey" | \
+    "sh tools/ci/bootstrap-prefetch.sh journey" | \
     "sh tools/ci/bootstrap-prefetch.sh emdash" | \
     "sh tools/ci/bootstrap-prefetch.sh pilot" | \
     "docker pull "* | \

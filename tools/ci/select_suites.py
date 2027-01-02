@@ -1895,6 +1895,11 @@ def integration_bootstrap(names: Sequence[str]) -> str:
     return "browser" if BROWSER_INTEGRATION & set(names) else "seed"
 
 
+def survey_bootstrap(names: Sequence[str]) -> str:
+    # The journey is the one survey proof with Twenty.
+    return "journey" if "journey" in names else "survey"
+
+
 def emdash_bootstrap(names: Sequence[str]) -> str:
     return "toolchains" if set(names) == {"static"} else "emdash"
 
@@ -1969,7 +1974,7 @@ class Selection:
             ),
             "e2e": json.dumps(matrix(self.e2e_bins(), lambda _: "browser")),
             "emdash": json.dumps(matrix(self.emdash_bins(), emdash_bootstrap)),
-            "survey_legs": json.dumps(matrix(self.survey_bins(), lambda _: "survey")),
+            "survey_legs": json.dumps(matrix(self.survey_bins(), survey_bootstrap)),
             "recovery": json.dumps(self.recovery_commands()),
             "golden_parts": json.dumps(self.golden_parts()),
             "tier": self.tier,

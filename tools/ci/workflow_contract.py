@@ -124,7 +124,7 @@ DIGEST_PIN = re.compile(r"[a-z0-9./-]+:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}")
 # The only commands tools/ci/retry-infra.sh may wrap; tests are never retried.
 RETRYABLE = re.compile(
     r"tools/ci/retry-infra\.sh (?:\./leonaid bootstrap|sh tools/ci/bootstrap-prefetch\.sh"
-    r" (?:toolchains|seed|browser|survey|emdash|pilot|\"\$1\"|\"\$BOOTSTRAP_PROFILE\")"
+    r" (?:toolchains|seed|browser|survey|journey|emdash|pilot|\"\$1\"|\"\$BOOTSTRAP_PROFILE\")"
     r"|docker pull \"\$[A-Z_]+\"|gh workflow run \"\$workflow\")"
 )
 # Small AWS-hosted runners start with about 14 GB free disk; every job that

@@ -2,16 +2,27 @@
 set -eu
 root=$1
 . "$root/infra/locks/images.env"
-# Build only this checkout's campaign image; create no named project, ports or
-# networks. Keep Docker's content-addressed image/cache for later release proof.
-# --load: a docker-container Buildx builder (CI cache) otherwise keeps the
-# result only in its cache and reports no local image.
-build=$(mktemp -d)
-docker buildx build --quiet --load --iidfile "$build/image" \
-  --file "$root/infra/compose/Dockerfile.campaign-site" "$root" >/dev/null
-image_id=$(cat "$build/image")
-rm -f "$build/image"
-rmdir "$build"
+# In CI the image the Build job pushed for this commit: it is the one a release
+# promotes. Building it here again took a minute and checked another image.
+pushed=
+for image in ${LEONAID_PREBUILT_IMAGES:-}; do
+  case "$image" in campaign-site=*) pushed=${image#*=} ;; esac
+done
+if [ -n "$pushed" ]; then
+  docker pull --quiet "$pushed" >/dev/null
+  image_id=$(docker image inspect --format '{{.Id}}' "$pushed")
+else
+  # Build only this checkout's campaign image; create no named project, ports or
+  # networks. Keep Docker's content-addressed image/cache for later release proof.
+  # --load: a docker-container Buildx builder otherwise keeps the result only in
+  # its cache and reports no local image.
+  build=$(mktemp -d)
+  docker buildx build --quiet --load --iidfile "$build/image" \
+    --file "$root/infra/compose/Dockerfile.campaign-site" "$root" >/dev/null
+  image_id=$(cat "$build/image")
+  rm -f "$build/image"
+  rmdir "$build"
+fi
 case "$image_id" in sha256:*) ;; *) echo "cms-image: missing built identity" >&2; exit 1 ;; esac
 read_identity() {
   docker run --rm --read-only --network none --cap-drop ALL \

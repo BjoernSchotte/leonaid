@@ -1060,7 +1060,8 @@ def main() -> int:
         )
         for leg in survey_legs:
             leg_names = set(leg["shards"].split())
-            expect(leg["bootstrap"] == "survey", f"survey leg bootstrap: {leg}")
+            profile = "journey" if "journey" in leg["shards"].split() else "survey"
+            expect(leg["bootstrap"] == profile, f"survey leg bootstrap: {leg}")
             expect(
                 not (leg_names & set(s.SURVEY_NIGHTLY)) or len(leg_names) == 1,
                 f"a nightly survey shard runs alone: {leg}",

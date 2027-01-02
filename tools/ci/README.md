@@ -442,7 +442,8 @@ pace, not the download. Three rules keep that short:
 
 - The leg's profile (`tools/ci/bootstrap-prefetch.sh`; chosen in
   `select_suites.py`, field `bootstrap`) names only what its suites start:
-  survey legs no Twenty (E-031), EmDash legs no Playwright, Integration legs
+  survey legs no Twenty (E-031; the one with `journey` loads it last, in the
+  background), EmDash legs no Playwright, Integration legs
   Playwright only for `documents`; the install proof the whole production
   stack. The images the Build job pushed load at the
   same time as the toolchains, not after them.
@@ -453,6 +454,17 @@ pace, not the download. Three rules keep that short:
   Measured in 16 runs, per CPU model: the stack can start after 42 to 44 s
   instead of 50 to 58 s (Intel), 57 to 65 s instead of 73 to 86 s (AMD).
   Before all three: 69 to 101 s.
+
+**Work done once instead of per test** (2027-01-02):
+
+- `tools/testing/run_python_contracts.py` imports the application once and
+  forks per contract script (48 in `schema`). Each child starts from the same
+  untouched modules; an application that starts threads at import is refused.
+- The Core image carries its own compiled bytecode, tied to the source by
+  hash: 0.5 s less CPU per start of an API, worker or operator command, also
+  in production.
+- `release-image-identity` checks the image the Build job pushed, the one a
+  release promotes, instead of building another.
 
 Measured and decided against (2026-11-07, run 42405365220): leg setup is
 bound by CPU and I/O contention on the 4-vCPU runner, not by downloads
