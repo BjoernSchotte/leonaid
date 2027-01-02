@@ -640,19 +640,47 @@ jobs:
         command: ${{ fromJSON(needs.select.outputs.recovery) }}
     env:
       LEONAID_CI_ARTIFACT_DIR: .artifacts/ci/${{ matrix.command }}
+      # Nobody uses the stack after the proof: the runner is deleted.
+      LEONAID_DISCARDED_HOST: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Start freeing runner disk from unused toolchains
         run: sh tools/ci/free-runner-disk.sh start
+      # Twenty's first start runs about 180 migrations. The part "install"
+      # proves it; the other parts and the deployment proof start on a
+      # database already migrated.
+      - name: Name the prepared blank Twenty database
+        id: blank
+        if: matrix.command == 'test-pilot-deployment' || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
+        run: |
+          echo "key=twenty-blank-v1-$(sh tools/pilot_install/blank_twenty_database.sh key)" >> "$GITHUB_OUTPUT"
+          echo "LEONAID_TWENTY_BLANK_DATABASE=$RUNNER_TEMP/twenty-blank/twenty.sql" >> "$GITHUB_ENV"
+      - name: Fetch the prepared blank Twenty database
+        id: blank-cache
+        if: steps.blank.outputs.key != ''
+        # A miss or an unreachable cache costs this job the migrations.
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/twenty-blank
+          key: ${{ steps.blank.outputs.key }}
       - name: Reuse persistent Docker build layers
         uses: ./.github/actions/build-cache
         with:
           images: ${{ needs.build.outputs.images }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
-          bootstrap: toolchains
+          bootstrap: ${{ (matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
+      - name: Migrate a blank Twenty database for a new release
+        if: steps.blank.outputs.key != '' && steps.blank-cache.outputs.cache-hit != 'true'
+        run: sh tools/pilot_install/blank_twenty_database.sh build "$LEONAID_TWENTY_BLANK_DATABASE"
+      - name: Keep the blank Twenty database
+        if: steps.blank.outputs.key != '' && steps.blank-cache.outputs.cache-hit != 'true' && matrix.command == 'test-pilot-install cms'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/twenty-blank
+          key: ${{ steps.blank.outputs.key }}
       - name: Run isolated backup and recovery proof
         env:
           TEST_COMMAND: ${{ matrix.command }}

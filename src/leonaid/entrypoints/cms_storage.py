@@ -26,9 +26,10 @@ import boto3
 from botocore.config import Config
 
 
-# RustFS 1.1 remembers for about a minute that an access key is unknown. The
-# provisioning status asks with the CMS key before the key exists, so a new
-# key can stay refused that long after its creation.
+# RustFS 1.1 remembers for about a minute that an access key is unknown. After
+# a run that stopped between the database and this step, the provisioning
+# status has asked with the CMS key before the key exists, so a new key can
+# stay refused that long after its creation.
 KEY_WAIT_SECONDS = 120.0
 
 

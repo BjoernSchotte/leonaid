@@ -23,7 +23,12 @@ ALLOWED_PUBLIC_UPLOADS = (
 ALLOWED_PUBLIC_UPLOAD_PREFIXES = (".artifacts/ci/",)
 UPLOAD_ACTIONS = ("actions/upload-artifact@", "actions/upload-pages-artifact@")
 CACHE_ACTIONS = ("actions/cache@", "actions/cache/save@", "actions/cache/restore@")
-SYNTHETIC_FIXTURE_CACHE = "${{ runner.temp }}/leonaid-synthetic-fixture"
+ALLOWED_CACHE_PATHS = (
+    "${{ runner.temp }}/leonaid-synthetic-fixture",
+    # A Twenty database without any row but its migration records; the builder
+    # refuses everything else (tools/pilot_install/blank_twenty_database.sh).
+    "${{ runner.temp }}/twenty-blank",
+)
 
 
 class BoundaryError(RuntimeError):
@@ -146,7 +151,7 @@ def upload_paths(workflow: Path, text: str) -> list[str]:
                 f"{workflow}: upload path is dynamic or unsafe: {path!r}"
             )
         if is_cache:
-            if path != SYNTHETIC_FIXTURE_CACHE:
+            if path not in ALLOWED_CACHE_PATHS:
                 raise BoundaryError(f"{workflow}: cache path not allowed: {path}")
         else:
             paths.append(path)

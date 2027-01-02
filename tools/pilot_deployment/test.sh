@@ -467,7 +467,29 @@ path.write_text(
     encoding="utf-8",
 )
 path.chmod(0o600)'
-bootstrap_compose up --detach --no-build --wait --wait-timeout 420 \
+# With a dump of tools/pilot_install/blank_twenty_database.sh Twenty starts on a
+# database it already migrated; test-pilot-install install proves the real
+# first start. Only this start sees it, not the production topology below.
+if [ -n "${LEONAID_TWENTY_BLANK_DATABASE:-}" ]; then
+  [ -s "$LEONAID_TWENTY_BLANK_DATABASE" ] || {
+    echo "pilot-deployment-test: ERROR: LEONAID_TWENTY_BLANK_DATABASE is no dump: $LEONAID_TWENTY_BLANK_DATABASE" >&2
+    exit 64
+  }
+  blank_overlay="$workspace/twenty-blank.yml"
+  printf '%s\n' \
+    'services:' \
+    '  twenty-postgres:' \
+    '    configs:' \
+    '      - source: twenty-blank' \
+    '        target: /docker-entrypoint-initdb.d/twenty.sql' \
+    'configs:' \
+    '  twenty-blank:' \
+    "    file: $LEONAID_TWENTY_BLANK_DATABASE" >"$blank_overlay"
+  set -- --file "$blank_overlay"
+else
+  set --
+fi
+bootstrap_compose "$@" up --detach --no-build --wait --wait-timeout 420 \
   twenty-postgres twenty-redis twenty-server twenty-worker
 for action in "apply --token-output" "verify-key --token-file"; do
   # shellcheck disable=SC2086 # the action carries the subcommand and flag

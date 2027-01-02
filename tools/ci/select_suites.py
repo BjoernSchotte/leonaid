@@ -133,7 +133,7 @@ RECOVERY_COMMANDS = (
 )
 # The long proofs run their parts on a runner each (./leonaid COMMAND PART).
 RECOVERY_PARTS: dict[str, tuple[str, ...]] = {
-    "test-pilot-install": ("install", "cms", "restore", "release"),
+    "test-pilot-install": ("install", "cms", "cms-setup", "restore", "release"),
     "test-pilot-release": ("upgrade", "failure", "rollback"),
 }
 # The operator inputs each proof script exercises beyond the application

@@ -38,10 +38,14 @@ for directory in \
   fi
 done
 
+# The index and history of a worktree live outside it, in the main checkout.
+git_directory=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 docker run --rm \
   --user "$(id -u):$(id -g)" \
   --env HOME=/tmp \
   --volume "$root:/workspace:ro" \
+  --volume "$git_directory:$git_directory:ro" \
+  --env GIT_OPTIONAL_LOCKS=0 \
   --workdir /workspace \
   "$PLAYWRIGHT_IMAGE" \
   python3 -m tools.pilot.test /workspace

@@ -8,6 +8,7 @@
 #   emdash      the test stack and the campaign site
 #   browser     the test stack and Playwright
 #   survey      the test stack without Twenty (E-031) and Playwright
+#   pilot       the production stack: every own image, Twenty, backup, monitoring
 #
 # The test stack includes the images the Build job pushed
 # (LEONAID_PREBUILT_IMAGES); tools/testing/image_tags.py tags them later.
@@ -22,6 +23,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 stack="$POSTGRES_IMAGE $VALKEY_IMAGE $RUSTFS_IMAGE $MAILPIT_IMAGE $ALPINE_IMAGE"
 for prebuilt in ${LEONAID_PREBUILT_IMAGES:-}; do
   case ${1:-}:$prebuilt in
+    pilot:*) stack="$stack ${prebuilt#*=}" ;;
     emdash:pwa=* | emdash:survey-validator=* | survey:pwa=*) ;;
     emdash:campaign-site=*) stack="$stack ${prebuilt#*=}" ;;
     *:campaign-site=*) ;;
@@ -34,7 +36,8 @@ case ${1:-} in
   seed | emdash) images="$TWENTY_IMAGE $stack" ;;
   browser) images="$TWENTY_IMAGE $stack" browser=$PLAYWRIGHT_IMAGE ;;
   survey) images=$stack browser=$PLAYWRIGHT_IMAGE ;;
-  *) echo 'Expected toolchains, seed, emdash, browser or survey prefetch profile' >&2; exit 64 ;;
+  pilot) images="$TWENTY_IMAGE $stack $RESTIC_IMAGE $PROMETHEUS_IMAGE $ALERTMANAGER_IMAGE" ;;
+  *) echo 'Expected toolchains, seed, emdash, browser, survey or pilot prefetch profile' >&2; exit 64 ;;
 esac
 proof=$(mktemp -d)
 pids=""

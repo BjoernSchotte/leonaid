@@ -928,6 +928,17 @@ def main() -> int:
                 f"#   {leg['bootstrap']} " in prefetch,
                 f"{key}: unknown bootstrap profile {leg['bootstrap']}",
             )
+    expect("#   pilot " in prefetch, "the install proof's bootstrap profile is missing")
+    # Every part the selector names is one the proof script accepts.
+    for command, directory in (
+        ("test-pilot-install", "pilot_install"),
+        ("test-pilot-release", "upgrade"),
+    ):
+        source = (HERE.parent / directory / "test.sh").read_text(encoding="utf-8")
+        expect(
+            f"all | {' | '.join(s.RECOVERY_PARTS[command])})" in source,
+            f"{command}: RECOVERY_PARTS does not match its script",
+        )
     # Exactly the shards whose scripts run Playwright load its image.
     for shard in ("storage", "documents", "typst", "twenty", "policy", "privacy"):
         script = HERE.parent / shard / "test.sh"
