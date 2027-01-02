@@ -14,6 +14,9 @@ case "$*" in
     "sh tools/ci/bootstrap-prefetch.sh journey" | \
     "sh tools/ci/bootstrap-prefetch.sh emdash" | \
     "sh tools/ci/bootstrap-prefetch.sh pilot" | \
+    "sh tools/ci/bootstrap-prefetch.sh release-upgrade" | \
+    "sh tools/ci/bootstrap-prefetch.sh release-failure" | \
+    "sh tools/ci/bootstrap-prefetch.sh release-rollback" | \
     "docker pull "* | \
     "gh workflow run "*) ;;
   *)

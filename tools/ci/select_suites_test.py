@@ -928,7 +928,17 @@ def main() -> int:
                 f"#   {leg['bootstrap']} " in prefetch,
                 f"{key}: unknown bootstrap profile {leg['bootstrap']}",
             )
-    expect("#   pilot " in prefetch, "the install proof's bootstrap profile is missing")
+    workflow = (HERE.parents[1] / ".github/workflows/ci.yml").read_text(
+        encoding="utf-8"
+    )
+    for profile in (
+        "pilot",
+        *(f"release-{part}" for part in s.RECOVERY_PARTS["test-pilot-release"]),
+    ):
+        expect(
+            f"\n  {profile}) " in prefetch, f"bootstrap profile {profile} is missing"
+        )
+        expect(f"'{profile}'" in workflow, f"no recovery proof loads {profile}")
     # Every part the selector names is one the proof script accepts.
     for command, directory in (
         ("test-pilot-install", "pilot_install"),

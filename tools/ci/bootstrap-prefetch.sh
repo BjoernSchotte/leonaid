@@ -10,6 +10,9 @@
 #   survey      the test stack without Twenty (E-031) and Playwright
 #   journey     the same, and Twenty for the survey journey, its last suite
 #   pilot       the production stack: every own image, Twenty, backup, monitoring
+#   release-upgrade, release-failure, release-rollback
+#               the release the upgrade proof starts from, then what the part
+#               needs later: Playwright, the current Twenty, or both
 #
 # The test stack includes the images the Build job pushed
 # (LEONAID_PREBUILT_IMAGES); tools/testing/image_tags.py tags them later.
@@ -32,6 +35,9 @@ for prebuilt in ${LEONAID_PREBUILT_IMAGES:-}; do
     *) stack="$stack ${prebuilt#*=}" ;;
   esac
 done
+# The upgrade proof starts on the images of the previous release.
+source="$TWENTY_UPGRADE_SOURCE_IMAGE $POSTGRES_UPGRADE_SOURCE_IMAGE $REDIS_UPGRADE_SOURCE_IMAGE"
+source="$source $RUSTFS_UPGRADE_SOURCE_IMAGE $RESTIC_IMAGE"
 browser="" later=""
 case ${1:-} in
   toolchains) images="" ;;
@@ -40,7 +46,10 @@ case ${1:-} in
   survey) images=$stack browser=$PLAYWRIGHT_IMAGE ;;
   journey) images=$stack browser=$PLAYWRIGHT_IMAGE later=$TWENTY_IMAGE ;;
   pilot) images="$TWENTY_IMAGE $stack $RESTIC_IMAGE $PROMETHEUS_IMAGE $ALERTMANAGER_IMAGE" ;;
-  *) echo 'Expected toolchains, seed, emdash, browser, survey, journey or pilot prefetch profile' >&2; exit 64 ;;
+  release-upgrade) images="$source $stack" browser=$PLAYWRIGHT_IMAGE later=$TWENTY_IMAGE ;;
+  release-failure) images="$source $stack" browser=$TWENTY_IMAGE ;;
+  release-rollback) images="$source $stack" browser=$PLAYWRIGHT_IMAGE ;;
+  *) echo "unknown prefetch profile: ${1:-}" >&2; exit 64 ;;
 esac
 proof=$(mktemp -d)
 pids=""

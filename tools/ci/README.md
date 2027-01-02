@@ -87,6 +87,16 @@ runs five times. The rule: a result nobody in the part uses is not produced.
 - The images load before the proof (bootstrap profile `pilot`), not one by one
   inside it.
 
+**What the release proof does once** (2027-01-02). The three parts of
+`test-pilot-release` also install the previous release each. On a clone
+`failure` proves a release that goes wrong: the core migration fails, the
+repeated upgrade leaves wrong data and is detected, and the backup brings the
+source version back. `rollback` proves only what follows from the backup: the
+restored installation repeats the golden journey with the same business result.
+It no longer upgrades a clone it then deletes. The source starts on a blank
+database of its own Twenty release, and the three browsers of a journey run at
+the same time.
+
 The `leonaid` CLI is shared infrastructure; it adds the two pilot proofs only
 when the diff touches an operator function or command arm (`pilot_*`,
 `pilot-*`, `upgrade_release`/`upgrade`, `crm_admin`/`crm-admin`, `backup`,

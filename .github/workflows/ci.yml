@@ -647,13 +647,16 @@ jobs:
       - name: Start freeing runner disk from unused toolchains
         run: sh tools/ci/free-runner-disk.sh start
       # Twenty's first start runs about 180 migrations. The part "install"
-      # proves it; the other parts and the deployment proof start on a
-      # database already migrated.
+      # proves it; the other parts, the deployment proof and the release proof
+      # (on the release it starts from) start on a database already migrated.
       - name: Name the prepared blank Twenty database
         id: blank
-        if: matrix.command == 'test-pilot-deployment' || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
+        if: matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-release ') || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
+        env:
+          RELEASE: ${{ startsWith(matrix.command, 'test-pilot-release ') && 'source' || '' }}
         run: |
-          echo "key=twenty-blank-v1-$(sh tools/pilot_install/blank_twenty_database.sh key)" >> "$GITHUB_OUTPUT"
+          echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+          echo "key=twenty-blank-v1-$(sh tools/pilot_install/blank_twenty_database.sh key $RELEASE)" >> "$GITHUB_OUTPUT"
           echo "LEONAID_TWENTY_BLANK_DATABASE=$RUNNER_TEMP/twenty-blank/twenty.sql" >> "$GITHUB_ENV"
       - name: Fetch the prepared blank Twenty database
         id: blank-cache
@@ -669,14 +672,16 @@ jobs:
           images: ${{ needs.build.outputs.images }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
-          bootstrap: ${{ (matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
+          bootstrap: ${{ matrix.command == 'test-pilot-release upgrade' && 'release-upgrade' || matrix.command == 'test-pilot-release failure' && 'release-failure' || matrix.command == 'test-pilot-release rollback' && 'release-rollback' || (matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Migrate a blank Twenty database for a new release
         if: steps.blank.outputs.key != '' && steps.blank-cache.outputs.cache-hit != 'true'
-        run: sh tools/pilot_install/blank_twenty_database.sh build "$LEONAID_TWENTY_BLANK_DATABASE"
+        env:
+          RELEASE: ${{ steps.blank.outputs.release }}
+        run: sh tools/pilot_install/blank_twenty_database.sh build "$LEONAID_TWENTY_BLANK_DATABASE" $RELEASE
       - name: Keep the blank Twenty database
-        if: steps.blank.outputs.key != '' && steps.blank-cache.outputs.cache-hit != 'true' && matrix.command == 'test-pilot-install cms'
+        if: steps.blank.outputs.key != '' && steps.blank-cache.outputs.cache-hit != 'true' && (matrix.command == 'test-pilot-install cms' || matrix.command == 'test-pilot-release failure')
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/twenty-blank
