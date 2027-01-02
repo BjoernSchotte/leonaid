@@ -13,16 +13,30 @@ set -eu
 root=${1:-$(pwd)}
 root=$(cd "$root" && pwd)
 # CI runs the parts on a runner each, every one from its own first install:
-# install (the installation itself, CRM repair, alerting), cms (provisioning
-# with its interruptions and refusals), restore (CMS backup and restore drill,
-# upgrade with an unchanged CMS) and release (the CMS step of upgrade: failure,
-# rollback, resumption). Without a part one installation serves all of them.
+# install (the installation itself, mail, first System Admin, CRM repair,
+# alerting), cms (provisioning up to the setup grant with its interruptions
+# and refusals), cms-setup (the setup, its withdrawal and crash repairs),
+# restore (CMS backup and restore drill, upgrade with an unchanged CMS) and
+# release (the CMS step of upgrade: failure, rollback, resumption). Without a
+# part one installation serves all of them. What install proves, the other
+# parts only use.
 part=${2:-all}
 case "$part" in
-  all | install | cms | restore | release) ;;
+  all | install | cms | cms-setup | restore | release) ;;
   *) echo "pilot-install-test: ERROR: unknown part: $part" >&2; exit 64 ;;
 esac
 runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
+# Optional dump of tools/pilot_install/blank_twenty_database.sh: Twenty then starts on a
+# database it already migrated. install proves the real first start and never
+# takes it.
+blank_database=
+if ! runs install && [ -n "${LEONAID_TWENTY_BLANK_DATABASE:-}" ]; then
+  blank_database=$LEONAID_TWENTY_BLANK_DATABASE
+  [ -s "$blank_database" ] || {
+    echo "pilot-install-test: ERROR: LEONAID_TWENTY_BLANK_DATABASE is no dump: $blank_database" >&2
+    exit 64
+  }
+fi
 . "$root/tools/testing/owned_teardown.sh"
 . "$root/infra/locks/images.env"
 suffix="$(printf %s "$root" | cksum | cut -d ' ' -f 1)-$$"
@@ -114,6 +128,11 @@ cleanup() {
     runtime_compose --profile monitoring ps --all >&2 || true
     runtime_compose --profile '*' logs --no-color --tail=60 \
       twenty-server api proxy alertmanager campaign-site >&2 || true
+  fi
+  # A CI runner is deleted after the job; nobody uses what is removed here.
+  # install still proves that the teardown leaves nothing behind.
+  if [ "${LEONAID_DISCARDED_HOST:-}" = 1 ] && ! runs install; then
+    exit "$status"
   fi
   if [ "$mail_owned" = true ]; then
     docker rm --force "$operator_mail_container" >/dev/null 2>&1 || status=1
@@ -372,11 +391,12 @@ python3 "$root/tools/proxy/caddyfiles.py" --render pilot-single --tls-internal \
   >"$overlay_directory/Caddyfile.pilot-single-test"
 # Test-only additions: Twenty and the core worker trust the relay's test CA.
 # Production relays need a certificate from a public CA.
+# write_overlay NETWORKS TARGET [DUMP]: DUMP fills Twenty's empty database.
 write_overlay() {
-python3 - "$root/infra/pilot/compose.test.yml" "$1" "$2" "$mail_directory/ca.pem" "$overlay_directory/Caddyfile.pilot-single-test" <<'OVERLAY'
+python3 - "$root/infra/pilot/compose.test.yml" "$1" "$2" "$mail_directory/ca.pem" "$overlay_directory/Caddyfile.pilot-single-test" "${3:-}" <<'OVERLAY'
 from pathlib import Path
 import sys
-base, network, target, ca, caddyfile = sys.argv[1:]
+base, network, target, ca, caddyfile, dump = sys.argv[1:]
 text = Path(base).read_text()
 mounted = "      - ../pilot/Caddyfile.test:/etc/caddy/Caddyfile:ro\n"
 assert text.count(mounted) == 1
@@ -403,16 +423,25 @@ text = text.replace(
     + "    environment:\n"
     + "      NODE_USE_SYSTEM_CA: \"1\"\n"
     + "      SSL_CERT_FILE: /run/leonaid-test/smtp-ca.pem\n"
-    + mount,
+    + mount
+    + (
+        "\n  twenty-postgres:\n"
+        "    configs:\n"
+        "      - source: twenty-blank\n"
+        "        target: /docker-entrypoint-initdb.d/twenty.sql\n"
+        if dump
+        else ""
+    ),
 )
 text += (
     "\nconfigs:\n  smtp-test-ca:\n    file: " + ca + "\n"
+    + (f"  twenty-blank:\n    file: {dump}\n" if dump else "") +
     "\nnetworks:\n" + Path(network).read_text().split("\nnetworks:\n", 1)[1]
 )
 Path(target).write_text(text)
 OVERLAY
 }
-write_overlay "$overlay_directory/networks.yml" "$overlay"
+write_overlay "$overlay_directory/networks.yml" "$overlay" "$blank_database"
 
 docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -511,6 +540,16 @@ grep -Fq "pilot-install: OK: $project runs release $release_commit" "$install_lo
   exit 1
 }
 
+if [ -n "$blank_database" ]; then
+  if runtime_compose logs --no-color --no-log-prefix twenty-server |
+    grep -Fxq 'twenty-start: database already migrated by this release, skipping'; then
+    echo "pilot-install-test: Twenty started on the prepared blank database"
+  else
+    echo "pilot-install-test: NOTICE: the prepared blank database is of another Twenty release; Twenty migrated it" >&2
+  fi
+fi
+
+if runs install; then
 echo "pilot-install-test: checks the installed state"
 key=$(sed -n 's/^TWENTY_INTEGRATION_API_KEY=//p' "$env_file")
 [ "$(grep -c '^TWENTY_INTEGRATION_API_KEY=' "$env_file")" -eq 1 ]
@@ -586,8 +625,8 @@ value = json.loads(pathlib.Path("/proof/manifest.json").read_text(encoding="utf-
 assert value["sourceProject"] == os.environ["EXPECTED_PROJECT"]
 # The pilot proxy keeps its certificates in caddy-data, so the backup has it.
 assert set(value["files"]) == {"core.dump", "twenty.dump", "twenty-storage.tar", "rustfs-data.tar", "caddy-data.tar"}, sorted(value["files"])'
+fi
 
-echo "pilot-install-test: proves mail from Twenty and the core worker through the relay"
 # The relay joins the egress network under its public name, like an external
 # provider that only the mail egress can reach.
 docker network connect --alias "$mail_host" "${project}_mail-egress" \
@@ -599,6 +638,8 @@ assert_delivered() {
     "$PYTHON_IMAGE" \
     python tools/pilot_install/mail_proof.py assert-delivered "$mail_api" "$@"
 }
+if runs install; then
+echo "pilot-install-test: proves mail from Twenty and the core worker through the relay"
 runtime_compose exec -T api python - twenty-reset install-admin@leonaid.org \
   <"$root/tools/pilot_install/mail_proof.py"
 assert_delivered install-admin@leonaid.org crm@leonaid.org assword
@@ -608,7 +649,6 @@ runtime_compose exec -T \
   <"$root/tools/pilot_install/mail_proof.py"
 assert_delivered relay-probe@leonaid.org noreply@leonaid.org "relay probe"
 
-if runs install; then
 echo "pilot-install-test: proves the scheduled CRM match key repair"
 expect_repair_refusal() {
   label=$1
@@ -709,7 +749,6 @@ done
 
 fi
 
-echo "pilot-install-test: proves the first System Admin (pilot-create-system-admin)"
 create_admin() {
   set +e
   admin_output=$(leonaid_test pilot-create-system-admin --env-file "$env_file" "$@" 2>&1)
@@ -731,6 +770,8 @@ expect_admin() {
   fi
   echo "pilot-install-test: system admin $label"
 }
+if runs install; then
+echo "pilot-install-test: proves the first System Admin (pilot-create-system-admin)"
 expect_admin "needs an address" 64 "--email is missing" --display-name "CMS System Admin"
 expect_admin "creates the first one on an empty installation" 0 \
   "System Admin created; the sign-in mail for cms-admin@leonaid.org is queued" \
@@ -765,8 +806,17 @@ operators=$(runtime_compose exec -T core-postgres psql --quiet --username leonai
   echo "pilot-install-test: ERROR: the audit does not name the operator: $operators" >&2
   exit 1
 }
+else
+  # The two System Admins the CMS parts sign in as.
+  expect_admin "creates the first one" 0 "System Admin created" \
+    --email cms-admin@leonaid.org --display-name "CMS System Admin"
+  if runs cms || runs cms-setup; then
+    expect_admin "adds a second one" 0 "System Admin created" \
+      --email cms-second-admin@leonaid.org --display-name "Second System Admin" --additional
+  fi
+fi
 
-if runs cms || runs restore || runs release; then
+if [ "$part" != install ]; then
 echo "pilot-install-test: proves CMS provisioning (pilot-cms-provision) end to end"
 cms_release_manifest="$workspace/release-manifest-cms.json"
 cms_admin_id=$(runtime_compose exec -T core-postgres psql --quiet --username leonaid \
@@ -1015,7 +1065,12 @@ leonaid_test pilot-doctor --env-file "$env_file" --backup-manifest "$backup_mani
   --gate pilot-deploy >/dev/null
 sed -i 's/^LEONAID_CMS_ENABLED=false$/LEONAID_CMS_ENABLED=true/' "$env_file"
 echo "pilot-install-test: CMS backups and the switch-off work while the setup is pending"
+else
+  cms_expect "arms the setup grant" 75 "3/4 editor setup: PENDING" \
+    --system-admin-email "$cms_admin_email"
+fi
 
+if runs cms-setup; then
 # A refused setup request hands the grant back instead of locking the CMS.
 # The System Admin signs in for real: the code of its sign-in mail.
 cms_session=$(real_sign_in cms-admin@leonaid.org)
@@ -1111,6 +1166,12 @@ if printf '%s' "$cms_output" | grep -Eq ': (provisioning|installing)'; then
 fi
 # The grant is used up: the setup stays closed for good.
 cms_proof setup-closed
+elif [ "$part" != cms ]; then
+  cms_session=$(real_sign_in "$cms_admin_email")
+  cms_proof setup
+  cms_expect "installs the campaign schema" 0 \
+    "pilot-cms-provision: OK: $project serves the CMS"
+fi
 for secret in CORE_POSTGRES_PASSWORD CMS_POSTGRES_PASSWORD CMS_S3_SECRET_ACCESS_KEY; do
   value=$(sed -n "s/^$secret=//p" "$env_file")
   if grep -Fq "$value" "$workspace/cms-provision.log"; then
@@ -1119,17 +1180,24 @@ for secret in CORE_POSTGRES_PASSWORD CMS_POSTGRES_PASSWORD CMS_S3_SECRET_ACCESS_
   fi
 done
 
-else
-  cms_expect "arms the setup grant" 75 "3/4 editor setup: PENDING" \
-    --system-admin-email "$cms_admin_email"
-  cms_session=$(real_sign_in "$cms_admin_email")
-  cms_proof setup
-  cms_expect "installs the campaign schema" 0 \
-    "pilot-cms-provision: OK: $project serves the CMS"
-fi
-
 if runs restore || runs release; then
-# Backups take the CMS from now on; the doctor requires them.
+# Publish a campaign page in the editor; the public host serves it. A Core
+# campaign needs a responsible charity admin (action management invariant).
+printf '%s\n' \
+  "INSERT INTO charity_action (id, carrier_name, name, purpose, status, starts_on, ends_on, publication_starts_at, publication_ends_at, archive_slug) VALUES ('$cms_action_id', 'Lions Club Beispielstadt', 'Pilot CMS proof', 'Proof of the provisioned CMS', 'active', current_date, current_date + 7, now() - interval '1 day', now() + interval '7 days', '$cms_slug');" \
+  "INSERT INTO beneficiary (id, action_id, organization_name, public_description, sort_order) VALUES (gen_random_uuid(), '$cms_action_id', 'Proof beneficiary', 'Proof of the provisioned CMS', 0);" \
+  "INSERT INTO action_membership (id, action_id, user_id, role, active_from) VALUES (gen_random_uuid(), '$cms_action_id', '10000000-0000-4000-8000-0000000000c2', 'charity_admin', now() - interval '1 day');" |
+  core_sql
+cms_proof publish "$cms_action_id" "$cms_slug" "$cms_title"
+cms_proof public "$cms_slug" "$cms_title"
+# One object written with the CMS's own scoped key: the restore drill must
+# bring back the bucket and the RustFS user and policy, not only the SQL.
+runtime_compose --profile emdash exec -T campaign-site node --input-type=module -e '
+import { createStorage } from "emdash/storage/s3";
+await createStorage({}).upload({ key: "restore-drill.txt", body: Buffer.from("restore-drill-media"), contentType: "text/plain" });'
+
+# Backups take the CMS from now on; the doctor requires them. This one holds
+# the published page and the media object the restore drill looks for.
 leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
   --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
 assert_cms_backup() {
@@ -1152,21 +1220,7 @@ grep -Fq "pilot-deploy: OK: $project runs exactly from the verified release mani
   "$workspace/cms-deploy.log"
 [ "$(docker inspect --format '{{.State.Health.Status}}' \
   "$(runtime_compose --profile emdash ps --quiet campaign-site)")" = healthy ]
-
-# Publish a campaign page in the editor; the public host serves it. A Core
-# campaign needs a responsible charity admin (action management invariant).
-printf '%s\n' \
-  "INSERT INTO charity_action (id, carrier_name, name, purpose, status, starts_on, ends_on, publication_starts_at, publication_ends_at, archive_slug) VALUES ('$cms_action_id', 'Lions Club Beispielstadt', 'Pilot CMS proof', 'Proof of the provisioned CMS', 'active', current_date, current_date + 7, now() - interval '1 day', now() + interval '7 days', '$cms_slug');" \
-  "INSERT INTO beneficiary (id, action_id, organization_name, public_description, sort_order) VALUES (gen_random_uuid(), '$cms_action_id', 'Proof beneficiary', 'Proof of the provisioned CMS', 0);" \
-  "INSERT INTO action_membership (id, action_id, user_id, role, active_from) VALUES (gen_random_uuid(), '$cms_action_id', '10000000-0000-4000-8000-0000000000c2', 'charity_admin', now() - interval '1 day');" |
-  core_sql
-cms_proof publish "$cms_action_id" "$cms_slug" "$cms_title"
 cms_proof public "$cms_slug" "$cms_title"
-# One object written with the CMS's own scoped key: the restore drill must
-# bring back the bucket and the RustFS user and policy, not only the SQL.
-runtime_compose --profile emdash exec -T campaign-site node --input-type=module -e '
-import { createStorage } from "emdash/storage/s3";
-await createStorage({}).upload({ key: "restore-drill.txt", body: Buffer.from("restore-drill-media"), contentType: "text/plain" });'
 
 # The release the unchanged upgrade at the end repeats: the one that runs then.
 current_manifest=$cms_release_manifest
@@ -1248,9 +1302,6 @@ cms_restore_drill() {
 
 if runs restore; then
 echo "pilot-install-test: restores the CMS from the backup (restore drill)"
-leonaid_test pilot-backup --env-file "$env_file" --backup-manifest "$backup_manifest" \
-  --password-file "$restic_password_file" --credentials-file "$backup_credentials_file"
-assert_cms_backup
 cms_restore_drill pilot-cms
 echo "pilot-install-test: CMS restore drill: published page, media with the scoped key and closed setup grant restored"
 fi

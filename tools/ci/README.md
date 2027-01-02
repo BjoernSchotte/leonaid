@@ -71,6 +71,21 @@ other test job:
 | `test-pilot-import` | `tools/pilot_import/**` |
 | `test-mail-relay` | `tools/mail_relay/**` |
 
+**What the install proof does once** (2027-01-02). Each part of
+`test-pilot-install` starts with its own installation, so whatever runs there
+runs five times. The rule: a result nobody in the part uses is not produced.
+
+- `install` alone proves the installed state, the mail path, the first System
+  Admin and the teardown. The other parts create the accounts they sign in
+  with and go on; on a CI runner they leave their stack behind
+  (`LEONAID_DISCARDED_HOST`), because the runner is deleted.
+- `install` alone runs Twenty's first start with its 180 migrations. The other
+  parts start on a blank database this Twenty release already migrated
+  (`tools/pilot_install/blank_twenty_database.sh`, cached by Twenty image and start
+  command). Without the cached file a job builds it first.
+- The images load before the proof (bootstrap profile `pilot`), not one by one
+  inside it.
+
 The `leonaid` CLI is shared infrastructure; it adds the two pilot proofs only
 when the diff touches an operator function or command arm (`pilot_*`,
 `pilot-*`, `upgrade_release`/`upgrade`, `crm_admin`/`crm-admin`, `backup`,
@@ -427,7 +442,8 @@ pace, not the download. Three rules keep that short:
 - The leg's profile (`tools/ci/bootstrap-prefetch.sh`; chosen in
   `select_suites.py`, field `bootstrap`) names only what its suites start:
   survey legs no Twenty (E-031), EmDash legs no Playwright, Integration legs
-  Playwright only for `documents`. The images the Build job pushed load at the
+  Playwright only for `documents`; the install proof the whole production
+  stack. The images the Build job pushed load at the
   same time as the toolchains, not after them.
 - Playwright (1 GB) loads last and nobody waits for it at the start: the stack
   starts meanwhile, and `shared_stack.py` waits for it before the first test.
