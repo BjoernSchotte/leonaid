@@ -1636,7 +1636,12 @@ pilot_doctor() {
     if [ "$test_ca_file" = proxy-data ]; then
       # Test-only: trust the internal CA of this isolated project's own proxy.
       # pilot-install creates that proxy itself, so no CA file exists upfront.
-      set -- --volume "${project}_caddy-data:/doctor/caddy-data:ro"
+      # Mounting its volume earlier would create one Compose does not own and
+      # no teardown removes.
+      set --
+      if docker volume inspect "${project}_caddy-data" >/dev/null 2>&1; then
+        set -- --volume "${project}_caddy-data:/doctor/caddy-data:ro"
+      fi
       test_ca_path=/doctor/caddy-data/caddy/pki/authorities/local/root.crt
     else
       test_ca_file=$(pilot_absolute_file pilot-doctor "$test_ca_file") || {
