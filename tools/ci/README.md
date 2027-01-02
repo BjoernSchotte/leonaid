@@ -96,21 +96,36 @@ status undo and concurrent conflict") and one public order
 guided form", with its Core/Twenty verification). Each leaf filters its own specs with `--grep` when
 `LEONAID_E2E_SMOKE=1`.
 
-The **import graph** (`e2e_owners`) parses `src/leonaid/**` with `ast`. A
-changed module selects the leaves that own it or any module importing it,
-directly or transitively, by module stem (`E2E_OWNERS`: `invoices` →
-`invoices`, `invoice-flows`; `sessions` → `membership`; ...). A shared
-domain module therefore fans out to most leaves. LeonAid wires adapters and
-entry points by dependency injection, so the graph cannot reach them;
-`MODULE_OWNERS` maps them by module prefix (`adapters/mail` → membership,
-invoice flows, public orders; `adapters/twenty` → matching, acquisition;
-`adapters/typst` → invoices; the outbox and worker handlers → every
-messaging leaf). The HTTP surface (`entrypoints/fastapi/routes/`, schemas,
-security), the wiring, configuration and the platform select **every** leaf.
-A module with no owner selects every leaf too, unless it is in the reviewed
-`E2E_NEUTRAL` list (monitoring, metrics, operator CLIs, documents; each with
-a reason). `select_suites_test.py` enumerates every `src/leonaid` module, so
-a new one cannot fall to the smoke leg silently.
+**Selection by area.** A changed `src/leonaid` module runs the suites of its
+area and of every area whose modules import it, directly or transitively
+(`importers_of` parses the imports with `ast`). The area is the module name:
+`application/invoices.py`, `adapters/postgres/invoices.py` and
+`entrypoints/fastapi/routes/invoices.py` all belong to `invoices`.
+
+- `E2E_OWNERS` names the E2E leaves of an area, `AREA_SUITES` its other
+  suites (Integration shards, Golden journey, EmDash, surveys).
+- Dependency injection hides adapters and entry points from the import graph.
+  `MODULE_OWNERS` and `PREFIX_SUITES` map them by module prefix, for example
+  `adapters/mail`.
+- The tables are measured (2027-01-02): every suite ran with a record of the
+  backend functions it executes beyond the start of the API. The selected
+  suites of each measured file execute every function of it that any suite
+  executes.
+- A module without an entry, the wiring (`bootstrap/`), configuration,
+  security and the platform run every non-E2E suite and every leaf. A new
+  area therefore starts fully tested and becomes cheaper once someone adds
+  its entry. `select_suites_test.py` enumerates every module and route.
+
+Two shared kinds of files select by the changed part instead of the path:
+
+- `HUBS` (`schemas.py`, `routes/common.py`): the definitions the diff
+  touches, everything in the file that uses them, and the route modules that
+  import those. Any other top-level statement counts as a change of
+  everything.
+- The `leonaid` CLI: the functions and command arms the diff touches. Only
+  those the stack suites can reach (`CLI_STACK_ARMS`, followed through the
+  functions they call) start stack suites; operator commands, checks and the
+  help text do not. Operator commands add their recovery proofs (above).
 
 A stack (for example `md/stage2a` → `md/stage2b` → …) runs the selection of
 its own diff on every pull request; the pull request into `main` runs the
@@ -134,12 +149,23 @@ selects, the tier decides when it runs):
 - **Every non-E2E suite, the smoke leg and the mapped E2E leaves** for
   shared infrastructure: `.github/**`, `tools/ci/**`,
   `tools/testing/**`, `tools/seed|twenty|typst|surveys/**`, `infra/compose|locks|proxy/**`,
-  `migrations/**`, `src/leonaid/platform|bootstrap|adapters/postgres/**`,
-  `package.json`, `bun.lock`, `uv.lock`, `pyproject.toml`, `leonaid`,
-  `tests/fixtures/**`, shared E2E configuration.
-- **The same** for any path no rule maps (including the rest of `src/`, where
-  the import graph adds its E2E leaves, and `apps/web|pwa|public`). Unknown
-  means unsafe; map a path deliberately to make it cheaper.
+  `migrations/**`, `src/leonaid/platform|bootstrap/**`,
+  `package.json`, `bun.lock`, `uv.lock`, `pyproject.toml`,
+  `tests/fixtures/golden/**`, shared E2E configuration.
+- **The same** for any path no rule maps. Unknown means unsafe; map a path
+  deliberately to make it cheaper.
+- **The suites of its area** for the rest of `src/leonaid/**`, and for the
+  changed part of `schemas.py` and the `leonaid` CLI ("Selection by area"
+  above).
+- **The browser suites that reach the page** for `packages/features/**`;
+  `apps/web/**` and `packages/ui/src/**` run the Leitsystem leaf, smoke, Golden
+  journey, surveys and the document proofs. Component tests (`*.test.ts(x)`)
+  run in Lint and types and start no stack.
+- **Only the API contract** for the generated API client: Lint and types fails
+  when it differs from the Python source, and that source selects the area.
+- **Only their recovery proofs** for release, pilot and deployment tools
+  (`tools/release|deploy|pilot_install|pilot_deployment/**`, `infra/pilot/**`,
+  `deploy/**`).
 - **No stack suite** for `*.md`, `*.mdx`, `apps/docs/**`, `specs/**` (except the
   OpenAPI approvals, EmDash route inventory and pilot plan files), `tests/unit/**`.
 - **No stack suite** for the scripts and checkers of always-running jobs:

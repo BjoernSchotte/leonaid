@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import contextlib
+import difflib
 import io
 import json
 import os
@@ -162,6 +163,258 @@ def case_labels(script: Path) -> set[str]:
     return labels
 
 
+def area_cases() -> None:
+    """A module runs the suites of its area and of the areas that import it."""
+    donations = pr("src/leonaid/entrypoints/fastapi/routes/donations.py")
+    expect(
+        {"integration:documents", "integration:schema", "integration:policy", s.SMOKE}
+        <= donations.suites
+        and not {"emdash", "surveys", "golden", "integration:crm-gateway"}
+        & donations.suites,
+        f"the donation routes run their own area: {sorted(donations.suites)}",
+    )
+    # The adapter has no importer but the wiring; its name gives the area.
+    expect(
+        "integration:delivery"
+        in pr("src/leonaid/adapters/postgres/delivery_tours.py").suites,
+        "a PostgreSQL adapter belongs to the area of its name",
+    )
+    typst = s.area_suites("src/leonaid/adapters/typst/invoice_renderer.py", ROOT)
+    expect(
+        typst is not None and "integration:typst" in typst,
+        f"the renderer runs the Typst proofs: {typst}",
+    )
+    for path in (
+        "src/leonaid/bootstrap/worker.py",
+        "src/leonaid/platform/http.py",
+        "src/leonaid/configuration.py",
+        "src/leonaid/domain/errors.py",
+        "src/leonaid/entrypoints/fastapi/security.py",
+        "src/leonaid/entrypoints/fastapi/routes/common.py",
+        "src/leonaid/domain/brand_new_thing.py",
+        "migrations/versions/0052_x.py",
+    ):
+        expect(s.area_suites(path, ROOT) is None, f"{path} has no single area")
+    # Every route module has a reviewed area, except the platform's own.
+    routes = ROOT / "src/leonaid/entrypoints/fastapi/routes"
+    for module in sorted(routes.glob("*.py")):
+        if module.stem in ("__init__", "common", "platform"):
+            continue
+        area = s.ROUTE_AREAS.get(module.stem, module.stem)
+        expect(
+            area in s.AREA_SUITES and area in s.E2E_OWNERS,
+            f"routes/{module.name}: no entry {area!r} in AREA_SUITES and E2E_OWNERS",
+        )
+
+
+HUB = "src/leonaid/entrypoints/fastapi/schemas.py"
+COMMON = "src/leonaid/entrypoints/fastapi/routes/common.py"
+HUB_TEXT = """from pydantic import BaseModel
+
+Money = int
+
+
+class Order(BaseModel):
+    total: Money
+
+
+class OrderList(BaseModel):
+    orders: "list[Order]"
+
+
+class Tour(BaseModel):
+    stops: int
+"""
+
+
+def hub_cases() -> None:
+    """A change of a shared file selects by the definitions it touches."""
+    expect(set(s.HUBS) == {HUB, COMMON}, "the hub cases cover every hub")
+    for path, module in s.HUBS.items():
+        expect(s.module_of(path) == module, f"{path} is not {module}")
+        expect((ROOT / path).is_file(), f"hub {path} does not exist")
+
+    def touched(old: str, new: str) -> frozenset[str] | None:
+        with tempfile.TemporaryDirectory() as directory:
+            before, after = Path(directory, "old"), Path(directory, "new")
+            before.write_text(old, encoding="utf-8")
+            after.write_text(new, encoding="utf-8")
+            hunks = []
+            a, b = old.splitlines(), new.splitlines()
+            for tag, i, j, k, m in difflib.SequenceMatcher(
+                None, a, b, autojunk=False
+            ).get_opcodes():
+                if tag != "equal":
+                    # git's -U0 header: an empty side names the line before.
+                    hunks.append(f"@@ -{i + (j > i)},{j - i} +{k + (m > k)},{m - k} @@")
+        return s.changed_definitions(old, new, "\n".join(hunks))
+
+    for label, old, new, want in (
+        ("a field", "total: Money", "total: Money = 0", {"Order"}),
+        ("an alias", "Money = int", "Money = float", {"Money"}),
+        (
+            "a new class",
+            "class Tour(",
+            "class New:\n    x = 1\n\n\nclass Tour(",
+            {"New"},
+        ),
+        ("a removed field", "    stops: int\n", "    pass\n", {"Tour"}),
+        ("a comment", "\n\nclass Tour", "\n# About tours.\n\nclass Tour", set()),
+        ("a statement", "class Tour(", "Order.model_rebuild()\n\n\nclass Tour(", None),
+        ("a syntax error", "class Tour(", "class (", None),
+    ):
+        expect(old in HUB_TEXT, f"{label}: bad case")
+        got = touched(HUB_TEXT, HUB_TEXT.replace(old, new))
+        expect(
+            got == (None if want is None else frozenset(want)),
+            f"{label} touches {want}, got {got}",
+        )
+
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        routes = root / "src/leonaid/entrypoints/fastapi/routes"
+        routes.mkdir(parents=True)
+        (root / HUB).write_text(HUB_TEXT, encoding="utf-8")
+        package = "leonaid.entrypoints.fastapi"
+        (root / COMMON).write_text(
+            f"from {package}.schemas import Order, Tour\n\n\n"
+            "def order_response() -> Order:\n    return Order(total=1)\n\n\n"
+            "def tour_response() -> Tour:\n    return Tour(stops=1)\n",
+            encoding="utf-8",
+        )
+        for name, text in {
+            "commitments": f"from {package}.routes.common import order_response\n",
+            "delivery": f"from {package}.routes.common import tour_response\n",
+            "exports": f"from {package}.schemas import OrderList\n",
+            "star": f"from {package}.schemas import *\n",
+            "search": "from pydantic import BaseModel\n",
+        }.items():
+            (routes / f"{name}.py").write_text(text, encoding="utf-8")
+        for names, want_users in (
+            # Money reaches Order, OrderList and order_response.
+            ({"Money"}, {"commitments", "exports", "star"}),
+            ({"Tour"}, {"delivery", "star"}),
+            ({"OrderList"}, {"exports", "star"}),
+        ):
+            users = {Path(u).stem for u in s.hub_users(HUB, frozenset(names), root)}
+            expect(users == want_users, f"{names} is used by {want_users}, got {users}")
+
+    def changed(names: frozenset[str] | None) -> s.Selection:
+        return s.select("pull_request", [HUB], root=ROOT, hubs={HUB: names})
+
+    donation = changed(frozenset({"DonationResponse"}))
+    expect(
+        "integration:documents" in donation.suites
+        and not donation.suites >= s.everything_but_e2e(),
+        f"a donation schema runs the donation suites: {sorted(donation.suites)}",
+    )
+    expect(
+        changed(None).suites == pr(HUB).suites
+        and set(s.E2E_SHARDS) <= {x[4:] for x in changed(None).suites},
+        "an unknown change of a hub runs everything",
+    )
+
+
+CLI_TEXT = """set -eu
+# A comment.
+limit=3
+
+usage() {
+  echo "upgrade, then seed"
+}
+compose() {
+  docker compose "$@"
+}
+seed_all() {
+  compose up
+}
+upgrade() {
+  compose pull
+  write_pins
+}
+write_pins() {
+  cat tools/seed_all/x
+}
+check_contract() {
+  echo ok
+}
+case "$1" in
+  seed)
+    seed_all
+    ;;
+  upgrade)
+    upgrade
+    ;;
+  test-pilot-contract)
+    check_contract
+    ;;
+  *)
+    usage
+    ;;
+esac
+"""
+
+
+def cli_cases() -> None:
+    """A CLI change starts the stack suites only when they can reach it."""
+    for units, want in (
+        ({"upgrade"}, frozenset()),
+        ({"write_pins", "usage"}, frozenset()),
+        ({"check_contract"}, frozenset({"contract"})),
+        ({"seed_all"}, None),
+        ({"upgrade", "compose"}, None),
+        ({""}, None),
+    ):
+        got = s.cli_suites(frozenset(units), CLI_TEXT)
+        expect(got == want, f"CLI units {units} reach {want}, got {got}")
+    moved = CLI_TEXT.replace("# A comment.\n", "# Another comment.\n\n")
+    expect(
+        s.changed_units(CLI_TEXT, moved, "@@ -2,1 +2,2 @@") == frozenset(),
+        "comments and blank lines between functions are no change",
+    )
+    expect(
+        s.changed_units(CLI_TEXT, CLI_TEXT, "@@ -3,1 +3,1 @@") == {""},
+        "a top-level assignment is one",
+    )
+    helped = s.select("pull_request", ["leonaid"], cli_units=frozenset({"usage"}))
+    expect(
+        not helped.suites
+        & (s.everything_but_e2e() - {"api", "pins"}) - {"integration:api-contract"},
+        f"a new help text runs no stack suite: {sorted(helped.suites)}",
+    )
+    # The arms the stack suites call are listed: a new call fails here.
+    text = (ROOT / s.CLI).read_text(encoding="utf-8")
+    labels = {x for unit in s.shell_units(text) for x in unit.split("|")}
+    listed = {*s.CLI_STACK_ARMS, *s.CLI_CONTRACT_ARMS}
+    expect(listed <= labels, f"unknown CLI arms: {sorted(listed - labels)}")
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    called = set(re.findall(r"run-job\.sh \S+ \./leonaid ([a-z][a-z0-9-]*)", workflow))
+    called |= set(
+        re.findall(r"run-job\.sh \"[^\"]+\" \./leonaid ([a-z][a-z0-9-]*)", workflow)
+    )
+    expect(len(called) >= 5, f"ci.yml runs the suites through the CLI: {called}")
+    for script in sorted((ROOT / "tools").rglob("*.sh")):
+        relative = script.relative_to(ROOT).as_posix()
+        # The always-on checks and the operator proofs (RECOVERY_OWNERS).
+        if relative.startswith(("tools/pilot_", "tools/upgrade", "tools/backup")):
+            continue
+        if relative in ("tools/ci/unit.sh", "tools/ci/lint-types.sh"):
+            continue
+        called |= set(
+            re.findall(
+                r'root/leonaid" +([a-z][a-z0-9-]*)', script.read_text(encoding="utf-8")
+            )
+        )
+    expect(called <= listed, f"CLI_STACK_ARMS lacks {sorted(called - listed)}")
+    # Every PostgreSQL contract runs somewhere.
+    schema = (ROOT / "tools/schema/test.sh").read_text(encoding="utf-8")
+    for contract in sorted((ROOT / "tests/integration").glob("test_*.py")):
+        expect(
+            f"/repo/tests/integration/{contract.name}" in schema,
+            f"tools/schema/test.sh does not run {contract.name}",
+        )
+
+
 def main() -> int:
     # Schedules, dispatch and a push without post-merge (pins.yml) run
     # everything.
@@ -196,9 +449,13 @@ def main() -> int:
     for path in (
         "brand-new/thing.py",
         "tools/new_module/test.sh",
-        "apps/web/src/app.tsx",
+        "src/leonaid/domain/brand_new_thing.py",
     ):
-        expect(broad(pr(path)), f"unmapped {path}: all non-E2E suites plus smoke")
+        owners = s.e2e_owners(path, ROOT) or set()
+        expect(
+            broad(pr(path), *owners),
+            f"unmapped {path}: all non-E2E suites plus smoke and its leaves",
+        )
         expect(pr(path).tier == "pr", f"unmapped {path}: pull-request tier")
     # Shared infrastructure: every non-E2E suite plus smoke, E2E only mapped.
     for path in (
@@ -219,7 +476,8 @@ def main() -> int:
         "src/leonaid/platform/http.py",
         "src/leonaid/bootstrap/api.py",
         "src/leonaid/adapters/postgres/outbox.py",
-        "src/leonaid/application/delivery.py",
+        "src/leonaid/entrypoints/fastapi/schemas.py",
+        "src/leonaid/domain/errors.py",
         "package.json",
         "bun.lock",
         "uv.lock",
@@ -277,28 +535,24 @@ def main() -> int:
         leitsystem["e2e"] == ["leitsystem-ui"] and leitsystem["integration"] == [],
         f"ui-system spec: the leitsystem-ui leaf before the merge: {leitsystem}",
     )
-    # The delivery UI and its component tests select the invoices leaf, plus
-    # the API contract its path filter (API_PATHS) always adds.
-    for path in (
-        "packages/features/src/delivery/tours.css",
-        "apps/web/src/delivery-tours.test.tsx",
-        "apps/web/src/driver-note.test.tsx",
-        "apps/web/src/tour-map.test.tsx",
-        "apps/web/src/tour-model.test.ts",
+    # The delivery UI selects the invoices leaf, a component test no stack at
+    # all; the API contract comes from its path filter (API_PATHS).
+    for path, leaves in (
+        ("packages/features/src/delivery/tours.css", ["invoices"]),
+        ("apps/web/src/delivery-tours.test.tsx", []),
+        ("apps/pwa/src/draft-check.test.ts", []),
+        ("packages/ui/src/components/x.test.tsx", []),
     ):
         ui = outputs(path)
         expect(
-            ui["e2e"] == ["invoices"]
-            and ui["integration"] == ["api-contract"]
+            ui["e2e"] == leaves
+            and set(ui["integration"]) <= {"api-contract"}
             and ui["emdash"] == []
             and not pr(path).full,
-            f"delivery UI {path}: the invoices leaf only: {ui}",
+            f"delivery UI {path}: the leaves {leaves} only: {ui}",
         )
     # "Meine Tour" and the offline queue also select the offline journey.
-    for path in (
-        "packages/features/src/delivery/my-tour.tsx",
-        "apps/web/src/my-tour.test.tsx",
-    ):
+    for path in ("packages/features/src/delivery/my-tour.tsx",):
         tour = outputs(path)
         expect(
             sorted(tour["e2e"]) == ["invoices", "pwa-offline"] and not pr(path).full,
@@ -503,7 +757,7 @@ def main() -> int:
         "an unmapped new module runs every E2E leaf",
     )
     for path, must in (
-        ("src/leonaid/entrypoints/fastapi/routes/invoices.py", set(s.E2E_SHARDS)),
+        ("src/leonaid/entrypoints/fastapi/routes/common.py", set(s.E2E_SHARDS)),
         ("src/leonaid/entrypoints/fastapi/schemas.py", set(s.E2E_SHARDS)),
         ("src/leonaid/bootstrap/api.py", set(s.E2E_SHARDS)),
         ("src/leonaid/configuration.py", set(s.E2E_SHARDS)),
@@ -526,6 +780,8 @@ def main() -> int:
         )
         mapped_all = prefix is not None and dict(s.MODULE_OWNERS)[prefix] == s.ALL_E2E
         neutral = any(s.matches_module(module, n) for n in s.E2E_NEUTRAL)
+        # A route module has the leaves of its area (checked below).
+        neutral = neutral or s.stem_of(module) in s.E2E_OWNERS
         if prefix and prefix not in s.CATCH_ALL_PREFIXES and mapped_all and not neutral:
             expect(
                 s.e2e_owners(relative, ROOT) == set(s.E2E_SHARDS),
@@ -549,10 +805,14 @@ def main() -> int:
         mapped = s.e2e_owners(relative, ROOT)
         module = s.module_of(relative) or ""
         neutral = any(s.matches_module(module, n) for n in s.E2E_NEUTRAL)
+        neutral = neutral or s.E2E_OWNERS.get(s.stem_of(module) or "") == ()
         expect(
             bool(mapped) or neutral,
             f"{relative} maps to no E2E leaf and is not in E2E_NEUTRAL",
         )
+    area_cases()
+    hub_cases()
+    cli_cases()
     # A graph hit adds exactly its leaves on the pull request; the smoke leg
     # runs alone.
     invoice_pr = s.select(
@@ -719,7 +979,11 @@ def main() -> int:
         set(s.EMDASH_GROUPS) <= case_labels(ROOT / "tools/ci/emdash.sh"),
         "EMDASH_GROUPS contains a group tools/ci/emdash.sh does not run",
     )
-    known = s.everything()
+    known = s.everything() | {s.SMOKE}
+    for name, suites in (*s.AREA_SUITES.items(), *s.PREFIX_SUITES):
+        expect(not suites - known, f"area {name} names unknown suites {suites - known}")
+    for name, owned in s.E2E_OWNERS.items():
+        expect(set(owned) <= set(s.E2E_SHARDS), f"area {name} names an unknown leaf")
     for rule in s.RULES:
         if rule.suites != s.ALL:
             unknown = set(rule.suites) - known
@@ -849,8 +1113,8 @@ def main() -> int:
     broad_tool = pr("tools/pilot_deployment/doctor.py")
     expect(
         commands(broad_tool) == ["test-pilot-deployment", "test-pilot-install"]
-        and "surveys" in broad_tool.suites,
-        "a shared pilot tool keeps the broad selection and adds its proofs",
+        and stack_suites(flat(broad_tool)) == {key: [] for key in BINNED},
+        "a shared pilot tool runs the proofs that use it and no stack suite",
     )
     expect(
         commands(pr("tools/backup/test.sh"))
@@ -876,7 +1140,10 @@ def main() -> int:
     for path, proofs in (
         ("infra/compose/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
         ("infra/pilot/compose.yml", ["test-pilot-deployment", "test-pilot-install"]),
-        ("infra/twenty/start.sh", ["test-pilot-deployment", "test-pilot-install"]),
+        (
+            "infra/twenty/start.sh",
+            ["test-pilot-release", "test-pilot-deployment", "test-pilot-install"],
+        ),
         (
             "infra/upgrade/maintenance.sh",
             ["test-pilot-release", "test-pilot-deployment", "test-pilot-install"],
@@ -1030,10 +1297,10 @@ def main() -> int:
         ("", False),
     ):
         expect(s.ops_unit(unit) == ops, f"ops_unit({unit!r}) must be {ops}")
-    dev_cli = s.select("pull_request", ["leonaid"], cli_units=frozenset({"check"}))
+    dev_cli = s.select("pull_request", ["leonaid"], cli_units=frozenset({"seed"}))
     expect(
         commands(dev_cli) == [] and broad(dev_cli),
-        f"a dev CLI change is shared infrastructure without operator proofs: "
+        f"a CLI command of the stack suites is shared, without operator proofs: "
         f"{commands(dev_cli)}",
     )
     ops_cli = s.select(
