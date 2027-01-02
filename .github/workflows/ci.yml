@@ -651,7 +651,7 @@ jobs:
       # (on the release it starts from) start on a database already migrated.
       - name: Name the prepared blank Twenty database
         id: blank
-        if: matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-release ') || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
+        if: startsWith(matrix.command, 'test-pilot-deployment ') || startsWith(matrix.command, 'test-pilot-release ') || (startsWith(matrix.command, 'test-pilot-install ') && matrix.command != 'test-pilot-install install')
         env:
           RELEASE: ${{ startsWith(matrix.command, 'test-pilot-release ') && 'source' || '' }}
         run: |
@@ -672,7 +672,7 @@ jobs:
           images: ${{ needs.build.outputs.images }}
           dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-token: ${{ secrets.DOCKERHUB_TOKEN }}
-          bootstrap: ${{ matrix.command == 'test-pilot-release upgrade' && 'release-upgrade' || matrix.command == 'test-pilot-release failure' && 'release-failure' || matrix.command == 'test-pilot-release rollback' && 'release-rollback' || (matrix.command == 'test-pilot-deployment' || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
+          bootstrap: ${{ matrix.command == 'test-pilot-release upgrade' && 'release-upgrade' || matrix.command == 'test-pilot-release failure' && 'release-failure' || matrix.command == 'test-pilot-release rollback' && 'release-rollback' || (startsWith(matrix.command, 'test-pilot-deployment ') || startsWith(matrix.command, 'test-pilot-install ')) && 'pilot' || 'toolchains' }}
       - name: Finish freeing runner disk
         run: sh tools/ci/free-runner-disk.sh wait
       - name: Migrate a blank Twenty database for a new release

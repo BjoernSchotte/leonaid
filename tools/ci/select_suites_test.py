@@ -941,6 +941,7 @@ def main() -> int:
         expect(f"'{profile}'" in workflow, f"no recovery proof loads {profile}")
     # Every part the selector names is one the proof script accepts.
     for command, directory in (
+        ("test-pilot-deployment", "pilot_deployment"),
         ("test-pilot-install", "pilot_install"),
         ("test-pilot-release", "upgrade"),
     ):

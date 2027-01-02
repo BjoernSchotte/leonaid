@@ -196,7 +196,7 @@ Commands:
                     Prove the public pilot decision register and STOP rules
   test-pilot-data-boundary
                     Prove private pilot paths, manifests and public evidence
-  test-pilot-deployment
+  test-pilot-deployment [deploy|recovery]
                     Prove the merged production topology and fail-closed guards
   test-pilot-install [install|cms|cms-setup|restore|release]
                     Prove the first install end to end in an isolated stack
@@ -6184,7 +6184,8 @@ case "$command" in
     ;;
   test-pilot-deployment)
     require_docker
-    /bin/sh "$root/tools/pilot_deployment/test.sh" "$root"
+    LEONAID_PILOT_DEPLOYMENT_PART="${2:-all}" \
+      /bin/sh "$root/tools/pilot_deployment/test.sh" "$root"
     ;;
   test-pilot-install)
     require_docker

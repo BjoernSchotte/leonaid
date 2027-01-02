@@ -7,6 +7,18 @@ root=$(cd "$root" && pwd)
 . "$root/infra/locks/images.env"
 mode=${2:-baseline}
 case "$mode" in baseline|surveys) ;; *) echo "Expected baseline or surveys mode" >&2; exit 64 ;; esac
+# CI runs the two parts on a runner each, both from their own installation:
+#   deploy    contract, doctor, deploy, its refusals, and the upgrades that
+#             leave everything unchanged running
+#   recovery  the full upgrade path without its offsite copy, the nightly
+#             backup that catches it up, and the restore
+part=${LEONAID_PILOT_DEPLOYMENT_PART:-all}
+case "$part" in
+  all | deploy | recovery) ;;
+  *) echo "pilot-deployment-test: ERROR: unknown part: $part" >&2; exit 64 ;;
+esac
+[ "$mode" = baseline ] || part=all
+runs() { [ "$part" = all ] || [ "$part" = "$1" ]; }
 suffix="$(printf %s "$root" | cksum | cut -d ' ' -f 1)-$$"
 project="${LEONAID_PILOT_DEPLOYMENT_PROJECT:-leonaid-production-test}-$suffix"
 runtime_project="$project"
@@ -185,6 +197,11 @@ print(
 )' >&2 || true
     fi
   fi
+  # A CI runner is deleted after the job; nobody uses what is removed here. The
+  # part deploy still proves that the teardown leaves nothing behind.
+  if [ "${LEONAID_DISCARDED_HOST:-}" = 1 ] && ! runs deploy; then
+    exit "$status"
+  fi
   if [ "$runtime_owned" = true ]; then
     runtime_compose --profile '*' down --volumes --remove-orphans >/dev/null 2>&1 || status=1
     verify_owned_project_removed "$project" || status=1
@@ -355,6 +372,7 @@ docker compose \
   --file "$root/infra/pilot/compose.yml" \
   config --format json >"$config"
 
+if runs deploy; then
 docker run --rm \
   --env PYTHONPATH=/workspace \
   --volume "$root:/workspace:ro" \
@@ -425,6 +443,7 @@ docker run --rm \
   "$PYTHON_IMAGE" \
   python tools/pilot_deployment/test.py /proof/compose.json /proof/compose-split.json \
     /proof/compose-staging-mail.json
+fi
 
 echo "pilot-deployment-test: prepares six release images before the deployment"
 build_owned=true
@@ -536,6 +555,7 @@ for service in $expected_services; do
 done
 
 base_url="portal.leonaid.org"
+if runs deploy; then
 curl --fail --silent --insecure \
   --resolve "$base_url:$https_port:127.0.0.1" \
   "https://$base_url:$https_port/_health" | grep -q "ready"
@@ -572,6 +592,7 @@ printf '%s\n' "$crm_admin_output" |
   echo "pilot-deployment-test: ERROR: crm-admin did not verify the loopback port" >&2
   exit 1
 }
+fi
 
 proxy_id=$(runtime_compose ps --quiet proxy)
 # Compose may recreate the proxy during immutable-image deployment. Resolve its
@@ -594,6 +615,7 @@ pathlib.Path("/proof/backup-manifest.json").write_text(json.dumps({
   "files":{"core.dump":{"sha256":"a"*64,"size":1}}
 },sort_keys=True)+"\n",encoding="utf-8")'
 
+if runs deploy; then
 docker run --rm \
   --env PYTHONPATH=/workspace \
   --volume "$root:/workspace:ro" \
@@ -679,6 +701,7 @@ if ! printf '%s' "$unsafe_output" | grep -q "secret_invalid:LEONAID_SECRET_KEY";
   echo "pilot-deployment-test: ERROR: secret error is not diagnosable" >&2
   exit 1
 fi
+fi
 
 echo "pilot-deployment-test: proves the manifest-bound operator deploy"
 core_image=$(docker image inspect --format '{{.Id}}' "$core_image_tag")
@@ -739,6 +762,7 @@ for line in source.read_text(encoding="utf-8").splitlines():
     lines.append(line)
 target.write_text("\n".join(lines)+"\n",encoding="utf-8")
 target.chmod(0o600)'
+if runs deploy; then
 cp "$release_manifest" "$drifted_release_manifest"
 docker run --rm \
   --user "$(id -u):$(id -g)" \
@@ -774,6 +798,7 @@ if ! printf '%s' "$drift_output" |
   echo "pilot-deployment-test: ERROR: manifest drift is not diagnosable" >&2
   exit 1
 fi
+fi
 LEONAID_PILOT_TEST_COMPOSE_OVERLAY="$source_overlay" \
   LEONAID_PILOT_TEST_DECISIONS_FILE="$accepted_decisions" \
   LEONAID_PILOT_TEST_DOCTOR_NETWORK="container:$proxy_container" \
@@ -787,6 +812,7 @@ LEONAID_PILOT_TEST_COMPOSE_OVERLAY="$source_overlay" \
     --backup-manifest "$backup_manifest" \
     --release-manifest "$release_manifest"
 
+if runs deploy; then
 echo "pilot-deployment-test: pilot-revoke-sessions signs every member out and records it"
 revoke_token=pilot-revoke-proof-session-token-with-enough-length-0001
 revoke_digest=$(printf %s "$revoke_token" | sha256sum | cut -d ' ' -f 1)
@@ -894,7 +920,9 @@ if printf '%s' "$crm_gate_output" | grep -Fq "$dummy_key"; then
   echo "pilot-deployment-test: ERROR: the CRM gate printed the integration key" >&2
   exit 1
 fi
+fi
 
+if runs recovery; then
 echo "pilot-deployment-test: proves operator backup and build-free restore"
 runtime_compose exec -T core-postgres psql \
   --username "${CORE_POSTGRES_USER:-leonaid}" \
@@ -920,6 +948,8 @@ if [ "$mode" = surveys ]; then
   survey_probe runtime_compose seed
   runtime_compose up --detach --wait --wait-timeout 420 worker
 fi
+fi
+if runs deploy; then
 set +e
 wrong_backup_output=$(
   LEONAID_PILOT_TEST_COMPOSE_OVERLAY="$source_overlay" \
@@ -946,6 +976,7 @@ if ! printf '%s' "$wrong_backup_output" |
   grep -Fq "Restic password must be at least 24 characters"; then
   echo "pilot-deployment-test: ERROR: password rejection is not diagnosable" >&2
   exit 1
+fi
 fi
 
 echo "pilot-deployment-test: proves the complete operator release"
@@ -993,6 +1024,34 @@ recreated() {
     printf '%s\n' "$1" | grep -qxF "$service $id" || printf '%s ' "$service"
   done
 }
+recovery_repository="$(dirname -- "$backup_manifest")/recovery-repository"
+# restic_snapshot_count REPOSITORY MANIFEST: snapshots tagged with the
+# manifest's hash in the offsite (s3:) or recovery (path) repository.
+restic_snapshot_count() {
+  count_tag="leonaid-$project,manifest-$(sha256sum "$2" | cut -d ' ' -f 1)"
+  case "$1" in
+    /*)
+      docker run --rm --user "$(id -u):$(id -g)" \
+        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
+        --env RESTIC_REPOSITORY=/repository \
+        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
+        --volume "$1:/repository:ro" \
+        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
+      ;;
+    *)
+      docker run --rm --user "$(id -u):$(id -g)" \
+        --env-file "$backup_credentials_file" \
+        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
+        --env "RESTIC_REPOSITORY=$1" \
+        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
+        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
+      ;;
+  esac | grep -o '"id"' | wc -l | tr -d ' '
+}
+planned_recovery_manifest=
+if runs deploy; then
 # A schema the release does not know (an installation newer than the release,
 # or a skipped release) stops the upgrade before the backup and the downtime.
 installed_revision=$(core_sql "SELECT version_num FROM alembic_version")
@@ -1113,7 +1172,6 @@ cmp -s "$recovery_manifest" "$backup_manifest" || {
 # restarting it); Core migrates and every phase is timed. The recovery point
 # is taken under maintenance into the recovery repository on this host and
 # copied offsite after the upgrade.
-recovery_repository="$(dirname -- "$backup_manifest")/recovery-repository"
 for expected in \
   "upgrade: plan: twenty=unchanged rustfs=unchanged cms=absent" \
   "upgrade: plan: images changed: none; unchanged: core, web, pwa, public, proxy, survey-validator" \
@@ -1143,31 +1201,6 @@ phase_line() {
   exit 1
 }
 upgrade_durations "$upgrade_output" planned
-# restic_snapshot_count REPOSITORY MANIFEST: snapshots tagged with the
-# manifest's hash in the offsite (s3:) or recovery (path) repository.
-restic_snapshot_count() {
-  count_tag="leonaid-$project,manifest-$(sha256sum "$2" | cut -d ' ' -f 1)"
-  case "$1" in
-    /*)
-      docker run --rm --user "$(id -u):$(id -g)" \
-        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
-        --env RESTIC_REPOSITORY=/repository \
-        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
-        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
-        --volume "$1:/repository:ro" \
-        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
-      ;;
-    *)
-      docker run --rm --user "$(id -u):$(id -g)" \
-        --env-file "$backup_credentials_file" \
-        --env RESTIC_CACHE_DIR=/tmp/restic-cache \
-        --env "RESTIC_REPOSITORY=$1" \
-        --env RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
-        --volume "$restic_password_file:/run/secrets/restic-password:ro" \
-        "$RESTIC_IMAGE" snapshots --no-lock --json --tag "$count_tag"
-      ;;
-  esac | grep -o '"id"' | wc -l | tr -d ' '
-}
 [ "$(restic_snapshot_count "$recovery_repository" "$recovery_manifest")" = 1 ] &&
   [ "$(restic_snapshot_count "$backup_repository" "$recovery_manifest")" = 1 ] || {
   echo "pilot-deployment-test: ERROR: the recovery point is not in both the recovery and the offsite repository" >&2
@@ -1222,6 +1255,8 @@ for expected in \
 done
 [ "$(docker inspect --format '{{.Image}}' "$(printf '%s\n' "$(own_containers)" | sed -n 's/^web //p')")" = "$changed_web_image" ]
 upgrade_durations "$web_upgrade_output" one-image
+fi
+if runs recovery; then
 # --full takes every step of the old path (Twenty stopped, started and
 # migrated, RustFS recreated) on the same installation. The offsite target
 # refuses its credentials here: the upgrade succeeds, says loudly that its
@@ -1280,7 +1315,8 @@ nightly_output=$(
 }
 printf '%s\n' "$nightly_output" | grep -Fq "offsite-copy: OK: every recovery point of $project is offsite" &&
   [ "$(restic_snapshot_count "$backup_repository" "$full_recovery_manifest")" = 1 ] &&
-  [ "$(restic_snapshot_count "$backup_repository" "$planned_recovery_manifest")" = 1 ] || {
+  { [ -z "$planned_recovery_manifest" ] ||
+    [ "$(restic_snapshot_count "$backup_repository" "$planned_recovery_manifest")" = 1 ]; } || {
   printf '%s\n' "$nightly_output" | tail -n 40 >&2
   echo "pilot-deployment-test: ERROR: the nightly backup did not catch up the offsite copy" >&2
   exit 1
@@ -1510,8 +1546,15 @@ docker run --rm \
   --volume "${restore_project}_twenty-server-data:/data:ro" \
   "$ALPINE_IMAGE" \
   grep -Fx "twenty-storage-operator-backup" /data/pilot-operator-probe >/dev/null
+fi
 
-echo "pilot-deployment-test: OK: contract, empty start and real deployment doctor proven"
-echo "pilot-deployment-test: OK: operator deploy is manifest-bound, fail-closed and build-free"
-echo "pilot-deployment-test: OK: operator upgrade enforces a known schema, backup, maintenance and migrations"
-echo "pilot-deployment-test: OK: operator backup/restore preserves four real data components"
+if runs deploy; then
+  echo "pilot-deployment-test: OK: contract, empty start and real deployment doctor proven"
+  echo "pilot-deployment-test: OK: operator deploy is manifest-bound, fail-closed and build-free"
+  echo "pilot-deployment-test: OK: operator upgrade enforces a known schema, backup, maintenance and migrations"
+fi
+if runs recovery; then
+  echo "pilot-deployment-test: OK: the full upgrade path keeps its recovery point, the nightly backup copies it offsite"
+  echo "pilot-deployment-test: OK: operator backup/restore preserves four real data components"
+fi
+echo "pilot-deployment-test: OK: part $part"

@@ -87,6 +87,12 @@ runs five times. The rule: a result nobody in the part uses is not produced.
 - The images load before the proof (bootstrap profile `pilot`), not one by one
   inside it.
 
+**The deployment proof** (2027-01-02) runs in two parts. `deploy` proves the
+contract, the doctor, the manifest-bound deploy with its refusals, and the
+upgrades that leave unchanged containers running. `recovery` proves the full
+upgrade path while the offsite target refuses it, the nightly backup that
+catches the copy up, and the restore.
+
 **What the release proof does once** (2027-01-02). The three parts of
 `test-pilot-release` also install the previous release each. On a clone
 `failure` proves a release that goes wrong: the core migration fails, the
